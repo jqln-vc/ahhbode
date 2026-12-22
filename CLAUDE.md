@@ -1,6 +1,8 @@
 # Working on this editor
 
-- Run: `python server.py` (`--no-browser` to skip opening it). Test: `python -m unittest discover tests`. Needs FFmpeg.
+`MAP.md` says where things are. Read it first. The editor also gives it to the person's own Claude, so keep it short and true.
+
+- Run: `start.bat`, or for development `python server.py` (`--no-browser` to skip opening it). Test: `python -m unittest discover tests`. Needs FFmpeg.
 - Python standard library, FFmpeg, and plain HTML, CSS, and JavaScript. No build step: a pull and a restart must be enough on Windows.
 - Main goal: spend as few Claude tokens as possible. Do work locally first, send transcript text instead of video, and accept only the listed edit operations back. All Claude code stays in `claude_link.py`.
 - The preview (`colorMatrix` in `web/app.js`) and the export (`color_matrix` in `engine.py`) must give the same colors. Change both together.
@@ -13,5 +15,7 @@
 - Recordings are used where they are. Never copy, move, or change them, and never commit media.
 - Look: burgundy, moss green, terracotta, and deep blue lead; glass, leather, and curves; dark and light themes; neutral grey around the preview. Colors are variables at the top of `web/style.css`.
 - Interface text: short, plain sentences, no emoji, no em dashes.
-- New Python packages go in `requirements.txt`, which `update.bat` installs.
-- The installer packages every tracked file and everything in `requirements.txt`. Write files only under `extras.DATA`, because the program folder may be read-only. Do not use tkinter or start a visible terminal. Downloads need a question and a progress bar first. List new bundled programs in `packaging/THIRD_PARTY.txt`.
+- New Python packages go in `requirements.txt`, which `start.bat` installs after an update.
+- Everything stays inside this folder, and deleting it must leave nothing behind: Python and FFmpeg in `tools`, packages in `.venv`, the rest in `data`, films in `Finished videos`. Nothing is installed, and nothing goes to the registry or the person's other folders. `desktop.py` sets this up. `tests/try_folder.py` checks it on Windows.
+- The person never sees a terminal beyond the first moment of `start.bat`. Do not use tkinter. Downloads need a question and a progress bar first. List new files by others in `THIRD_PARTY.txt`.
+- The person's Claude changes copies through `tweak.py`, so updates from GitHub never collide with their changes. `desktop.py`, `first_run.py`, `tweak.py`, and `web/tweak.js` are the way back, and must keep working with older copies.

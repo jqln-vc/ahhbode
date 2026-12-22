@@ -27,6 +27,7 @@ import picker
 import server
 import shorts
 import thumbs
+import tweak
 
 RATE, FRAMES, W, H = 25, 1700, 384, 64
 
@@ -362,6 +363,51 @@ class LocalServer(unittest.TestCase):
         self.assertEqual(picker.split("C:\\a b\\one.mp4\0\0\0"), ["C:\\a b\\one.mp4"])
         self.assertEqual(picker.split("C:\\\0one.mp4\0two.mov\0\0"), ["C:\\one.mp4", "C:\\two.mov"])
         self.assertEqual(picker.split("\0\0"), [])
+
+
+
+class OwnVersions(unittest.TestCase):
+    """Changes that the person's Claude makes to the editor itself."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        for patch in (mock.patch.dict(os.environ, EDITOR_DATA=self.folder.name), mock.patch.object(tweak, "RESTART", [lambda: None])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ask(self, edit, problems=("",)):
+        def change(folder, wish, report):
+            edit(Path(folder))
+            return {"reply": "Done.", "usage": {"input": 1, "cached": 0, "output": 1}}
+        with mock.patch.object(claude_link, "change", change), mock.patch.object(tweak, "trial", side_effect=problems):
+            return tweak.make("A wish", lambda part: None)
+
+    def test_a_change_goes_to_a_copy_and_can_be_taken_back(self):
+        before = tweak.digest(tweak.ROOT / "web")
+
+        def edit(folder):
+            (folder / "web" / "style.css").write_text("changed")
+            (folder / "tweak.py").write_text("broken")
+        made = self.ask(edit)
+        self.assertTrue(made["changed"])
+        self.assertEqual(tweak.folder(), tweak.ROOT)  # not used before the person says so
+        with mock.patch.object(tweak, "busy", return_value=False):
+            tweak.handle({"do": "use", "id": made["id"]})
+        own = tweak.folder()
+        self.assertEqual((own / "web" / "style.css").read_text(), "changed")
+        self.assertEqual((own / "tweak.py").read_bytes(), (tweak.ROOT / "tweak.py").read_bytes())
+        self.assertEqual(tweak.digest(tweak.ROOT / "web"), before)
+        for _ in range(3):  # its page never reports that it opened
+            tweak.starting()
+        self.assertEqual(tweak.folder(), tweak.ROOT)
+        self.assertIn("went back", tweak.status()["notice"])
+
+    def test_an_answer_without_a_change_and_a_failed_check_leave_nothing_behind(self):
+        self.assertFalse(self.ask(lambda folder: None)["changed"])
+        with self.assertRaises(RuntimeError):
+            self.ask(lambda folder: (folder / "server.py").write_text("broken"), ("bad", "still bad"))
+        self.assertEqual([p.name for p in tweak.home().iterdir()] if tweak.home().exists() else [], [])
 
 
 if __name__ == "__main__":

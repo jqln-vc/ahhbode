@@ -1,0 +1,23 @@
+The editor contains these files by others. Each keeps its own license.
+
+Comfortaa and Nunito fonts, SIL Open Font License 1.1. Texts are in web/fonts.
+  The "Editor" fonts there are fixed weights made from these two, under the same license.
+
+MediaPipe face detector and face landmarks models by Google, Apache License 2.0, in assets.
+  https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+
+RNNoise model "somnolent-hogwash" by Gregor Richards, in assets/voice.rnnn.
+  Not subject to copyright, as its author states: https://github.com/GregorR/rnnoise-models
+
+Downloaded into the editor's folder at the first start:
+  Python 3.13.17, Python Software Foundation License, from https://www.nuget.org/packages/python/3.13.17
+  FFmpeg 9.1, "essentials" build by Gyan Doshi, GNU General Public License 3, from https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+  Python packages in requirements.txt, each under its own license, from https://pypi.org
+
+Downloaded only when the person chooses to:
+  Speech models faster-whisper small and large-v3-turbo, MIT license, from https://huggingface.co
+  NVIDIA cuBLAS and cuDNN, under NVIDIA's own license, from https://pypi.org
+  Claude Code, under Anthropic's terms, from https://downloads.claude.ai
+  MediaPipe selfie multiclass model by Google, Apache License 2.0, from https://storage.googleapis.com
+  Depth Anything V2 Small, Apache License 2.0, from https://github.com/fabio-sim/Depth-Anything-ONNX
+  quickmt translation models, under the license on each model's page, from https://huggingface.co/quickmt

@@ -4,29 +4,43 @@ A video editor that runs on one computer and opens in the browser. Cutting, colo
 
 ## Set up once, on Windows
 
-1. Install Git (https://git-scm.com/downloads/win) and Python 3.10 or later (https://www.python.org/downloads/windows/).
-2. In a terminal, in the folder where the editor should live:
+1. Get the folder. With Git (https://git-scm.com/downloads/win):
 
    ```
    git clone https://github.com/jqln-vc/video-editor.git
    ```
 
    The repository is private, so Git opens a browser window to sign in to GitHub the first time.
-3. Open the new `video-editor` folder and double-click `setup.bat`. It installs FFmpeg and faster-whisper.
-4. For the chat, install Claude Code (https://code.claude.com/docs/en/setup), run `claude` once, and sign in with the Pro account.
+2. Open the new `video-editor` folder and double-click `start.bat`.
 
-Without step 4 everything except the chat works.
+The first start takes a few minutes and shows its progress in a window. It downloads Python, FFmpeg, and the packages into this folder only. Nothing is installed on the computer, and no administrator password is needed.
+
+Speech to text and Claude Code are downloaded into the folder when they are first used, after a question. For the chat, press "Set up Claude" and sign in with the Pro account in the browser.
 
 ## Every day
 
 | File | What it does |
 | --- | --- |
-| `update.bat` | Gets the newest version, then starts the editor |
-| `start.bat` | Starts the editor without updating |
+| `start.bat` | Opens the editor in its own window |
+| `update.bat` | Gets the newest version, then opens the editor. Close the editor first |
 
-The editor opens at http://127.0.0.1:8420. Closing the terminal window stops it. Close it before updating.
+Closing the window ends the editor, after a running export. The project saves itself.
 
-The project, previews, and exports are kept in `data/`, which Git ignores, so an update does not touch them.
+## What is where, and how to remove it
+
+| Folder | Content |
+| --- | --- |
+| `data` | The project, previews, speech models, Claude Code with its sign-in, and `log.txt` for finding problems |
+| `Finished videos` | Exported films and thumbnails |
+| `tools`, `.venv` | Python, FFmpeg, and packages |
+
+Git ignores all of these, so an update does not touch them. **To remove the editor, close it and delete the folder.** That also deletes the project and the finished videos, so first copy the videos you want to keep. Recordings are only read where they are, and are never deleted.
+
+Three things are outside the folder, because they belong to other programs: Git itself with its GitHub sign-in, Claude Code if it was already installed on the computer (then the editor uses that one), and Windows' own lists of recently opened files. The folder can be moved or renamed while the editor is closed.
+
+## Changes by the person's own Claude
+
+In the Claude tab, "Change the editor itself" lets their Claude change a copy of the editor. The copy is opened in a hidden window and must export a small film before it can be used. Every version stays in a list, and the files from GitHub are never touched, so `update.bat` keeps working. After an update, Claude can repeat the changes on the new version. Claude gets no tool that runs programs, and only sees that copy.
 
 ## Opening recordings
 
@@ -49,7 +63,7 @@ Recordings with HDR, such as those from recent iPhones, are exported in ordinary
 
 ## Graphics card
 
-The terminal window says what is used, for example "Previews and exports use the NVIDIA graphics card. Transcription uses the processor." Export and previews need only a current graphics driver, and fall back to the processor if the card fails.
+`data/log.txt` says what is used, for example "Previews and exports use the NVIDIA graphics card. Transcription uses the processor." Export and previews need only a current graphics driver, and fall back to the processor if the card fails.
 
 Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the editor offers them together with the speech model, before the first transcription.
 
@@ -125,24 +139,12 @@ The first transcription offers to download a Whisper model. English and Portugue
 | `models.py` | Extra downloads for single features. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
 | `extras.py` | Speech models and NVIDIA libraries, downloaded when first needed |
-| `desktop.py`, `picker.py` | The installed Windows program: its window and its file window |
-| `packaging/` | Builds and tries the installer |
+| `start.bat`, `first_run.py` | Prepare everything inside the folder |
+| `desktop.py`, `picker.py` | The editor's window and its file window on Windows |
+| `tweak.py`, `web/tweak.js` | Changes by the person's own Claude, and the way back |
+| `MAP.md` | Where things are, for Claude |
 | `web/` | The page |
-| `tests/` | Checks for the engine and the local server. Run `python -m unittest discover tests` |
-| `data/` | Thumbnails, light previews, the project, and exports. Created on first use |
-
-## The installer, for someone who should never see a terminal
-
-`VideoEditorSetup.exe` contains Python, FFmpeg, and the editor. It needs no administrator password, adds an icon to the desktop and the Start menu, and opens the editor in its own window without a terminal. Two large parts are fetched only when they are first used, after a question and with a progress bar: speech to text, and Claude Code with its sign-in in the browser. On a computer with an NVIDIA card, the speech download includes NVIDIA's libraries, so nothing has to be copied by hand.
-
-To make one: on GitHub open Actions, `installer`, Run workflow, and enter a version number. The finished run has the file under Artifacts. The same run installs it on a clean Windows machine and uses it. A newer installer updates an older one and keeps projects and downloads.
-
-| Kept in | What |
-| --- | --- |
-| `%LOCALAPPDATA%\VideoEditor` | The project, previews, speech models, and `log.txt` for finding problems |
-| `Videos\Video editor` | Exported videos |
-
-The installer has no code signature, so Windows shows "Windows protected your PC" when it was downloaded from the internet. Microsoft Store distribution avoids this: https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation
+| `tests/` | Checks for the engine and the local server. Run `python -m unittest discover tests`. `try_folder.py` uses the editor on Windows, from clone to deletion |
 
 ## Before handing it to someone else
 

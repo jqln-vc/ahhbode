@@ -1,5 +1,8 @@
 # Made while the editor runs: thumbnails, light previews, copies, the project, exports
 /data/
+/Finished videos/
+# Python and FFmpeg for this folder only
+/tools/
 # Downloaded libraries and models
 /gpu/
 /models/

@@ -1,4 +1,4 @@
-"""Parts that are too large for the installer. Each is downloaded once, when it is first needed and the person agrees."""
+"""Parts that are large and not always needed. Each is downloaded once, when it is first needed and the person agrees."""
 import hashlib
 import json
 import os

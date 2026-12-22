@@ -1,12 +1,10 @@
 @echo off
-rem Get the newest version, then start. One block, because this file may itself be replaced by the update.
+rem Gets the newest version, then opens the editor. One block, because this file may itself be replaced by the update.
 cd /d "%~dp0"
-set "RUN=python"
-where py >nul 2>nul && set "RUN=py"
+title Video editor
 (
-  git pull --ff-only || (echo The update did not work. The current version was not changed. & pause & exit /b 1)
-  %RUN% -m pip install -q -r requirements.txt
-  %RUN% server.py
-  pause
+  echo   Getting the newest version. Please close the editor first if it is open.
+  git pull --ff-only || (echo   The update did not work. The current version was not changed. & pause & exit /b 1)
+  call start.bat
   exit /b
 )
