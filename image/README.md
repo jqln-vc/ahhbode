@@ -1,3 +1,45 @@
-# Image editor
+# Ahhbode Image
 
-Planned: an app in the manner of Photoshop. Nothing is built yet. This folder keeps its place and its logo: `logo.svg` for light backgrounds, `logo-dark.svg` for dark ones, and `icon.ico` for Windows.
+Works on photos and pictures with layers, and opens Photoshop files. Everything stays on this computer: projects in `data`, finished pictures in `Finished images`, both in this folder. Open it from the start page of Ahhbode.
+
+## Coming from Photoshop
+
+The window is arranged as in Photoshop: menus, options bar, tools on the left, tabs for open pictures, panels on the right. Tools, commands, and shortcuts have the names and keys you know. Icons and logo are our own. Window > Workspace also has "Cards", with the same places and round panels. Colors, light or dark, and icon size are in Edit > Preferences > Interface (Ctrl+K).
+
+- **Tools:** Move, Marquee, Lasso, Magic Wand, Crop, Eyedropper, Brush, Clone Stamp, Eraser, Gradient, Blur and Sharpen, Dodge and Burn, Type, shapes, Hand, Zoom. Related tools share one button: hold it or right-click it.
+- **Adjustment layers:** Brightness/Contrast, Hue/Saturation, Selective Color, Curves, Levels, Color Balance, and more. Image > Adjustments changes the pixels themselves.
+- **Layers:** groups, masks, blend modes, opacity, clipping masks, merging, and Layer Style with shadow, glow, stroke, and color.
+- **Free Transform** (Ctrl+T), History, and Color and Swatches panels.
+- **Filters:** Gaussian Blur, Unsharp Mask, Add Noise. Shadows/Highlights is under Image > Adjustments.
+- **Color mode:** RGB, CMYK with a preview of the print, grayscale, under Image > Mode.
+
+Help > Keyboard Shortcuts lists all keys. Not there: 3D, video, actions, smart filters, channels and paths panels, the pen tool, healing tools, and everything that needs Adobe's servers.
+
+## Saving
+
+- **Ctrl+S** asks once where to save, and then writes the same Photoshop file again. A file you opened only changes if you choose it there yourself.
+- In a browser without a save window, the file goes to `Finished images`.
+- Unsaved work is also kept by itself, for every open picture, and is on the start page of the app.
+- **Export** makes a PNG, JPEG, WebP, PDF, or Photoshop file, in a place you choose or in `Finished images`.
+
+## What stays in each kind of file
+
+| File | Opens with | Saves with |
+| --- | --- | --- |
+| PSD, PSB | Layers, groups, masks, blend modes, text, shapes, adjustment layers, effects, placed files | The same, in RGB, CMYK, or grayscale, with 8 bits per color. Parts of a CMYK file that were not changed keep their exact inks |
+| PDF | One page as pixels, with its own layers apart when it has some | One page of pixels in RGB, CMYK with its profile, or grayscale. Layers stay apart where a PDF can show them the same way |
+| AI | One artboard as pixels, through the PDF inside the file | Not possible. Only Adobe knows that format. Use PSD or PDF, or Ahhbode Vector for lines and points |
+| PNG, JPEG, WebP, GIF, BMP, AVIF, SVG | One layer | PNG, JPEG, and WebP, in RGB or gray |
+
+Limits:
+
+- Bevel, satin, and pattern effects and color lookup layers stay in a Photoshop file but are not shown.
+- Brightness, vibrance, color balance, and shadows and highlights come close to Photoshop, but their numbers are not the same.
+- A text with several styles gets one style when its words are changed. Photoshop then asks to update the text layer.
+- Lab, multichannel, and duotone files are refused, with a message about what to do.
+- An AI file saved without "Create PDF Compatible File" is refused. Adobe about this option: https://helpx.adobe.com/illustrator/using/saving-artwork.html
+- The largest picture is 16384 pixels on each side.
+
+## Change it with Claude
+
+Open this folder in Claude Code and say what should be different. `CLAUDE.md` and `MAP.md` tell Claude where things are.

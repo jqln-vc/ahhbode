@@ -5,7 +5,7 @@ A video editor that runs on one computer and opens in the browser. Cutting, colo
 ## Set up once, on Windows
 
 1. Get the whole repository, as its [README](../README.md) describes. It is private, so Git opens a browser window to sign in to GitHub the first time.
-2. Double-click `start.bat`, at the top or in this `video` folder.
+2. Double-click `start.bat` at the top of the folder, then choose Video.
 
 The first start takes a few minutes and shows its progress in a window. It downloads Python, FFmpeg, and the packages into this folder only. Nothing is installed on the computer, and no administrator password is needed.
 
@@ -13,15 +13,7 @@ Speech to text and Claude Code are downloaded into the folder when they are firs
 
 ## Every day
 
-| File | What it does |
-| --- | --- |
-| `Ahhbode Video` | Gets the newest version, then opens the editor in its own window. The first start makes this shortcut in the folder that was cloned |
-| `start.bat` | The first start, and the first start after the folder was moved |
-| `update.bat` | The same as the shortcut, in a window that says why an update did not work |
-
-To keep the editor in the taskbar, open it, right-click its icon in the taskbar, and choose "Pin to taskbar". For the Start menu, right-click the shortcut and choose "Pin to Start". Windows lets only the person do this, not a program: https://learn.microsoft.com/windows/win32/shell/taskbar-extensions
-
-The shortcut waits at most eight seconds for GitHub. Without internet or a GitHub sign-in it opens the version that is there. If the editor is already open, it brings no update.
+Open the shortcut `Ahhbode` and choose Video. It also gets the newest version. The [README of the repository](../README.md) says how to pin it, and what `start.bat` and `update.bat` are for. The logo at the top left opens the start page with all apps.
 
 Closing the window ends the editor, after a running export. The project saves itself.
 
@@ -37,7 +29,7 @@ Git ignores all of these, so an update does not touch them. **To remove the edit
 
 The [README of the repository](../README.md) says what happens when only `video` is deleted.
 
-Three things are outside the folder, because they belong to other programs: Git itself with its GitHub sign-in, Claude Code if it was already installed on the computer (then the editor uses that one), and Windows' own lists of recently opened files. A pin in the taskbar or Start menu belongs to Windows too, so unpin it after deleting the folder. The folder can be moved or renamed while the editor is closed. Then open `start.bat` once, which repairs the shortcut, and pin the editor again.
+Three things are outside the folder, because they belong to other programs: Git itself with its GitHub sign-in, Claude Code if it was already installed on the computer (then the editor uses that one), and Windows' own lists of recently opened files. A pin in the taskbar or Start menu belongs to Windows too, so unpin it after deleting the folder. The folder can be moved or renamed while the editor is closed. Then open `start.bat` once, which repairs the shortcut, and pin it again.
 
 ## Changes by the person's own Claude
 
@@ -80,6 +72,38 @@ Recordings with HDR, such as those from recent iPhones, are exported in ordinary
 
 Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the editor offers them together with the speech model, before the first transcription.
 
+## Layouts and icons
+
+The four buttons at the top arrange the same tools and panels in different ways. The choice is kept on this computer.
+
+| Layout | For |
+| --- | --- |
+| Classic | Clips at the left, preview in the middle, adjustments at the right, as in CapCut |
+| Script | Editing by reading: the transcript is a large page, with a smaller preview beside it |
+| Studio | For people who know Photoshop and Illustrator: menus, options on top, a strip of tools at the left, tabbed panels at the right, all in grey |
+| Focus | A large preview with one panel |
+
+The button with two panes, or Ctrl+\, hides the panels and shows them again. The button next to it changes how buttons look: icons and words, small icons, or words only. The themes have the same choice.
+
+In Studio, everything can be reached through the menus. A click on the open tab folds its panel, the eye in "Layers" hides a layer, and the razor splits a clip where it is clicked. Studio has some keys of its own, and "Help", "Keyboard shortcuts" lists them all:
+
+| Key in Studio | Action |
+| --- | --- |
+| V, C | Selection tool, razor tool |
+| Ctrl+K, Ctrl+M | Split at the playhead, export |
+| J, K, L | Back 5 seconds, pause, play |
+| Shift+Left, Shift+Right | Five frames |
+| Up, Down, Home, End | Previous or next cut, start or end of the film |
+| Ctrl+Shift+A, Ctrl+` | Deselect, full screen |
+| ' | Cut out the selected part |
+| T | Add text |
+| Shift+E | Hide or show the selected layer |
+| =, -, \ | Zoom the timeline in, out, and to fit |
+| Tab, Shift+Tab | Hide or show tools and panels, or only the panels |
+| F10 | Go to the menus with the keyboard |
+
+The keys follow Adobe's own list for Premiere Pro where the editor has the same function: https://helpx.adobe.com/au/premiere-pro/using/default-keyboard-shortcuts.chromeless.html. Three differ: J goes back 5 seconds instead of playing backwards, T adds a text at once instead of choosing a text tool, and M mutes, because there are no markers. Adobe's list is for version CS6; Q, W, Shift+E, and \ come from newer lists.
+
 ## Themes
 
 The half-filled circle at the top opens the themes. Choose light or dark, one tone or a color for each panel and tool, one of fourteen background colors or any other, and one of eight patterns, "Plain" included. The main buttons, and the tabs and switches, can have any color too. The letters on them turn dark or light by themselves, and panels tone down a very bright background color, so that text stays readable. The choice is kept on this computer. The area around the preview stays neutral grey in every theme, so it does not change how the colors of a video look.
@@ -98,6 +122,7 @@ The half-filled circle at the top opens the themes. Choose light or dark, one to
 | Left, Right | One frame; with Shift, one second |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+plus, Ctrl+minus | Zoom the timeline |
+| Ctrl+\ | Hide or show the panels |
 | Ctrl+I, Ctrl+E, Ctrl+S | Add a video, export, save now |
 
 CapCut's list: https://www.capcut.com/resource/capcut-desktop-tutorial
@@ -167,8 +192,8 @@ The first transcription offers to download a Whisper model. English and Portugue
 | `models.py` | Extra downloads for single features. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
 | `extras.py` | Speech models and NVIDIA libraries, downloaded when first needed |
-| `start.bat`, `first_run.py` | Prepare everything inside the folder |
-| `shortcut.py` | The shortcut, and the editor's own icon in the taskbar |
+| `start.bat`, `first_run.py` | Python and FFmpeg inside the folder. `../shared` does the rest |
+| `app.json` | Name and line on the start page |
 | `desktop.py`, `picker.py` | The editor's window and its file window on Windows |
 | `tweak.py`, `web/tweak.js` | Changes by the person's own Claude, and the way back |
 | `MAP.md` | Where things are, for Claude |

@@ -6,6 +6,7 @@
 <title>Ahhbode Video</title>
 <link rel="icon" href="icon.ico">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="studio.css">
 </head>
 <body data-layout="classic">
 <svg id="room" viewBox="0 0 1440 860" preserveAspectRatio="none" aria-hidden="true">
@@ -46,13 +47,16 @@
 </svg>
 
 <header>
-  <div class="brand"><span class="seal"></span><button class="pill" id="projects" title="Start, open, and copy projects"><svg><use href="#i-folder"/></svg>Projects</button><input id="name" value="Untitled film" aria-label="Project name" spellcheck="false" maxlength="60"><button class="saved" id="saved" title="Everything saves itself (Ctrl+S)"><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button></div>
+  <div class="brand"><button class="seal" id="allApps" title="All apps" aria-label="All apps" onclick="api('home', {}).catch(e => toast(e.message))"></button><button class="pill" id="projects" title="Start, open, and copy projects"><svg><use href="#i-folder"/></svg>Projects</button><input id="name" value="Untitled film" aria-label="Project name" spellcheck="false" maxlength="60"><nav id="menus" role="menubar" aria-label="Menus" hidden></nav><button class="saved" id="saved" title="Everything saves itself (Ctrl+S)"><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button></div>
   <div class="row">
     <div class="layouts" role="group" aria-label="Layout">
       <button data-layout="classic" title="Clips, preview, and adjustments around a timeline"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9 5v9M15 5v9M4 14h16"/></svg>Classic</button>
       <button data-layout="script" title="Edit the video by editing its words"><svg viewBox="0 0 24 24"><path d="M4 6h8M4 10h8M4 14h8M4 18h5M15 6h5v7h-5z"/></svg>Script</button>
+      <button data-layout="studio" title="Tools in a strip at the left, options on top, panels at the right"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 8.500h16M8 8.500V19M15 8.500V19M15 13.500h5"/></svg>Studio</button>
       <button data-layout="focus" title="A large preview and one panel"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM16 5v14"/></svg>Focus</button>
     </div>
+    <button class="icon" id="bare" title="Hide the panels (Ctrl+\)" aria-label="Hide the panels" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M8.500 5v14M15.500 5v14"/></svg></button>
+    <button class="icon" id="icons" aria-label="Icons"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="6" height="6" rx="1.500"/><rect x="4" y="14.500" width="4" height="4" rx="1"/><path d="M13.500 8H20M11.500 16.500H20"/></svg></button>
     <button class="icon" id="theme" title="Theme: colors, patterns, light or dark" aria-label="Theme" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
     <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
     <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
@@ -60,6 +64,12 @@
   </div>
 </header>
 
+<div id="options" class="glass tools" role="toolbar" aria-label="Options" hidden><span id="chosenTool"></span><b id="chosenName"></b><div class="row" id="quick"></div></div>
+<div id="rail" class="glass tools" role="toolbar" aria-label="Tools" aria-orientation="vertical" hidden></div>
+<div id="dock" hidden></div>
+<div id="docline" hidden><span id="docInfo"></span></div>
+<div id="status" hidden><span id="filmInfo"></span></div>
+<div id="drop" role="menu" hidden></div>
 <main>
   <section class="glass side" id="left" aria-label="Clips and transcript">
     <div class="tabs" role="tablist">
@@ -156,7 +166,7 @@
 
 <section class="glass timeline" aria-label="Timeline">
   <div class="tools">
-    <button class="tool" id="add2" title="Add a video"><svg><use href="#i-plus"/></svg>Video</button>
+    <button class="tool" id="add2" title="Add a video (Ctrl+I)"><svg viewBox="0 0 24 24"><path d="M13 18H5.500A2.500 2.500 0 0 1 3 15.500v-7A2.500 2.500 0 0 1 5.500 6h10A2.500 2.500 0 0 1 18 8.500V11M9 9.500v5l4-2.500zM18 14.500v6M15 17.500h6"/></svg>Video</button>
     <button class="tool" id="more" aria-haspopup="menu" aria-expanded="false" title="Put something over the video"><svg><use href="#i-plus"/></svg>Add</button>
     <button class="tool" id="split" title="Split at the playhead (Ctrl+B)"><svg><use href="#i-split"/></svg>Split</button>
     <button class="tool" id="cutLeft" title="Delete left of the playhead (Q)" aria-label="Delete left"><svg viewBox="0 0 24 24"><path d="M12 3v18M16 7h4v10h-4"/><path d="M8 7H4v10h4" stroke-dasharray="2 2.6"/></svg></button>
@@ -202,6 +212,8 @@
 <script src="thumbs.js"></script>
 <script src="projects.js"></script>
 <script src="overview.js"></script>
+<script src="layouts.js"></script>
+<script src="studio.js"></script>
 <script>begin().then(() => opened(), e => { toast(e.message); opened(e); });</script>
 </body>
 </html>

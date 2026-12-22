@@ -1,0 +1,44 @@
+# Where things are
+
+A small helper in Python opens and saves files. The page in `web` does the drawing. No build step. Restart the app after a change in Python, reload the page after a change in `web`.
+
+## Helper
+
+| File | What it does |
+| --- | --- |
+| `server.py` | All addresses the page calls (`ASK`), saved drawings, export, booklet |
+| `pdf_read.py` | PDF and AI into a drawing. What it cannot take apart stays as an unchanged original with a picture |
+| `ai_native.py` | Illustrator's own data, for AI files without a PDF inside |
+| `pdf_write.py` | A drawing into a PDF or AI: layers, inks, gradients, fonts, crop marks |
+| `pdf_fonts.py`, `inside_text.py` | Fonts inside an opened file, and new words set in them |
+| `fonts.py` | Fonts of the computer, and how letters are placed |
+| `colors.py`, `color_mode.py` | Color spaces of PDF files, and RGB to CMYK or gray with the print profile |
+| `svg_write.py` | SVG |
+| `shape_tools.py`, `shapes.py` | Uniting and cutting, tracing, outlines and matrices |
+
+## Page (`web`)
+
+| File | What it does |
+| --- | --- |
+| `core.js` | The drawing, geometry, undo, saving. Its first lines describe the drawing |
+| `view.js` | Shows the drawing, the selection, and the points |
+| `tools.js` | One entry in `TOOLS` for each tool: `down`, `hover`, `twice` |
+| `actions.js` | What happens to selected objects, and text |
+| `frame.js` | Everything around the drawing: menus with their keys (`MENUS`), tool strip (`TOOLBOX`), tabs of open drawings, workspaces (`SPACES`), docked panels, rulers, guides, status line |
+| `panels.js` | What is in each panel (`DOCK`), and the control bar |
+| `dialogs.js` | Dialogs with fields (`formDialog`): move, rotate, reflect, scale, exact shapes, new document, document setup, list of keys |
+| `files.js` | Home screen, opening (also PSD and SVG), saving, printing |
+| `color.js` | Inks on the screen, swatches, gradients |
+| `app.js` | Start, what a pressed key does, paste, right click |
+| `themes.js`, `base.css` | The look all apps share. Change `style.css` for this app |
+
+## Often wanted
+
+- A new page size: `SIZES` in `panels.js`, and `HOMES` in `files.js` for the start screen.
+- Swatches: `PALETTE` in `color.js`.
+- A command, its place in the menus, and its keys: one entry in `MENUS` in `frame.js`. The menus, the keys, and the list of shortcuts all come from it.
+- A new tool: an entry in `TOOLS`, a place in `TOOLBOX` in `frame.js` with its key, one line in `HELP`.
+- A new panel: an entry in `DOCK` in `panels.js`, and its place in `HOME_OF` in `frame.js`.
+- Which panels a workspace shows: `SPACES` in `frame.js`.
+- Writing on the page: a hidden text box takes the keys, and `drawCaret` in `actions.js` draws the mark over the letters. Python says where it can stand (`lines`).
+- New document sizes: `PRESETS` in `dialogs.js`.

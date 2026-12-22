@@ -1,0 +1,6 @@
+Made by others, in this folder
+
+Comfortaa, by Johan Aakerlund        web/fonts/comfortaa-*   SIL Open Font License 1.1, web/fonts/comfortaa-OFL.txt
+Nunito, by the Nunito Project        web/fonts/nunito-*      SIL Open Font License 1.1, web/fonts/nunito-OFL.txt
+
+The parts that read and write files are in ../shared/files. Its README lists them with their licenses.

@@ -813,6 +813,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # a page asks for many files at once, and with the usual 5 Windows may refuse one of them
     # On Windows, "reuse" would let two programs share the port without an error.
     allow_reuse_address = sys.platform != "win32"
 

@@ -1,7 +1,14 @@
 "use strict";
 /* The person's own version of the editor. Loaded first, so it also notices when another file is broken. */
-let broken = "";
-const tellServer = error => fetch("/api/tweak", { method: "POST", body: JSON.stringify({ do: "loaded", error }) }).catch(() => {});
+let broken = "", again = false;
+const tellServer = async error => again || fetch("/api/tweak", { method: "POST", body: JSON.stringify({ do: "loaded", error }) }).catch(() => {});
+/* A file of the page that did not arrive: load the page once more, and say so only when that did not help. */
+addEventListener("error", e => {
+  if (e.target.tagName !== "SCRIPT" || broken) return;
+  const file = e.target.src.split("/").pop();
+  if (sessionStorage.again) { broken = `${file} could not be loaded`; return tellServer(broken); }
+  sessionStorage.again = file; again = true; location.reload();
+}, true);
 addEventListener("error", e => { if (e.message && !broken) { broken = `${e.message} (${(e.filename || "").split("/").pop()}:${e.lineno})`; tellServer(broken); } });
 addEventListener("unhandledrejection", e => { if (!broken) { broken = String(e.reason?.stack || e.reason); tellServer(broken); } });
 
@@ -9,9 +16,10 @@ addEventListener("unhandledrejection", e => { if (!broken) { broken = String(e.r
 const incomplete = () => dialog("A part of the editor did not open", `Please close this window and get the newest version before you edit. Your saved projects are not touched.\n\n${broken}`, null, choice("discard", "Close", () => $("dialog").close()));
 /** The page has opened. The first moments count too, because pictures and layers are still being drawn. */
 async function opened(error) {
+  if (again) return;
   if (error) { broken ||= String(error.stack || error); await tellServer(broken); return incomplete(); }
   await new Promise(r => setTimeout(r, 1200)); if (broken) return incomplete();
-  await tellServer("");
+  await tellServer(""); sessionStorage.removeItem("again");
   const now = await api("tweak", {}); if (!now.on) return;
   const button = el("button", { className: "text", id: "tweak", textContent: "Change the editor itself", title: "Your Claude can change how this program looks and works" });
   button.onclick = () => tweakSheet().catch(e => toast(e.message)); $("ask").append(button);

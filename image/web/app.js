@@ -1,0 +1,171 @@
+/* Puts the screen together: menus, options bar, tool strip, tabs, and the keys. */
+import { state, onChange, commit, active, chosen, place, picked, pick, opened, here, docOf, show } from "./model.js";
+import { picture } from "./render.js";
+import { view, begin, fit, zoomTo, pan, draw, refresh, march } from "./view.js";
+import { TOOLS, STRIP, tool, settings, use, wear, faceNow, down, move, up, cancel, space, leave, endCrop, frameRatio, polyKey, transforming, endFree, freeNumbers, setFree, under } from "./tools.js";
+import { arrangePanels, aligns, fontList, showPanel } from "./panels.js";
+import { MENUS, runKey, fillKey, proofing, pasteFile, selectionMenu, layerMenu, screenMode } from "./menus.js";
+import { SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
+import { nothing, duplicate, addMask, inverse, modify, discard, cutLayer } from "./commands.js";
+import { writing, change, end } from "./write.js";
+import { pair, swatch, swap, usual } from "./color.js";
+import { printer } from "/shared/files/color.js";
+import { $, el, icon, button, choice, check, pull, mini, slider, dialog, menu, menubar, shutMenu, say } from "./ui.js";
+import { erase, fillAll } from "./tools.js";
+
+/* ---------- top ---------- */
+menubar($("menus"), MENUS);
+$("home").onclick = async () => { await storeAll(); try { const answer = await fetch("/api/home", { method: "POST" }); if (!answer.ok) throw 0; } catch { say("Open the start page with the Ahhbode shortcut."); } };
+$("export").onclick = exportAs; $("openFile").onclick = () => choose(); $("newFile").onclick = create; $("allFiles").onclick = projects;
+
+/** Edit, Preferences, Interface. */
+function looks() {
+  const T = window.themes, root = document.documentElement;
+  dialog("Interface", () => {
+    const box = el("div"), any = (value, work) => el("label", { class: "any", title: "Any color" }, el("input", { type: "color", value, "aria-label": "Any color", oninput: e => work(e.target.value), onchange: () => show() }));
+    const paints = key => [el("div", { class: "swatches" }, Object.entries(T.PAINT).map(([c, name]) => el("button", { type: "button", title: name, "aria-label": name, style: `background:${c}`, "aria-pressed": String(T.look[key] === c), onclick: () => { T.set({ [key]: c }); show(); } })), any(T.look[key], c => T.set({ [key]: c })))];
+    const show = () => box.replaceChildren(el("h3", {}, "Brightness"), choice({ dark: "Dark", light: "Light" }, root.dataset.theme, m => T.setMode(m), "Brightness"), el("h3", {}, "Layout"), choice(T.LAYOUTS, T.look.layout, layout => { T.set({ layout }); show(); }, "Layout"), el("small", {}, "Studio is arranged as in Photoshop. Cards has the same places, with round panels."), el("h3", {}, "Icons"), choice(T.ICONS, T.look.icons, icons => T.set({ icons }), "Icons"),
+      el("h3", {}, "Color"), el("div", { class: "swatches" }, Object.entries(T.WALLS).map(([key, [name, w]]) => el("button", { type: "button", title: name, "aria-label": name, style: `background:${key === "blue" || key === "mist" ? `linear-gradient(135deg,${w[root.dataset.theme]},#2ba7ab)` : key === "studio" ? "linear-gradient(135deg,#f0f0f0 50%,#323232 50%)" : w[root.dataset.theme]}`, "aria-pressed": String(T.look.wall === key), onclick: () => { T.set({ wall: key }); show(); } })), any(T.look.own, c => T.set({ wall: "own", own: c }))), el("h3", {}, "Panels"), choice(T.PANELS, T.look.panels, panels => T.set({ panels }), "Panels"),
+      T.look.layout === "cards" ? el("h3", {}, "Pattern") : "", T.look.layout === "cards" ? el("div", { class: "patterns" }, Object.entries(T.PATTERNS).map(([key, name]) => { const i = el("i", { "data-pattern": key }); return el("button", { type: "button", "aria-pressed": String(T.look.pattern === key), onclick: () => { T.set({ pattern: key }); show(); } }, i, name); })) : "",
+      el("h3", {}, "Main buttons"), ...paints("button"), el("h3", {}, "What is switched on"), ...paints("tab"), el("div", { class: "row end" }, el("button", { type: "button", class: "plain", onclick: () => { T.set({ ...T.USUAL }); show(); } }, "Back to the usual look")));
+    show(); return box;
+  }, { class: "looks" });
+}
+document.addEventListener("looks", looks);
+
+/* ---------- tool strip ---------- */
+const lastFace = new Map(STRIP.filter(Boolean).map(p => [p, p.faces[0]])), nameOf = (face, key) => face[1] + (key ? ` (${key.toUpperCase()})` : "");
+function flyout(b, place) { menu({ x: b.getBoundingClientRect().right + 2, y: b.getBoundingClientRect().top - 2 }, place.faces.map(f => [f[1], () => wear(f), place.key.toUpperCase(), true, f === faceNow()])); }
+function strip() {
+  const now = faceNow(), mine = STRIP.find(p => p?.faces.includes(now)); if (mine) lastFace.set(mine, now);
+  if (!$("tools").children.length) {
+    $("tools").append(...STRIP.map(p => {
+      if (!p) return el("hr"); let timer = null, held = false; const b = el("button", { type: "button", class: "icon named" + (p.faces.length > 1 ? " more" : "") });
+      b.addEventListener("pointerdown", e => { held = false; if (p.faces.length > 1 && !e.button) timer = setTimeout(() => { held = true; flyout(b, p); }, 350); }); for (const end of ["pointerup", "pointerleave"]) b.addEventListener(end, () => clearTimeout(timer));
+      b.addEventListener("click", e => { if (held) return; if (e.altKey) return cycle(p); wear(lastFace.get(p)); }); b.addEventListener("contextmenu", e => { e.preventDefault(); if (p.faces.length > 1) flyout(b, p); }); b.place = p; return b;
+    }), pair(), button("screen", "Change screen mode (F)", () => screenMode(), {}, "Screen"));
+  }
+  for (const b of $("tools").children) if (b.place) { const f = lastFace.get(b.place), title = nameOf(f, b.place.key); if (b.title !== title) { b.title = title; b.setAttribute("aria-label", f[1]); b.replaceChildren(icon(f[2]), el("span", {}, f[1].replace(/ Tool$/, ""))); } b.dataset.tool = f[0]; b.setAttribute("aria-pressed", String(b.place === mine)); }
+}
+const cycle = p => { const i = p.faces.indexOf(lastFace.get(p)), next = p.faces[(i + 1) % p.faces.length]; wear(p.faces.includes(faceNow()) ? next : lastFace.get(p)); };
+
+/* ---------- options bar ---------- */
+let sizeBox = null, hardBox = null, opacityBox = null;
+const bar = () => el("i", { class: "bar" }), yesNo = (no, yes, what) => [el("span", { class: "gap" }), button("ban", `Cancel ${what} (Esc)`, no), button("check", `Commit ${what} (Enter)`, yes)];
+function transformBar() {
+  const n = freeNumbers(), one = (label, key, spec) => mini(label, spec, n[key], v => setFree({ [key]: v })), boxes = { x: one("X:", "x", [-20000, 20000, 0, .5, " px"]), y: one("Y:", "y", [-20000, 20000, 0, .5, " px"]), w: one("W:", "w", [-1000, 1000, 100, .1, "%"]), h: one("H:", "h", [-1000, 1000, 100, .1, "%"]), a: one("Angle:", "a", [-180, 180, 0, .1, "°"]) }; let linked = true;
+  const both = (key, other) => { const box = mini(key.toUpperCase() + ":", [-1000, 1000, 100, .1, "%"], n[key], v => { setFree(linked ? { [key]: v, [other]: v } : { [key]: v }); }); return box; }; boxes.w = both("w", "h"); boxes.h = both("h", "w");
+  const link = button("lock", "Maintain aspect ratio", () => { linked = !linked; link.setAttribute("aria-pressed", String(linked)); }, { "aria-pressed": "true", class: "icon small" });
+  transformBar.show = () => { if (!transforming()) return; const now = freeNumbers(); for (const [k, b] of Object.entries(boxes)) if (!b.contains(document.activeElement)) b.show(now[k]); };
+  return [icon("size"), bar(), boxes.x, boxes.y, bar(), boxes.w, link, boxes.h, bar(), boxes.a, ...yesNo(() => endFree(false), () => endFree(true), "transform")];
+}
+document.addEventListener("transform", () => transformBar.show?.());
+function textBar() {
+  const node = writing() || (active()?.kind === "text" ? active() : null), t = node?.text || settings.text, dpi = state.doc.dpi || 72, size = t.size || Math.max(12, Math.round(state.doc.height / 14)), fonts = fontList(), color = node ? "#" + t.color.map(v => Math.round(v).toString(16).padStart(2, "0")).join("") : state.color;
+  const set = (v, done = true) => change(v, done), keep = v => ({ size: v, ...(node ? { leading: Math.round(v * (node.text.leading / node.text.size || 1.2)) } : {}) });
+  return [pull([...(fonts.some(f => f.name === t.font) ? [] : [[t.font, t.font]]), ...fonts.map(f => [f.name, f.family])], t.font, font => set({ font }), "Set the font family"), mini("Size:", [1, 1296, 24, .1, " pt"], size * 72 / dpi, v => change(keep(v * dpi / 72)), () => { if (node && !writing()) commit("Edit Type Layer"); }), bar(),
+    choice({ left: ["textL", "Left align text"], center: ["textC", "Center text"], right: ["textR", "Right align text"] }, t.align, align => set({ align }), "Align"), bar(), swatch("Color", color, c => { if (node) change({ color: [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) }); else { state.color = c; document.dispatchEvent(new Event("color")); } }, () => { if (node && !writing()) commit("Edit Type Layer"); }),
+    button("bold", "Faux Bold", () => set({ bold: !t.bold }), { "aria-pressed": String(!!t.bold) }), button("italic", "Faux Italic", () => set({ italic: !t.italic }), { "aria-pressed": String(!!t.italic) }), ...(writing() ? yesNo(() => end(false), () => end(true), "edits") : [])];
+}
+function options() {
+  const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip();
+  $("hint").textContent = transforming() ? "Drag to move, the corners to resize, outside to turn. Enter applies, Esc cancels." : t.hint; if (!state.doc) return $("options").replaceChildren();
+  if (transforming()) return $("options").replaceChildren(...transformBar());
+  for (const [key, field] of Object.entries(t.fields)) {
+    const bucket = tool.id === "fill" && s.kind === "bucket"; if (tool.id === "fill" && ["tolerance", "near", "all"].includes(key) !== bucket || key === "thick" && s.shape !== "line") continue;
+    if (key === "how") out.push(choice(field, s[key], v => { s[key] = v; }, "Selection"), bar());
+    else if (!Array.isArray(field)) out.push(key === "kind" ? choice(field, s[key], v => { s[key] = v; strip(); }, "Kind") : pull(Object.entries(field), s[key], v => { s[key] = v; if (tool.id === "crop") frameRatio(); }, key === "range" ? "Range" : "Ratio"));
+    else if (typeof field[0] === "boolean") out.push(check(field[1], s[key], v => { s[key] = v; refresh(); }));
+    else { const turned = key === "soft", box = mini(field[0] + ":", [field[1], field[2], turned ? 100 - field[3] : field[3], field[4], field[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; refresh(); }); if (key === "size") sizeBox = box; if (turned) hardBox = box; if (["opacity", "strength"].includes(key)) opacityBox = [box, key]; out.push(box); }
+  }
+  if (tool.id === "move") out.push(bar(), aligns());
+  if (tool.id === "crop") out.push(...yesNo(() => endCrop(false), () => endCrop(true), "crop"));
+  if (tool.id === "text") out.push(...textBar());
+  if (tool.id === "shape" || tool.id === "fill") out.unshift(swatch(tool.id === "fill" && s.kind !== "bucket" ? "From" : "Fill", state.color, c => { state.color = c; document.dispatchEvent(new Event("color")); }), ...(tool.id === "fill" && s.kind !== "bucket" ? [swatch("To", state.second, c => { state.second = c; document.dispatchEvent(new Event("color")); })] : []), bar());
+  if (["hand", "zoom"].includes(tool.id)) out.push(el("button", { type: "button", class: "plain", onclick: () => zoomTo(1 / view.dpr) }, "100%"), el("button", { type: "button", class: "plain", onclick: () => fit(true) }, "Fit Screen"));
+  $("options").replaceChildren(el("span", { class: "face", title: face?.[1] }, icon(face?.[2] || "move")), bar(), ...out);
+}
+document.addEventListener("tool", () => { options(); selection(); }); document.addEventListener("writing", () => { if (tool.id === "text" && !$("options").contains(document.activeElement)) options(); }); document.addEventListener("color", () => { if (["shape", "fill", "text"].includes(tool.id) && !document.querySelector(".picking") && !$("color").contains(document.activeElement)) options(); });
+
+/** The bar that follows a selection. */
+function selection() {
+  const one = (name, sign, work, hint) => el("button", { type: "button", title: hint, onclick: work }, icon(sign), el("span", {}, name)); $("selection").hidden = !state.sel || tool.id === "crop" || !!transforming();
+  if (!$("selection").children.length) $("selection").append(one("Erase", "eraser", () => erase(), "Delete"), one("Fill", "fill", () => fillAll(state.color), "Fill with the foreground color (Alt Backspace)"), one("Mask", "mask", addMask, "Add layer mask"), one("New layer", "copy", duplicate, "Layer via copy (Ctrl J)"), one("Inverse", "invert", inverse, "Ctrl Shift I"), one("Feather", "blur", () => modify("feather"), "Shift F6"), one("Deselect", "x", nothing, "Ctrl D"));
+}
+
+/* ---------- tabs and the line below ---------- */
+function tabs() {
+  $("tabs").replaceChildren(...opened.map(e => { const doc = docOf(e), on = e === here(), top = on ? active()?.name : null, z = Math.round((on ? view.zoom * view.dpr : (e.view?.zoom || 1) * view.dpr) * 1000) / 10;
+    const label = `${doc.name} @ ${z}% (${top ? top + ", " : ""}${SHORT[doc.mode]}/8)${loose(e) ? " *" : ""}`, b = el("div", { class: "doc" + (on ? " on" : "") }, el("button", { type: "button", role: "tab", "aria-selected": String(on), title: loose(e) ? "Kept in this app, not yet saved as a file" : "", onclick: () => show(e), ondblclick: () => rename(e) }, el("span", {}, label)), button("x", `Close ${doc.name}`, () => close(e), { class: "icon small" })); b.addEventListener("auxclick", q => { if (q.button === 1) close(e); }); return b; }));
+  $("tabs").querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); if (document.activeElement !== $("zoomText")) $("zoomText").value = state.doc ? `${Math.round(view.zoom * view.dpr * 1000) / 10}%` : "";
+}
+async function rename(e) { const input = el("input", { value: docOf(e).name, "aria-label": "Name", class: "long", autofocus: true }), good = await dialog("Rename", close => [input, el("div", { class: "row end" }, el("button", { type: "button", class: "plain", onclick: () => close(false) }, "Cancel"), el("button", { type: "button", class: "primary", onclick: () => close(true) }, "OK"))], { class: "short" }); if (good && input.value.trim()) { docOf(e).name = input.value.trim(); touch(e); tabs(); } }
+document.addEventListener("zoom", tabs);
+$("zoomText").addEventListener("change", () => { const v = parseFloat($("zoomText").value); if (v > 0) zoomTo(v / 100 / view.dpr); $("zoomText").blur(); tabs(); }); $("zoomText").addEventListener("focus", () => $("zoomText").select()); $("zoomText").addEventListener("keydown", e => { if (e.key === "Enter") $("zoomText").blur(); });
+
+/* ---------- the picture ---------- */
+const over = $("over");
+over.addEventListener("pointerdown", e => { if (!state.doc || e.button > 1) return; if (writing()) { e.preventDefault(); return end(true); } document.activeElement?.blur?.(); over.setPointerCapture(e.pointerId); e.preventDefault(); down(e); });
+over.addEventListener("pointermove", move); over.addEventListener("pointerup", up); over.addEventListener("pointercancel", () => cancel()); over.addEventListener("pointerleave", leave);
+over.addEventListener("dblclick", () => { if (transforming()) endFree(true); else if (tool.id === "crop") endCrop(true); else if (tool.id === "marquee") polyKey("enter"); else if (tool.id === "move" && active()?.kind === "text") document.dispatchEvent(new CustomEvent("write")); });
+over.addEventListener("contextmenu", e => {
+  e.preventDefault(); if (!state.doc || writing()) return; const at = { x: e.clientX, y: e.clientY }, t = TOOLS[tool.id];
+  if (transforming()) return menu(at, [...MENUS.Edit().find(i => i?.[0] === "Transform")[1]]);
+  if (t.paint) { const s = settings[tool.id], line = (label, key, turned) => { const f = t.fields[key]; return slider(label, [f[1], f[2], turned ? 100 - f[3] : f[3], f[4], f[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; (turned ? hardBox : sizeBox)?.show(v); }); }; shutMenu(); menu(at, []); return document.querySelector(".menu").append(el("div", { class: "brush" }, line("Size", "size"), line("Hardness", "soft", true))); }
+  if (["marquee", "wand"].includes(tool.id) && state.sel) return menu(at, selectionMenu());
+  if (tool.id === "zoom" || tool.id === "hand") return menu(at, MENUS.View().slice(4, 7));
+  const r = over.getBoundingClientRect(), x = (e.clientX - r.left - view.x) / view.zoom, y = (e.clientY - r.top - view.y) / view.zoom, hit = under(x, y); menu(at, [...(hit && !state.picked.includes(hit.id) ? [[`Select ${hit.name}`, () => pick(hit.id)], null] : []), ...layerMenu()]);
+});
+$("stage").addEventListener("wheel", e => { if (!state.doc) return; e.preventDefault(); const r = over.getBoundingClientRect(); if (e.altKey || e.ctrlKey || e.metaKey) zoomTo(view.zoom * Math.exp(-(e.deltaY || e.deltaX) * (Math.abs(e.deltaY || e.deltaX) > 40 ? .0022 : .012)), e.clientX - r.left, e.clientY - r.top); else pan(e.shiftKey ? -e.deltaY : -e.deltaX, e.shiftKey ? 0 : -e.deltaY); }, { passive: false });
+addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); document.body.classList.add("dropping"); } });
+addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+addEventListener("drop", e => { const files = [...e.dataTransfer.files]; document.body.classList.remove("dropping"); if (!files.length) return; e.preventDefault(); take(files, !!state.doc && $("stage").contains(e.target)); }); // on the picture: a new layer. Anywhere else: a new tab
+addEventListener("paste", e => { if (e.target.matches("input, textarea") || document.querySelector("dialog[open]")) return; e.preventDefault(); pasteFile([...e.clipboardData.files].find(f => f.type.startsWith("image/"))); });
+
+/* ---------- keys ---------- */
+let nudge = null, digits = "", digitsAt = 0;
+function opacity(d) {
+  const now = Date.now(); digits = now - digitsAt < 600 && digits.length === 1 ? digits + d : d; digitsAt = now; const v = digits.length === 2 ? +digits || 100 : +d * 10 || 100;
+  if (opacityBox) { settings[tool.id][opacityBox[1]] = Math.max(1, v); opacityBox[0].show(Math.max(1, v)); } else if (active()) { for (const n of picked()) n.opacity = v / 100; commit("Opacity Change"); }
+}
+addEventListener("keydown", e => {
+  if (e.key === "Alt" && !e.target.matches("input, textarea")) e.preventDefault(); // otherwise Windows moves to the browser's menu
+  const typing = e.target.matches("input:not([type=range]):not([type=checkbox]):not([type=color]), textarea, select"), ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), run = work => { e.preventDefault(); work(); };
+  if (document.querySelector("dialog[open]")) return;
+  if (typing) { if (ctrl && ["s", "o", "n", "p", "w"].includes(key)) { end(true); runKey(e); } return; }
+  if (transforming() && !["control", "alt", "shift", " "].includes(key)) { if (key === "enter") return run(() => endFree(true)); if (key === "escape" || ctrl && key === "z") return run(() => endFree(false)); if (key.startsWith("arrow")) return run(() => { const d = e.shiftKey ? 10 : 1, n = freeNumbers(); setFree({ x: n.x + ({ arrowleft: -d, arrowright: d }[key] || 0), y: n.y + ({ arrowup: -d, arrowdown: d }[key] || 0) }); }); if (!ctrl) return; endFree(true); }
+  if (fillKey(e) || runKey(e) || !state.doc) return; if (ctrl) return;
+  if (key === " ") { e.preventDefault(); return space(true); }
+  if (key === "tab" && !e.target.closest(".group, #options, #top, .menu")) return run(() => { document.body.classList.toggle(e.shiftKey ? "nopanels" : "bare"); });
+  if (key === "escape") { if (!cancel()) if (tool.id === "crop") endCrop(false); return; }
+  if (key === "enter") { if (tool.id === "crop") run(() => endCrop(true)); else if (polyKey(key)) e.preventDefault(); return; }
+  if (key === "delete" || key === "backspace") return run(() => { if (polyKey(key)) return; if (state.sel) erase(); else discard(); });
+  if (key.startsWith("arrow") && !e.target.closest(".group, .tabs, .menu") && e.target.type !== "range") {
+    const d = e.shiftKey ? 10 : 1, [x, y] = { arrowleft: [-d, 0], arrowright: [d, 0], arrowup: [0, -d], arrowdown: [0, d] }[key];
+    if (state.sel && ["marquee", "wand"].includes(tool.id)) return run(() => { const c = document.createElement("canvas"); c.width = state.doc.width; c.height = state.doc.height; c.getContext("2d").drawImage(state.sel, x, y); state.sel = c; march(); clearTimeout(nudge); nudge = setTimeout(() => commit("Move Selection", "sel"), 350); });
+    if (tool.id === "move") return run(() => { if (chosen().some(n => n.locked)) return say("This layer is locked."); for (const n of chosen()) place(n, [1, 0, 0, 1, x, y]); draw(); clearTimeout(nudge); nudge = setTimeout(() => commit("Nudge"), 350); });
+  }
+  if (e.altKey) return;
+  if (/^[0-9]$/.test(key) && !e.shiftKey) return run(() => opacity(key));
+  if (key === "x") return run(swap); if (key === "d") return run(usual);
+  const smaller = e.code === "BracketLeft" || key === "[", larger = e.code === "BracketRight" || key === "]";
+  if ((smaller || larger) && sizeBox) return run(() => { const s = settings[tool.id], f = TOOLS[tool.id].fields.size; if (e.shiftKey) { s.soft = Math.max(0, Math.min(100, s.soft + (larger ? -25 : 25))); hardBox.show(100 - s.soft); } else { s.size = Math.max(f[1], Math.min(f[2], Math.round(larger ? s.size * 1.15 + 1 : s.size / 1.15 - 1))); sizeBox.show(s.size); } refresh(); });
+  const letter = /^[a-z]$/.test(key) ? key : e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : "", p = letter && STRIP.find(q => q?.key === letter); if (p) run(() => e.shiftKey ? cycle(p) : wear(lastFace.get(p)));
+});
+addEventListener("keyup", e => { if (e.key === " ") space(false); }); addEventListener("blur", () => space(false));
+
+/* ---------- start ---------- */
+let inkOf = null;
+async function print() { // the colors of the paper, only when they are needed
+  const { doc } = state; if (!proofing()) return; const profile = doc.keep?.colorMode === 4 ? doc.keep.imageResources?.iccProfile : null, key = profile || "usual";
+  if (inkOf !== key) { inkOf = key; view.ink = null; view.ink = await printer(profile); draw(); }
+}
+document.addEventListener("proof", () => { print(); draw(); });
+async function recent() { const all = await list().catch(() => []); $("recentTitle").hidden = !all.length; $("recent").replaceChildren(...all.slice(0, 12).map(p => el("button", { type: "button", class: "card face", onclick: () => openProject(p) }, p.small ? el("img", { src: `/api/projects/${p.id}/small.jpg?${p.saved}`, alt: "" }) : el("span", { class: "blank" }), el("b", {}, p.name), el("small", {}, `${p.width} × ${p.height}`)))); }
+onChange(what => {
+  if (what === "live") return; const { doc } = state, had = document.body.classList.contains("open"); document.body.classList.toggle("open", !!doc); tabs(); $("export").disabled = !doc; document.title = doc ? `${doc.name}, Ahhbode Image` : "Ahhbode Image"; if (what === "tabs") return;
+  if (!doc) { $("size").textContent = ""; selection(); options(); for (const id of ["layers", "properties", "history"]) $(id).replaceChildren(); return recent(); }
+  print(); $("size").textContent = `${doc.width} px × ${doc.height} px (${Math.round(doc.dpi)} ppi)`; selection(); if (!had || what === "doc") options(); else if (tool.id === "text" && !writing() && !$("options").contains(document.activeElement)) options();
+});
+begin(); options(); draw(); arrangePanels(); space(false); recent();
+window.ahhbode = { state, view, picture, commit, pick, take, tool, use, settings, opened, close, showPanel }; // for tests, and for trying things in the console

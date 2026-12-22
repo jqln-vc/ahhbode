@@ -1,0 +1,23 @@
+Ahhbode Vector uses these works by others. Each keeps its own license.
+
+Comfortaa and Nunito fonts, SIL Open Font License 1.1. Texts are in web/fonts.
+
+Print profile "ISO Coated v2 300% (basICColor)" by basICColor GmbH, zlib license, and the reader for Photoshop
+  files, ag-psd, MIT License, both in ../shared/files.
+
+Downloaded into the app's folder at the first start, from https://pypi.org:
+  pikepdf, Mozilla Public License 2.0, with qpdf, Apache License 2.0
+  pypdfium2, Apache License 2.0 or BSD 3-Clause, with PDFium, BSD 3-Clause
+  fontTools, MIT License
+  uharfbuzz, Apache License 2.0, with HarfBuzz, MIT License
+  skia-pathops, BSD 3-Clause, with parts of Skia, BSD 3-Clause
+  Pillow, MIT-CMU License, with Little CMS, MIT License
+  vtracer, MIT License (also offered under Apache License 2.0)
+  lxml, BSD 3-Clause
+  zstandard, BSD 3-Clause, with Zstandard, BSD 3-Clause
+
+What newer versions of Illustrator write into their files is described in the notes of the npm package "ai-file" by Lucas
+  Goncalves, MIT License. ai_native.py follows these notes. No code was taken from it.
+
+The smoothing of freehand lines follows Philip J. Schneider, "An Algorithm for Automatically Fitting Digitized
+  Curves", Graphics Gems, 1990.

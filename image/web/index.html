@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Ahhbode Image</title>
+<link rel="icon" href="icon.ico">
+<link rel="stylesheet" href="style.css">
+<script src="themes.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header id="top" class="glass"><button class="seal" id="home" type="button" title="All apps" aria-label="All apps"></button><nav id="menus" role="menubar" aria-label="Menus"></nav><span class="gap"></span><span id="saved" role="status" title="Every change is kept in this app. Ctrl S makes a Photoshop file."></span><button class="primary" id="export" type="button" disabled>Export</button></header>
+<div id="options" class="glass" role="toolbar" aria-label="Options"></div>
+<main>
+  <nav id="tools" class="glass" aria-label="Tools"></nav>
+  <section id="work" aria-label="Picture">
+    <div id="tabs" role="tablist" aria-label="Open pictures"></div>
+    <div id="stage"><canvas id="picture"></canvas><canvas id="over"></canvas>
+      <div id="selection" role="toolbar" aria-label="Selection" hidden></div>
+      <div id="wait" hidden><b id="waitText"></b><i></i></div>
+    </div>
+    <div id="bottom" class="glass"><input id="zoomText" aria-label="Zoom" title="Zoom"><span id="size"></span><span id="hint"></span></div>
+  </section>
+  <aside>
+    <section id="group-color" class="group glass"><div class="heads" role="tablist"></div><div id="color" class="pane"></div><div id="swatches" class="pane"></div></section>
+    <section id="group-change" class="group glass"><div class="heads" role="tablist"></div><div id="properties" class="pane"></div><div id="adjustments" class="pane"></div><div id="history" class="pane"></div></section>
+    <section id="group-layers" class="group glass"><div class="heads" role="tablist"></div><div id="layers"></div></section>
+  </aside>
+</main>
+<div id="welcome"><div class="start"><div class="goat"></div><button class="primary" id="newFile" type="button">New file</button><button class="plain" id="openFile" type="button">Open</button><button class="text" id="allFiles" type="button">All pictures</button></div><div class="latest"><h1>Welcome to Ahhbode Image</h1><p>Open a Photoshop, Illustrator, or PDF file, or any picture. You can also drop it here.</p><h2 id="recentTitle" hidden>Recent</h2><div id="recent" class="cards"></div></div></div>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
