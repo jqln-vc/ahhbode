@@ -4,6 +4,9 @@
 - Python standard library, FFmpeg, and plain HTML, CSS, and JavaScript. No build step: a pull and a restart must be enough on Windows.
 - Main goal: spend as few Claude tokens as possible. Do work locally first, send transcript text instead of video, and accept only the listed edit operations back. All Claude code stays in `claude_link.py`.
 - The preview (`colorMatrix` in `web/app.js`) and the export (`color_matrix` in `engine.py`) must give the same colors. Change both together.
+- What lies over the video is drawn twice: `web/layers.js` for the preview and `overlays.py` for the export. Change both together. Places are fractions of the frame, so any output size works.
+- The vertical frame of a short is placed twice: `placeAt` in `web/shorts.js` for the preview and `crop_filter` in `engine.py` for the export. Change both together.
+- Files a feature downloads go through `models.py`, which asks the person first.
 - Long work runs in the background with progress. Opening an hour-long recording must stay almost immediate.
 - Graphics card code always needs a processor fallback.
 - Recordings are used where they are. Never copy, move, or change them, and never commit media.

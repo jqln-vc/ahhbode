@@ -57,6 +57,7 @@
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="clips">Clips</button>
       <button role="tab" aria-selected="false" data-tab="words">Transcript</button>
+      <button role="tab" aria-selected="false" data-tab="shorts">Shorts</button>
     </div>
     <div class="pane" id="clips">
       <div id="bin"></div>
@@ -65,13 +66,26 @@
       <input type="file" id="file" accept="video/*,.mov,.mkv" multiple hidden>
     </div>
     <div class="pane" id="words" hidden></div>
+    <div class="pane" id="shorts" hidden></div>
   </section>
 
   <section class="stage" aria-label="Preview">
+    <div id="shortBar" hidden>
+      <button class="text" id="shortBack"><svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg>Full video</button>
+      <input id="shortName" aria-label="Title of this short" maxlength="100" spellcheck="false">
+      <button class="text" id="safe" aria-pressed="false" title="Show what TikTok's own buttons and text cover">App buttons</button>
+    </div>
     <div class="screen" id="screen">
-      <video id="videoA" playsinline preload="auto"></video>
-      <video id="videoB" playsinline preload="auto"></video>
-      <img id="still" alt="" hidden>
+      <div id="frame">
+        <div id="base">
+          <video id="videoA" playsinline preload="auto"></video>
+          <video id="videoB" playsinline preload="auto"></video>
+          <img id="still" alt="" hidden>
+        </div>
+        <div id="layers"></div>
+        <canvas id="subs"></canvas>
+        <div id="covered" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
       <div id="wait" role="status" hidden></div>
       <button class="welcome" id="welcome"><span class="ring play"><svg><use href="#i-plus"/></svg></span><b id="wTitle">Drop a recording here</b><span id="wText">or click to choose a video</span><span id="wBar"></span></button>
     </div>
@@ -88,17 +102,23 @@
   <section class="glass side" id="right" aria-label="Adjustments and assistant">
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="adjust">Adjust</button>
-      <button role="tab" aria-selected="false" data-tab="ask">Ask Claude</button>
+      <button role="tab" aria-selected="false" data-tab="looks">Looks</button>
+      <button role="tab" aria-selected="false" data-tab="ask">Claude</button>
     </div>
     <div class="pane" id="adjust">
+      <div id="layerPane" hidden></div>
+      <div id="clipPane">
       <p class="scope" id="scope">All clips</p>
+      <div id="framing" hidden><h3>Framing <button class="text" id="follow">Follow the speaker</button></h3><div id="frameSliders"></div></div>
       <h3>Color <button class="text" id="balance">Auto balance</button></h3>
       <div id="colorSliders"></div>
       <h3>Sound <button class="text" id="level">Auto level</button></h3>
       <div id="soundSliders"></div>
       <label class="switch"><input type="checkbox" id="denoise"><i></i><span>Reduce background noise<small>Applied when you export</small></span></label>
       <button class="text reset" id="reset">Reset adjustments</button>
+      </div>
     </div>
+    <div class="pane" id="looks" hidden></div>
     <div class="pane chat" id="ask" hidden>
       <div id="log" aria-live="polite"></div>
       <div class="chips" id="chips"></div>
@@ -114,18 +134,22 @@
 
 <section class="glass timeline" aria-label="Timeline">
   <div class="tools">
-    <button class="tool" id="add2" title="Add a video"><svg><use href="#i-plus"/></svg>Add</button>
+    <button class="tool" id="add2" title="Add a video"><svg><use href="#i-plus"/></svg>Video</button>
+    <button class="tool" id="more" aria-haspopup="menu" aria-expanded="false" title="Put something over the video"><svg><use href="#i-plus"/></svg>Add</button>
     <button class="tool" id="split" title="Split at the playhead (Ctrl+B)"><svg><use href="#i-split"/></svg>Split</button>
     <button class="tool" id="cutLeft" title="Delete left of the playhead (Q)" aria-label="Delete left"><svg viewBox="0 0 24 24"><path d="M12 3v18M16 7h4v10h-4"/><path d="M8 7H4v10h4" stroke-dasharray="2 2.6"/></svg></button>
     <button class="tool" id="cutRight" title="Delete right of the playhead (W)" aria-label="Delete right"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7H4v10h4"/><path d="M16 7h4v10h-4" stroke-dasharray="2 2.6"/></svg></button>
     <button class="tool" id="cut" title="Delete the selection (Delete)"><svg><use href="#i-trash"/></svg>Delete</button>
     <button class="tool" id="hush" title="Cut the silent parts"><svg><use href="#i-hush"/></svg>Remove silence</button>
+    <button class="tool" id="short" title="Make a vertical short from the selection"><svg viewBox="0 0 24 24"><rect x="7.5" y="3" width="9" height="18" rx="2"/><path d="M11 9.500v5l3.500-2.500z" fill="currentColor"/></svg>Make short</button>
+    <button class="tool" id="poster" title="Make a thumbnail from the best moments"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="15" cy="10.500" r="2.300"/><path d="M10.500 19c.4-3 2-4.500 4.500-4.500s4.100 1.500 4.500 4.500M6 9.500h4M6 12.500h3"/></svg>Thumbnail</button>
     <span class="hint" id="hint"></span>
     <label class="zoom">Zoom <input type="range" id="zoom" min="0" max="100" value="0"></label>
   </div>
   <div class="scroll" id="scroll">
     <div class="track" id="track">
       <canvas id="ruler" height="26"></canvas>
+      <div id="lane"></div>
       <div id="strip"></div>
       <div id="marks"></div>
       <div id="range" hidden></div>
@@ -135,7 +159,15 @@
 </section>
 
 <div id="toast" role="status"></div>
+<div id="menu" role="menu" hidden></div>
+<input type="file" id="asset" hidden>
 <dialog id="dialog"><h2 id="dTitle"></h2><p id="dText"></p><div class="bar"><i id="dBar"></i></div><div class="row" id="dRow"></div></dialog>
+<dialog id="sheet"></dialog>
+<dialog id="thumbs" aria-label="Thumbnail"></dialog>
 <script src="app.js"></script>
+<script src="layers.js"></script>
+<script src="shorts.js"></script>
+<script src="thumbs.js"></script>
+<script>begin().catch(e => toast(e.message));</script>
 </body>
 </html>

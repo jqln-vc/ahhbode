@@ -55,6 +55,28 @@ Transcription on an NVIDIA card also needs two NVIDIA libraries. faster-whisper 
 
 CapCut's list: https://www.capcut.com/resource/capcut-desktop-tutorial
 
+## Putting things over the video
+
+"Add" above the timeline holds text, pictures, free stock from Pexels, a second video, and captions. Drag an item on the preview to place it and drag its corner to resize it. On the timeline, drag it to move it in time and drag its edges to change its length. An item stays with the moment of the recording it was put on, also after cuts.
+
+Captions are in the "Looks" tab and use the transcript. A second language is translated on this computer. It needs a one-time download of about 210 MB for each direction (quickmt, CC BY 4.0, https://huggingface.co/quickmt), and Ukrainian to Portuguese goes through English, so it needs two.
+
+Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in `data/settings.json`.
+
+## Shorts
+
+Drag along the time ruler or select words in the transcript, then press "Make short". The short opens as a small vertical video with captions, and every tool works on it. "Full video" goes back. The frame holds still while the speaker sits and follows when they walk. "Position" moves it by hand, and "App buttons" shows what TikTok covers. The "Shorts" tab exports several at once, at 1080 x 1920. None of this uses tokens.
+
+"Find shorts" lets Claude choose up to ten moments and write their titles. The editor first picks about 20 likely passages by itself: strong openings, lively speech, few fillers. Claude gets those in full and only the opening words of the rest. For a 52-minute Ukrainian transcript that came to about 8,000 tokens, against 17,000 for every word (both estimated). "Read every word" sends it all. The answer is kept in the project, and long pauses are cut from each short.
+
+A vertical frame keeps about a third of the picture's width, so a 4K recording gives a sharp short and a 1080p recording a softer one.
+
+Finding the speaker uses MediaPipe and its face detector (Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector), kept in `assets/`.
+
+## Thumbnails
+
+Press "Thumbnail". The editor looks at up to 96 moments, scores open eyes, expression, and sharpness, and offers nine. Three designs are ready: the person over a soft background, over a color shape, or the whole picture. Type a few words, or pick one of the texts that came with "Find shorts". Pictures are saved at 3840 x 2160, or 2160 x 3840 for shorts, the sizes [YouTube recommends](https://support.google.com/youtube/answer/72431). "Save three versions" writes one of each design. All of it runs on this computer and uses no tokens. Cutting out the person downloads one 16 MB file the first time, after asking.
+
 ## Transcription
 
 The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
@@ -65,6 +87,11 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | --- | --- |
 | `server.py` | Serves the page and saves the project, on this computer only |
 | `engine.py` | FFmpeg and Whisper work |
+| `overlays.py` | Draws captions, text, pictures, and a second video into an export |
+| `faces.py`, `shorts.py` | Finding the speaker's face, and the vertical frame |
+| `thumbs.py`, `person.py` | Good moments for a thumbnail, and cutting out the person |
+| `stock.py`, `translate.py` | Pexels search, translation on this computer |
+| `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
 | `web/` | The page |
 | `tests/` | Checks for the engine and the local server. Run `python -m unittest discover tests` |
@@ -74,4 +101,4 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 
 The chat starts the installed Claude Code with that person's own sign-in. The editor never reads or stores the sign-in. Anthropic's terms do not clearly settle whether an app with its own chat may work this way, so ask Anthropic first: https://code.claude.com/docs/en/legal-and-compliance
 
-Fonts: Comfortaa and Nunito, SIL Open Font License, texts in `web/fonts/`.
+Fonts: Comfortaa and Nunito, SIL Open Font License, texts in `web/fonts/`. `EditorText.ttf` and the two `EditorRound` files are fixed weights made from them, renamed as the license asks.
