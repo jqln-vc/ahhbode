@@ -73,6 +73,10 @@ A vertical frame keeps about a third of the picture's width, so a 4K recording g
 
 Finding the speaker uses MediaPipe and its face detector (Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector), kept in `assets/`.
 
+## Thumbnails
+
+Press "Thumbnail". The editor looks at up to 96 moments, scores open eyes, expression, and sharpness, and offers nine. Three designs are ready: the person over a soft background, over a color shape, or the whole picture. Type a few words, or pick one of the texts that came with "Find shorts". Pictures are saved at 3840 x 2160, or 2160 x 3840 for shorts, the sizes [YouTube recommends](https://support.google.com/youtube/answer/72431). "Save three versions" writes one of each design. All of it runs on this computer and uses no tokens. Cutting out the person downloads one 16 MB file the first time, after asking.
+
 ## Transcription
 
 The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
@@ -85,6 +89,7 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | `engine.py` | FFmpeg and Whisper work |
 | `overlays.py` | Draws captions, text, pictures, and a second video into an export |
 | `faces.py`, `shorts.py` | Finding the speaker's face, and the vertical frame |
+| `thumbs.py`, `person.py` | Good moments for a thumbnail, and cutting out the person |
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
 | `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |

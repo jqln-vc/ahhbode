@@ -1,4 +1,5 @@
 """Local web server for the editor. Run: python server.py"""
+import hashlib
 import importlib.util
 import json
 import os
@@ -18,9 +19,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import claude_link
 import engine
+import faces
 import models
 import shorts
 import stock
+import thumbs
 import translate
 
 ROOT = Path(__file__).resolve().parent
@@ -368,10 +371,14 @@ def translate_job(body):
     return start_job(work)
 
 
+def clean_name(name, otherwise):
+    return re.sub(r"[^\w\- ]", "", name).strip()[:120] or otherwise
+
+
 def export_job(body):
     segments = clean_segments(body["segments"])
     layers, captions = clean_layers(body.get("layers") or []), clean_captions(body.get("captions"))
-    name = (re.sub(r"[^\w\- ]", "", body.get("name", "")).strip()[:120] or "video") + ".mp4"
+    name = clean_name(body.get("name", ""), "video") + ".mp4"
     size = shorts.TALL if body.get("tall") else None
 
     def work(progress):
@@ -417,6 +424,32 @@ def follow_job(body):
     item = MEDIA[body["media"]]
     spans = [(max(0.0, float(a)), min(item["duration"], float(b))) for a, b in body["spans"]]
     return start_job(lambda progress: shorts.follow(source_of(item), item, spans, progress))
+
+
+def moments_job(body):
+    """Good pictures of the speaker, from the parts that are still in the video."""
+    spans = [(s["m"], s["in"], s["out"]) for s in clean_segments(body["segments"])]
+    media = {m: dict(MEDIA[m], source=source_of(MEDIA[m])) for m, _, _ in spans}
+    return start_job(lambda progress: thumbs.best(spans, media, progress))
+
+
+def still_job(body):
+    """One moment in high quality, and the person cut out of it if the design needs that."""
+    item, at, cut = MEDIA[body["media"]], number(body["at"], 0, 1e6), bool(body.get("cut"))
+    if cut and not faces.available():
+        raise RuntimeError("Cutting out people needs a part that is not installed. Run update.bat once, or use the plain picture.")
+    if cut:
+        models.require("person")
+    color = {k: number(body.get("color", {}).get(k) or 0, -100, 100) for k in ("brightness", "contrast", "saturation", "temperature", "tint")}
+    name = hashlib.sha256(json.dumps([at, color]).encode()).hexdigest()[:16]
+    folder = folder_of(item) / "stills"
+    links = {"whole": f"/media/{item['id']}/stills/{name}.jpg", "person": f"/media/{item['id']}/stills/{name}.png" if cut else None}
+
+    def work(progress):
+        if not (folder / (name + (".png" if cut else ".jpg"))).is_file():
+            thumbs.still(source_of(item), item, at, color, cut, folder, name)
+        return links
+    return start_job(work)
 
 
 def chat(body):
@@ -567,12 +600,29 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             self.reply({"error": str(error)}, 400)
 
+    def take_thumbnail(self, name):
+        """A finished thumbnail, saved beside the exported videos."""
+        name = clean_name(Path(name).stem, "thumbnail") + ".jpg"
+        part = new_part()
+        try:
+            self.receive(part)
+            (DATA / "exports").mkdir(parents=True, exist_ok=True)
+            os.replace(part, DATA / "exports" / name)
+            self.reply({"name": name, "path": str(DATA / "exports" / name)})
+        except Exception as error:
+            traceback.print_exc()
+            part.unlink(missing_ok=True)
+            self.close_connection = True
+            self.reply({"error": str(error)}, 400)
+
     def do_PUT(self):
         if not self.allowed():
             return
         query = parse_qs(urlparse(self.path).query)
         name = Path(query.get("name", ["clip.mp4"])[0].replace("\\", "/")).name
         suffix = Path(name).suffix.lower()
+        if urlparse(self.path).path == "/api/thumbnail":
+            return self.take_thumbnail(name)
         if urlparse(self.path).path == "/api/asset":
             return self.take_asset(name, suffix)
         if suffix not in VIDEOS:
@@ -595,7 +645,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/follow": follow_job, "/api/shorts": find_shorts}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/follow": follow_job, "/api/shorts": find_shorts, "/api/moments": moments_job, "/api/still": still_job}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:

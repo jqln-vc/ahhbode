@@ -19,6 +19,7 @@ import engine
 import overlays
 import server
 import shorts
+import thumbs
 
 RATE, FRAMES, W, H = 25, 1700, 384, 64
 
@@ -125,6 +126,31 @@ class Shorts(unittest.TestCase):
         self.assertEqual(len(raw), 500)
         for i in (0, 125, 250, 499):
             self.assertAlmostEqual((raw[i] - 16) / 219, 0.2 + 0.6 * i / 500, delta=0.03)
+
+
+class Thumbnails(unittest.TestCase):
+    def test_moments_stay_inside_the_kept_parts(self):
+        spans = [("a", 10, 20), ("b", 100, 130)]
+        found = thumbs.moments(spans)
+        self.assertEqual(len(found), 20)
+        self.assertTrue(all(any(m == k and a <= at <= b for k, a, b in spans) for m, at in found))
+        self.assertEqual({m for m, _ in found}, {"a", "b"})
+
+    def test_good_moments_differ(self):
+        def face(place, score, mood):
+            return {"place": place, "score": score, "edges": 5, "mood": mood}
+        smile, calm = [1, 0, 0, 0], [0, 0, 0, 0]
+        first, twin, other, closed = face(0.5, 2, smile), face(0.51, 1.9, smile), face(0.9, 1, calm), face(0.1, -2, calm)
+        self.assertEqual(thumbs.pick([closed, twin, other, first], 3), [first, other, closed])
+        self.assertEqual(len(thumbs.pick([first, twin], 9)), 2)
+        self.assertEqual(thumbs.pick([]), [])
+
+    def test_colors_match_the_export(self):
+        import numpy as np
+        color = {"brightness": 20, "contrast": 10, "saturation": -30, "temperature": 40, "tint": 5}
+        got = thumbs.recolor(np.array([[[200, 100, 50]]], np.uint8), color)[0, 0]
+        for value, row in zip(got, engine.color_matrix(color)):
+            self.assertAlmostEqual(value / 255, min(1, max(0, row[0] * 200 / 255 + row[1] * 100 / 255 + row[2] * 50 / 255 + row[3])), delta=0.003)
 
 
 class LocalServer(unittest.TestCase):
