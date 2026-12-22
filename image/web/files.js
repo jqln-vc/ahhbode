@@ -1,4 +1,5 @@
 /* Opening, keeping, and saving. The file that was opened is never changed: a project in this folder is the working copy, and finished files are new ones. */
+import { packSmart, settle } from "./smart.js";
 import { readPsd, writePsd } from "/shared/files/psd.js";
 import { state, start, show, shut, opened, here, docOf, changed, layer, insert, commit, place, newCanvas, onChange } from "./model.js";
 import { picture } from "./render.js";
@@ -40,7 +41,7 @@ export async function store(entry = here()) {
     const began = performance.now(), doc = docOf(entry);
     try {
       const mode = NUMBER[doc.keep?.colorMode] === doc.mode ? doc.mode : "rgb"; // print colors only when the file came with them, because each way there and back loses a little
-      const bytes = await writePsd({ ...doc, mode }), k = Math.min(1, 420 / Math.max(doc.width, doc.height)), small = newCanvas(doc.width * k, doc.height * k), c = small.getContext("2d");
+      const bytes = await writePsd({ ...await packSmart(doc), mode }), k = Math.min(1, 420 / Math.max(doc.width, doc.height)), small = newCanvas(doc.width * k, doc.height * k), c = small.getContext("2d");
       c.fillStyle = "#fff"; c.fillRect(0, 0, small.width, small.height); c.drawImage(picture(doc, { scale: k }), 0, 0, small.width, small.height);
       const id = keep.id, made = await send("/api/note", { ...(id ? { id } : {}), name: doc.name, width: doc.width, height: doc.height, mode: doc.mode }); keep.id = made.id;
       await send(`/api/projects/${made.id}/picture.psd`, bytes); await send(`/api/projects/${made.id}/small.jpg`, await blob(small, "image/jpeg", .85));
@@ -57,7 +58,7 @@ export async function close(entry = here()) { if (!entry) return; document.dispa
 
 export async function openProject(p) {
   const there = opened.find(e => e.keep.id === p.id); if (there) return show(there);
-  await wait("Opening", async () => { const doc = await readPsd(new Uint8Array(await (await fetch(`/api/projects/${p.id}/picture.psd`)).arrayBuffer())); doc.mode = p.mode; doc.notes = []; begin(doc, p.name, p.id); }).catch(e => say(e.message));
+  await wait("Opening", async () => { const doc = await readPsd(new Uint8Array(await (await fetch(`/api/projects/${p.id}/picture.psd`)).arrayBuffer())); doc.mode = p.mode; doc.notes = []; await settle(doc); begin(doc, p.name, p.id); }).catch(e => say(e.message));
 }
 export const list = async () => (await fetch("/api/projects")).json();
 export async function projects() {
@@ -106,7 +107,7 @@ export async function take(files, add = false) {
 }
 async function read(file) {
   const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer()), first = String.fromCharCode(...head);
-  if (first.startsWith("8BPS")) return wait(`Opening ${file.name}`, async () => { const doc = await readPsd(new Uint8Array(await file.arrayBuffer())); small(doc.width, doc.height); return doc; });
+  if (first.startsWith("8BPS")) return wait(`Opening ${file.name}`, async () => { const doc = await readPsd(new Uint8Array(await file.arrayBuffer())); small(doc.width, doc.height); return settle(doc); });
   if (first.includes("%PDF-") || /\.(pdf|ai|eps)$/i.test(file.name)) return pages(file);
   return wait(`Opening ${file.name}`, async () => {
     let shown;
@@ -160,7 +161,7 @@ async function sized(file, kind, dpi) {
 }
 export async function finished({ kind, mode, quality = 90, layers = true, paper = false }) {
   const { doc } = state;
-  if (kind === "psd") return new Blob([await writePsd({ ...doc, mode, composite: picture({ ...doc, mode }) })], { type: TYPES.psd });
+  if (kind === "psd") return new Blob([await writePsd({ ...await packSmart(doc), mode, composite: picture({ ...doc, mode }) })], { type: TYPES.psd });
   if (kind === "pdf") return writePdf(doc, { mode, layers, paper, title: doc.name });
   return sized(await blob(picture({ ...doc, mode: mode === "grey" ? "grey" : "rgb" }, { paper: paper || kind === "jpg" }), TYPES[kind], quality / 100), kind, doc.dpi);
 }

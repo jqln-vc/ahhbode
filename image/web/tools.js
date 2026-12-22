@@ -1,6 +1,7 @@
 /* What the pointer does. Each tool has `down`, `move`, `up` with places in the picture, its own settings, and marks to draw over the picture. */
 import { state, active, chosen, commit, changed, copy, own, ownMask, toPixels, place, at, times, twin, listOf, layer, insert, select, selectionFrom, soften, crop, pick, redraw, newCanvas, walk, parentOf, revert, tight } from "./model.js";
 import { bounds, picture, NATIVE } from "./render.js";
+import { veilOf } from "./smart.js";
 import { tipOf, tipEdge, freshTip } from "./tips.js";
 import { view, toDoc, toScreen, draw, refresh, pan, zoomTo, fit, march } from "./view.js";
 import { tones, blurred } from "./adjust.js";
@@ -79,6 +80,7 @@ async function target() {
   if (!node) { say("Choose a layer first."); return null; }
   if (!node.visible) { say("This layer is hidden. Show it first."); return null; }
   if (node.locked) { say("This layer is locked. Open the lock in the Layers panel first."); return null; }
+  if (state.onMask === "filter" && node.fmask) return { node: veilOf(node), mask: true };
   if (state.onMask && node.mask) return { node, mask: true };
   if (node.children) { say("This is a group. Choose a layer inside it."); return null; }
   if (node.kind === "adjustment") { if (node.mask) return { node, mask: true }; say("This layer only changes colors. Give it a mask to paint where it works."); return null; }
@@ -152,7 +154,7 @@ class Stroke {
     c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.globalCompositeOperation = "copy"; c.drawImage(this.base, 0, 0);
     c.globalCompositeOperation = how === "erase" ? "destination-out" : how === "tone" || how === "blur" && options.kind === "sharpen" ? "source-atop" : !this.mask && NATIVE[options.mode] || "source-over"; c.globalAlpha = options.opacity;
     c.drawImage(this.spare, 0, 0, w, h, x, y, w, h); c.restore();
-    draw(this.far ? undefined : this.shown);
+    this.node.remask?.(); draw(this.far || this.node.remask ? undefined : this.shown);
   }
 }
 /** A line painted with this brush on an empty canvas, to show how it looks. line: [x, y, pressure]. */
@@ -317,7 +319,7 @@ export function align(how) {
   commit("Align");
 }
 export { under };
-const keepOf = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, children: n.children?.map(keepOf) });
+const keepOf = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, ...(n.fmask ? { fmask: { ...n.fmask } } : {}), children: n.children?.map(keepOf) });
 function backTo(n, kept) { for (const key of Object.keys(n)) if (!(key in kept)) delete n[key]; const { children, ...rest } = kept; Object.assign(n, rest); n.mask = kept.mask && { ...kept.mask }; n.mask2 = kept.mask2 && { ...kept.mask2 }; n.children?.forEach((c, i) => backTo(c, children[i])); }
 
 /* ---------- crop ---------- */

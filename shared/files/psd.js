@@ -20,6 +20,8 @@
      paths     (of a shape, and of any other layer with a vector mask)
                [{ open, operation, knots: [{ linked, points: [in x, in y, x, y, out x, out y] }] }] in pixels. A path without
                `operation` belongs to the one before it, like the hole of a letter. A shape also has
+     linked    (of a smart object, when the file holds its content) { id, name, type, creator, data }, as ag-psd names it. Its `id` is that
+               of keep.placedLayer, which also holds the smart filters. A changed filter needs a new keep.placedLayer.placed.
      paint     { type: "color", color } or a gradient or a pattern, and `line`, the stroke, both as ag-psd names them
      effects, adjustment    as ag-psd names them
      keep      everything else the file says about the layer. Written back as it was. Never change it.
@@ -178,6 +180,8 @@ function remarks(psd, layers) {
   if (psd.bitsPerChannel > 8) notes.push(`This file has ${psd.bitsPerChannel} bits per color. It will be saved with 8 bits.`);
   if (all.some(l => l.effects && ["bevel", "satin", "patternOverlay"].some(k => l.effects[k]?.enabled))) notes.push("Bevel, satin, and pattern effects are kept in the file but not shown here.");
   if (all.some(l => l.adjustment?.type === "color lookup")) notes.push("Color lookup layers are kept in the file but not shown here.");
+  const lost = all.flatMap(l => l.keep?.placedLayer?.filter?.lost || []); if (lost.length) notes.push(`These smart filters are not known here: ${[...new Set(lost)].join(", ")}. The picture stays right, but they will be missing when you save the file from here.`);
+  if (all.some(l => l.keep?.placedLayer?.filter?.list?.length && l.keep.placedLayer.filter.maskEnabled) && psd.filterEffectsMasks?.some(m => m.extra)) notes.push("This file may have a mask on its smart filters. It is not shown here, and it goes when you change these filters.");
   return notes;
 }
 
@@ -193,6 +197,7 @@ export async function readPsd(bytes) {
   const { children, imageData, canvas, ink, width, height, ...keep } = psd, composite = toCanvas(imageData);
   let layers = (children || []).map(layerIn);
   if (!layers.length && composite) layers = [{ name: "Background", kind: "pixels", x: 0, y: 0, canvas: composite, opacity: 1, fill: 1, blend: "normal", visible: true, clip: false, locked: false, mask: null, effects: null, keep: ink ? { ink: { ...ink, x: 0, y: 0 } } : {} }];
+  const files = new Map((psd.linkedFiles || []).map(f => [f.id, { ...f, ...(f.data ? { data: f.data.slice() } : {}) }])); (function link(list) { for (const n of list) { const f = n.kind === "smart" && files.get(n.keep.placedLayer.id); if (f) n.linked = f; link(n.children || []); } })(layers); if (files.size) keep.linkedFiles = [...files.values()]; keep.placedIds = []; (function ids(list) { for (const n of list) { if (n.kind === "smart") keep.placedIds.push(n.keep.placedLayer.id, n.keep.placedLayer.placed); ids(n.children || []); } })(layers);
   const res = psd.imageResources?.resolutionInfo, dpi = res ? res.horizontalResolution * (res.horizontalResolutionUnit === "PPCM" ? 2.54 : 1) : 72;
   const { workPath, savedPaths = [] } = psd.imageResources || {}, paths = [...savedPaths.map(p => ({ name: p.name, work: false, paths: p.paths, keep: p })), ...(workPath ? [{ name: "Work Path", work: true, paths: workPath.paths, keep: workPath }] : [])];
   return { width, height, dpi, mode: MODES[psd.colorMode] || "rgb", bits: psd.bitsPerChannel || 8, layers, paths, composite, angle: psd.imageResources?.globalAngle ?? 120, notes: remarks(psd, layers), keep };
@@ -200,7 +205,7 @@ export async function readPsd(bytes) {
 
 /** `composite` is the finished picture. Other programs show it when they cannot draw the layers. */
 export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, paths, composite, keep = {} }) {
-  const number = NUMBERS[mode], same = keep.colorMode === number, move = [], stale = { ink: mode === "cmyk" && same }, { imageResources = {}, palette, ...rest } = keep;
+  const number = NUMBERS[mode], same = keep.colorMode === number, move = [], stale = { ink: mode === "cmyk" && same }, { imageResources = {}, palette, placedIds = [], ...rest } = keep;
   const { thumbnail, thumbnailRaw, iccUntaggedProfile, iccProfile, ...resources } = imageResources;
   if (iccProfile && same) resources.iccProfile = iccProfile;
   if (paths) { // without a list of its own, the file keeps the paths it came with
@@ -214,6 +219,9 @@ export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, 
     imageResources: { ...resources, resolutionInfo: { widthUnit: "Inches", heightUnit: "Inches", ...resources.resolutionInfo, horizontalResolution: dpi, verticalResolution: dpi, horizontalResolutionUnit: "PPI", verticalResolutionUnit: "PPI" } },
     children: layers.map(layer => layerOut(layer, move, stale)),
   };
+  const linked = new Map((rest.linkedFiles || []).map(f => [f.id, f])), used = new Set(), placed = new Set(); (function find(list) { for (const n of list) { const p = n.kind === "smart" && n.keep?.placedLayer; if (p) { used.add(p.id); placed.add(p.placed); if (n.linked) linked.set(p.id, n.linked); } find(n.children || []); } })(layers);
+  if (linked.size) { psd.linkedFiles = [...linked.values()].filter(f => used.has(f.id)); if (!psd.linkedFiles.length) delete psd.linkedFiles; } // files of layers that are gone would only make it larger
+  if (rest.filterEffectsMasks) { psd.filterEffectsMasks = rest.filterEffectsMasks.filter(m => placed.has(m.id) || used.has(m.id) || !placedIds.includes(m.id)); if (!psd.filterEffectsMasks.length) delete psd.filterEffectsMasks; } // pictures of filters that were changed
   if (composite) { psd.imageData = pixels(composite); move.push(psd.imageData.data.buffer); }
   return ask("write", { psd, profile: stale.ink ? iccProfile : null, options: { invalidateTextLayers: !!stale.text } }, [...new Set(move)]);
 }

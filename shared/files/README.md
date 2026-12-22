@@ -10,7 +10,7 @@ Plain JavaScript modules without a build step. Each app's own server gives this 
 
 Used by `image` and `vector`. After a change here, run the tests of both.
 
-Changed library: `ag-psd/ag-psd.js` has two added lines, marked "Ahhbode", that send CMYK pictures to `psd-worker.js`. Keep them when the library is updated: `dist/bundle.js` of the npm package `ag-psd`.
+Changed library: `ag-psd/ag-psd.js` has three added lines, marked "Ahhbode": two send CMYK pictures to `psd-worker.js`, one names the smart filters that the library drops. Keep them when the library is updated: `dist/bundle.js` of the npm package `ag-psd`.
 
 ## By others
 

@@ -8,8 +8,10 @@ import { newCanvas } from "/shared/files/psd.js";
 import { bounds, picture, Piece } from "./render.js";
 import { drawText, drawShape } from "./letters.js";
 
-export { newCanvas };
+export { newCanvas, bounds };
 export const state = { doc: null, picked: [], onMask: false, sel: null, color: "#1d3557", second: "#ffffff" };
+/** What other files hang in here. smart(node): draws a smart object again after it was sized or its filter mask was painted. */
+export const hooks = {};
 const listeners = new Set();
 export const onChange = work => listeners.add(work);
 /** what: "layers", "view", "sel", "doc", "tabs", or "live" (while something is being dragged) */
@@ -55,16 +57,17 @@ export function shut(entry) {
   if (entry === current) unpark(opened[Math.min(i, opened.length - 1)] || null); else changed("tabs");
 }
 
-const clone = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, ...(n.children ? { children: n.children.map(clone) } : {}) });
+const clone = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, ...(n.fmask ? { fmask: { ...n.fmask } } : {}), ...(n.children ? { children: n.children.map(clone) } : {}) });
 const snapshot = label => ({ label, doc: { ...state.doc, layers: state.doc.layers.map(clone) }, sel: state.sel, picked: [...state.picked], onMask: state.onMask });
 function weight() {
   const seen = new Set(); let sum = 0;
   const add = c => { if (c && !seen.has(c)) { seen.add(c); sum += c.width * c.height * 4; } };
-  for (const entry of history.list) { add(entry.sel); for (const [n] of walk(entry.doc.layers)) { add(n.canvas); add(n.mask?.canvas); add(n.mask2?.canvas); add(n.free?.canvas); } }
+  for (const entry of history.list) { add(entry.sel); for (const [n] of walk(entry.doc.layers)) { add(n.canvas); add(n.mask?.canvas); add(n.mask2?.canvas); add(n.fmask?.canvas); add(n.free?.canvas); } }
   return sum;
 }
 /** Remember what was just done. */
 export function commit(label, what = "layers") {
+  for (const [n] of walk()) if (n.stale) { delete n.stale; hooks.smart?.(n); }
   history.list.length = history.at + 1; history.list.push(snapshot(label)); history.at++;
   while (history.list.length > 2 && (history.list.length > 80 || weight() > 1.6e9 / Math.max(1, opened.length))) { history.list.shift(); history.at--; }
   if (state.sel) current.lastSel = state.sel;
@@ -91,7 +94,7 @@ export function toPixels(node) {
   if (node.kind === "pixels") return node;
   if (node.kind === "fill" || !node.canvas) { const { width, height } = state.doc; node.canvas = node.kind === "fill" ? picture(state.doc, { nodes: [{ ...node, visible: true, clip: false, opacity: 1, fill: 1, blend: "normal", effects: null, mask: null, mask2: null }] }) : newCanvas(width, height); node.x = node.y = 0; }
   const was = node.kind, { vectorMask, ...keep } = node.keep; if (was !== "shape" && vectorMask) keep.vectorMask = vectorMask;
-  Object.assign(node, { kind: "pixels", keep }); delete node.text; if (was === "shape") delete node.paths; delete node.paint; delete node.line; delete node.live; delete node.free;
+  Object.assign(node, { kind: "pixels", keep }); delete node.text; if (was === "shape") delete node.paths; delete node.paint; delete node.line; delete node.live; delete node.free; delete node.linked; delete node.fmask;
   return node;
 }
 /** A canvas of its own for this layer, as large as the picture, so that a brush can reach everywhere. */
@@ -143,13 +146,14 @@ const moved = (paths, m) => paths.map(p => ({ ...p, knots: p.knots.map(k => ({ .
 /** Move, size, turn, or mirror a layer with everything that belongs to it. */
 export function place(node, m) {
   for (const child of node.children || []) place(child, m);
-  for (const key of ["mask", "mask2"]) if (node[key]?.linked !== false) node[key] = movePart(node[key], m);
+  for (const key of ["mask", "mask2", "fmask"]) if (node[key]?.linked !== false) node[key] = movePart(node[key], m);
   if (node.paths) node.paths = moved(node.paths, m);
   if (node.paths && node.keep.vectorOrigination) { const { vectorOrigination, ...keep } = node.keep; node.keep = keep; } // it names the old place
   if (node.text) node.text = { ...node.text, matrix: times(m, node.text.matrix) };
   const { placedLayer, ink } = node.keep;
   if (placedLayer) node.keep = { ...node.keep, placedLayer: { ...placedLayer, ...Object.fromEntries(["transform", "nonAffineTransform"].filter(k => placedLayer[k]).map(k => [k, [0, 2, 4, 6].flatMap(i => at(m, placedLayer[k][i], placedLayer[k][i + 1]))])) } };
   if (ink) node.keep = { ...node.keep, ink: isMove(m) ? { ...ink, x: ink.x + m[4], y: ink.y + m[5] } : undefined };
+  if (node.kind === "smart" && !isMove(m)) node.stale = true;
   if (!node.canvas) return;
   if (node.live && !isMove(m)) return redraw(node);
   Object.assign(node, movePart(node, m));
@@ -181,7 +185,7 @@ export function remove(nodes) {
   for (const n of nodes) { const list = listOf(n.id); list.splice(list.indexOf(n), 1); }
 }
 export function twin(node) {
-  const n = clone(node); (function fresh(x) { x.id = ++counter; x.children?.forEach(fresh); })(n);
+  const n = clone(node); (function fresh(x) { x.id = ++counter; if (x.linked && x.keep.placedLayer) { const id = x.fmask ? crypto.randomUUID() : x.linked.id; if (x.fmask) x.linked = { ...x.linked, id }; x.keep = { ...x.keep, placedLayer: { ...x.keep.placedLayer, id, placed: crypto.randomUUID() } }; } x.children?.forEach(fresh); })(n);
   return n;
 }
 /** Several layers as one. The lowest one decides how the result mixes with what is below. */
