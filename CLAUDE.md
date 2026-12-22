@@ -6,6 +6,7 @@
 - The preview (`colorMatrix` in `web/app.js`) and the export (`color_matrix` in `engine.py`) must give the same colors. Change both together.
 - What lies over the video is drawn twice: `web/layers.js` for the preview and `overlays.py` for the export. Change both together. Places are fractions of the frame, so any output size works.
 - Looks around the speaker are drawn only in `looks.py`. The preview plays a small clip from it, so there is no second version to keep equal. What moves in a look depends only on the frame number.
+- The vertical frame of a short is placed twice: `placeAt` in `web/shorts.js` for the preview and `crop_filter` in `engine.py` for the export. Change both together.
 - Files a feature downloads go through `models.py`, which asks the person first.
 - Long work runs in the background with progress. Opening an hour-long recording must stay almost immediate.
 - Graphics card code always needs a processor fallback.

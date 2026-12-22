@@ -4,11 +4,11 @@ A feature calls `require`. If its files are not here yet, the page asks, downloa
 """
 import hashlib
 import os
-import ssl
-import urllib.request
 from pathlib import Path
 
-FOLDER = Path(__file__).resolve().parent / "data" / "models"
+import extras
+
+FOLDER = extras.DATA / "models"
 HUB = "https://huggingface.co/quickmt/quickmt-{}/resolve/main/{}"
 PAIRS = {"uk-en": "Ukrainian to English", "en-uk": "English to Ukrainian", "pt-en": "Portuguese to English", "en-pt": "English to Portuguese"}
 
@@ -64,8 +64,7 @@ def fetch(names, progress):
         target.parent.mkdir(parents=True, exist_ok=True)
         part, seen, done = target.with_name(file + ".part"), hashlib.sha256(), 0
         try:
-            with urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "video-editor"}), timeout=30,
-                                        context=ssl.create_default_context()) as answer, part.open("wb") as handle:
+            with extras.connect(address) as answer, part.open("wb") as handle:
                 size = int(answer.headers.get("Content-Length") or 0)
                 while block := answer.read(1 << 20):
                     handle.write(block)

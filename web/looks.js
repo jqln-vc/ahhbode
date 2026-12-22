@@ -9,14 +9,15 @@ const newLook = (look, more = {}) => ({ id: uid(), kind: "look", look, tone: loo
 /** What the server needs to draw a look for a frame of w by h. */
 async function lookFor(l, w, h) {
   const base = { kind: "look", style: l.look, color: TONES[l.tone], m: l.m, s: l.s }; if (!l.text.trim()) return base;
-  const cv = paintText(l, w, h), { asset } = await sendAsset(await picture(cv), "text.png");
-  return { ...base, asset, x: l.x, y: l.y, wide: cv.width / w, high: cv.height / h };
+  // In a short, the words belong to the vertical frame as it stands when the look begins.
+  const { left, wide } = shownPart(l.m, l.s), cv = paintText(l, w * wide, h), { asset } = await sendAsset(await picture(cv), "text.png");
+  return { ...base, asset, x: left + l.x * wide, y: l.y, wide: cv.width / w, high: cv.height / h };
 }
 
 /* ---------- preview clips ---------- */
 const clips = new Map(); // look and recording, as text: [{ from, to, url, at }]
 let making = null, refused = null, lookTimer;
-const lookKey = (l, m) => JSON.stringify([m, l.look, l.tone, l.text.trim() && [l.text, l.color, l.size, l.x, l.y], m === l.m && l.s]);
+const lookKey = (l, m) => JSON.stringify([m, l.look, l.tone, l.text.trim() && [l.text, l.color, l.size, l.x, l.y], m === l.m && l.s, l.text.trim() && shownPart(l.m, l.s)]);
 /** The parts of the recordings under a look, after cuts. */
 function stretches(from, to) {
   const out = []; let t = 0;
@@ -48,7 +49,7 @@ function drawLook() {
   const soon = clip || spot && placed().filter(p => p.l.kind === "look" && p.from > head && p.from < head + 3).map(p => { const s = at(p.from); return clipFor(p.l, s.seg.m, s.src, s.src); })[0];
   if (soon && v.dataset.url !== soon.url) { v.dataset.url = soon.url; v.src = soon.url; }
   v.hidden = !clip || v.readyState < 2; if (!clip) { if (!v.paused) v.pause(); if (soon && v.readyState && Math.abs(v.currentTime - (soon.from - soon.at)) > .1 && !v.seeking) v.currentTime = Math.max(0, soon.from - soon.at); return; }
-  v.style.filter = `url(#look${"AB"[live]})`;
+  aim(v, spot.seg, spot.src); v.style.filter = `url(#look${"AB"[live]})`;
   const want = Math.max(0, spot.src - clip.at + .001), off = v.currentTime - want;
   if (playing) { if (Math.abs(off) > .15 && !v.seeking) v.currentTime = want; v.playbackRate = Math.abs(off) > .02 ? 1 - clamp(off, -.1, .1) : 1; if (v.paused) v.play().catch(() => {}); }
   else { if (!v.paused) v.pause(); if (Math.abs(off) > .01 && !v.seeking) v.currentTime = want; }

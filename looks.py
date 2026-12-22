@@ -17,9 +17,10 @@ from functools import lru_cache
 from pathlib import Path
 
 import engine
+import extras
 import models
 
-CACHE = Path(__file__).resolve().parent / "data" / "cache"
+CACHE = extras.DATA / "cache"
 CHUNK, SIDE = 50, 256
 STYLES = ("natural", "island", "paper", "outline", "ribbon")
 CREAM, CARAMEL = (251, 247, 242), (201, 138, 75)

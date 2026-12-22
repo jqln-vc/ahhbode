@@ -8,7 +8,7 @@ function addZoom(style) { const { id, ...z } = newZoom(style); aimAtFace(addLaye
 /** Look for the face where the zoom begins, and move the point there. */
 async function aimAtFace(id) {
   const l = layers.find(l => l.id === id), x = l?.x, y = l?.y; if (!l) return;
-  try { const { face } = await api("face", { media: l.m, at: l.s }), now = layers.find(l => l.id === id); if (face && now && now.x === x && now.y === y) { [now.x, now.y] = face; draw(); save(); } } catch { /* the middle is a fine start */ }
+  try { const { face } = await api("face", { media: l.m, at: l.s }), now = layers.find(l => l.id === id); if (face && now && now.x === x && now.y === y) { const { left, wide } = shownPart(l.m, l.s); [now.x, now.y] = [clamp((face[0] - left) / wide, 0, 1), face[1]]; draw(); save(); } } catch { /* the middle is a fine start */ }
 }
 /** One zoom as simple moves in timeline seconds: from, to, and how close at both ends. */
 function zoomMoves(l, from, to) {
