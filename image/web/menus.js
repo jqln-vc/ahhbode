@@ -1,7 +1,7 @@
 /* The menus, their shortcuts, and what is behind them. Names, order, and keys are those of Photoshop. */
 import { state, undo, redo, canUndo, canRedo, active, chosen, picked, opened, here, show, goTo, insert, commit, layer, steps, changed, copy, tight, own, listOf } from "./model.js";
 import { view, fit, zoomTo, draw, refresh } from "./view.js";
-import { startFree, transformBy, erase, zoomStep, align, similar } from "./tools.js";
+import { startFree, transformBy, erase, zoomStep, align } from "./tools.js";
 import { ADJUST, addAdjustment, adjustPixels, auto, filter, again } from "./adjusting.js";
 import { layerStyle, copyStyle, pasteStyle, clearStyle, styleHeld, FX } from "./styles.js";
 import * as C from "./commands.js";

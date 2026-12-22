@@ -16,13 +16,46 @@ export const BLENDS = [["normal"], ["darken", "multiply", "color burn", "linear 
 const css = (color, alpha = 1) => { const [r, g, b] = rgb(color); return `rgba(${r},${g},${b},${alpha})`; };
 const px = (value, scale = 1) => (typeof value === "object" ? value?.value ?? 0 : value ?? 0) * scale;
 
-/** A piece of the picture: x, y, w, h in the picture's pixels, drawn `scale` times as large. */
+/* ---------- smaller copies of large layers, for the screen ----------
+   Making a large picture small is the slowest part of drawing: the browser does it anew each time. So the screen draws from a copy that is a half,
+   a quarter, and so on as large, made once. Exports never use them. Entries without a drawing for a while are dropped. */
+const copies = new WeakMap(), kept = new Set(), SMALL = 1 << 18, ROOM = 64e6;
+let sweeping = 0;
+function sweep() {
+  sweeping = 0; const now = performance.now(); let sum = 0; for (const e of kept) sum += e.size;
+  for (const e of kept) if (now - e.used > (sum > ROOM ? 5e3 : 60e3)) { sum -= e.size; e.levels = []; e.size = 0; kept.delete(e); }
+  if (kept.size) sweeping = setTimeout(sweep, 5e3);
+}
+/** From the level above, exactly half as large. Every new pixel is the mean of four. Only the box l, t, r, b of the new one is drawn. */
+function halve(from, to, l = 0, t = 0, r = to.width, b = to.height) {
+  const c = to.getContext("2d"); c.imageSmoothingQuality = "low"; c.save(); c.beginPath(); c.rect(l, t, r - l, b - t); c.clip(); c.clearRect(l, t, r - l, b - t); c.drawImage(from, 0, 0, from.width / 2, from.height / 2); c.restore();
+}
+/** The smallest copy that is still large enough for this scale, and how large it is: [canvas, scale]. */
+export function smaller(canvas, scale) {
+  if (scale > .5 || canvas.width * canvas.height < SMALL) return [canvas, 1];
+  let e = copies.get(canvas); if (!e) copies.set(canvas, e = { levels: [], size: 0 });
+  e.used = performance.now(); kept.add(e); sweeping ||= setTimeout(sweep, 5e3);
+  let n = 0, k = 1, shown = canvas;
+  while (k / 2 >= scale && shown.width > 1 && shown.height > 1) {
+    let next = e.levels[n]; if (!next) { next = document.createElement("canvas"); next.width = Math.ceil(shown.width / 2); next.height = Math.ceil(shown.height / 2); halve(shown, next); e.levels.push(next); e.size += next.width * next.height; }
+    shown = next; k /= 2; n++;
+  }
+  return [shown, k];
+}
+/** A canvas that is already on the screen was painted on inside this box: its smaller copies follow. */
+export function touched(canvas, x, y, w, h) {
+  let from = canvas, k = 1;
+  for (const to of copies.get(canvas)?.levels || []) { k /= 2; halve(from, to, Math.max(0, Math.floor(x * k) - 1), Math.max(0, Math.floor(y * k) - 1), Math.min(to.width, Math.ceil((x + w) * k) + 1), Math.min(to.height, Math.ceil((y + h) * k) + 1)); from = to; }
+}
+
+/** A piece of the picture: x, y, w, h in the picture's pixels, drawn `scale` times as large. `quick`: for the screen, from the smaller copies. */
 export class Piece {
-  constructor(x, y, w, h, scale) { Object.assign(this, { x, y, w, h, scale }); this.W = Math.max(1, Math.round(w * scale)); this.H = Math.max(1, Math.round(h * scale)); }
-  sheet(read) { const canvas = document.createElement("canvas"); canvas.width = this.W; canvas.height = this.H; const c = canvas.getContext("2d", read ? { willReadFrequently: true } : undefined); c.imageSmoothingQuality = "medium"; return c; }
+  constructor(x, y, w, h, scale, quick = false) { Object.assign(this, { x, y, w, h, scale, quick }); this.W = Math.max(1, Math.round(w * scale)); this.H = Math.max(1, Math.round(h * scale)); }
+  sheet(read) { const canvas = document.createElement("canvas"); canvas.width = this.W; canvas.height = this.H; const c = canvas.getContext("2d", read && !this.quick ? { willReadFrequently: true } : undefined); c.imageSmoothingQuality = this.quick ? "low" : "medium"; return c; }
   put(c, canvas, x, y, w = canvas.width, h = canvas.height) {
     if (x >= this.x + this.w || y >= this.y + this.h || x + w <= this.x || y + h <= this.y) return;
     c.imageSmoothingEnabled = this.scale !== 1 || x % 1 !== 0 || y % 1 !== 0;
+    if (this.quick && this.scale < 1 && w === canvas.width && h === canvas.height) { const [from, k] = smaller(canvas, this.scale), s = this.scale; c.drawImage(from, (x - this.x) * s, (y - this.y) * s, from.width / k * s, from.height / k * s); return; }
     // a small part of a large picture: cut it out first, otherwise the browser prepares all of it each time
     if (this.scale < 1 && w === canvas.width && h === canvas.height && this.w * this.h * 4 < w * h) {
       const l = Math.max(0, Math.floor(this.x - x) - 4), t = Math.max(0, Math.floor(this.y - y) - 4), r = Math.min(w, Math.ceil(this.x + this.w - x) + 4), b = Math.min(h, Math.ceil(this.y + this.h - y) + 4), cut = document.createElement("canvas");
@@ -30,7 +63,7 @@ export class Piece {
     }
     c.drawImage(canvas, (x - this.x) * this.scale, (y - this.y) * this.scale, w * this.scale, h * this.scale);
   }
-  grow(by) { const pad = Math.ceil(by * this.scale) / this.scale; return new Piece(this.x - pad, this.y - pad, this.w + 2 * pad, this.h + 2 * pad, this.scale); }
+  grow(by) { const pad = Math.ceil(by * this.scale) / this.scale; return new Piece(this.x - pad, this.y - pad, this.w + 2 * pad, this.h + 2 * pad, this.scale, this.quick); }
 }
 const copy = (piece, c, read) => { const out = piece.sheet(read); out.drawImage(c.canvas, 0, 0); return out; };
 const cover = (c, how, canvas) => { c.save(); c.globalCompositeOperation = how; c.globalAlpha = 1; c.drawImage(canvas, 0, 0); c.restore(); };
@@ -110,7 +143,7 @@ function extent(effects) {
 function pixels(node, piece, doc) {
   const c = piece.sheet();
   if (node.children) compose(node.children, c, piece, doc);
-  else if (node.canvas) piece.put(c, node.canvas, node.x, node.y);
+  else if (node.canvas) { piece.put(c, node.canvas, node.x, node.y); if (node.loose) piece.put(c, node.loose.canvas, node.loose.x, node.loose.y); }
   else if (node.paint && node.kind === "fill") fillWith(c, piece, node.paint, { x: 0, y: 0, w: doc.width, h: doc.height });
   for (const mask of masks(node)) cover(c, "destination-in", maskSheet(piece, mask));
   if (vectorMask(node)) cover(c, "destination-in", vectorSheet(piece, node));
@@ -220,9 +253,9 @@ export function bounds(node) {
   return node.canvas ? { x: node.x, y: node.y, w: node.canvas.width, h: node.canvas.height } : null;
 }
 
-/** The finished picture, or a part of it. `ink`: show print colors, from shared/files/color.js. */
-export function picture(doc, { x = 0, y = 0, w = doc.width, h = doc.height, scale = 1, nodes = doc.layers, ink = null, paper = false } = {}) {
-  const piece = new Piece(x, y, w, h, scale), special = doc.mode === "grey" || ink, c = piece.sheet(special || nodes.some(function deep(n) { return n.adjustment || n.children?.some(deep); }));
+/** The finished picture, or a part of it. `ink`: show print colors, from shared/files/color.js. `quick`: only for the screen. */
+export function picture(doc, { x = 0, y = 0, w = doc.width, h = doc.height, scale = 1, nodes = doc.layers, ink = null, paper = false, quick = false } = {}) {
+  const piece = new Piece(x, y, w, h, scale, quick), special = doc.mode === "grey" || ink, c = piece.sheet(special || nodes.some(function deep(n) { return n.adjustment || n.children?.some(deep); }));
   if (paper) { c.fillStyle = "#fff"; c.fillRect(0, 0, piece.W, piece.H); }
   compose(nodes, c, piece, doc);
   if (special) { const all = c.getImageData(0, 0, piece.W, piece.H); if (doc.mode === "grey") grey(all.data); else ink.preview(all.data); c.putImageData(all, 0, 0); }

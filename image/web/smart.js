@@ -6,6 +6,7 @@
 import { state, layer, number, walk, active, chosen, listOf, remove, commit, changed, revert, place, bounds, flatten, copy, newCanvas, ownMask, tight, hooks } from "./model.js";
 import { picture, NATIVE } from "./render.js";
 import { FILTERS } from "./adjust.js";
+import { now as atOnce, later, latest } from "./background.js";
 import { wait } from "./files.js";
 import { readPsd, writePsd } from "/shared/files/psd.js";
 import { el, slider, check, choice, pull, dialog, ask, oks, say } from "./ui.js";
@@ -54,8 +55,8 @@ function trouble(node) {
   const strange = filterOn(node) && filtersOf(node).find(f => f.enabled !== false && !keyOf(f)); return strange ? `This app cannot draw the filter "${nameOf(strange)}". Hide it or delete it to change the others.` : "";
 }
 const blank = (w, h) => { const c = newCanvas(w, h); return [c, c.getContext("2d")]; };
-/** The picture before and after its filters: { canvas, bare, x, y }. */
-function chain(node) {
+/** The picture before and after its filters: { canvas, bare, x, y }. Steps for `background.js`. */
+function* chain(node) {
   const placed = node.keep.placedLayer; if (chains.has(placed)) return chains.get(placed);
   const inside = contents.get(node.linked); let { canvas, x, y } = placedAt(inside, matrix(node, inside)), bare = canvas;
   for (const f of filterOn(node) ? filtersOf(node) : []) {
@@ -63,14 +64,14 @@ function chain(node) {
     if (pad) { // a soft edge needs room. Where the layer reaches the end of the picture it stays full, as in Photoshop
       const { doc } = state, l = x > 0 ? pad : 0, t = y > 0 ? pad : 0, r = x + canvas.width < doc.width ? pad : 0, b = y + canvas.height < doc.height ? pad : 0, grow = from => { const [c, d] = blank(from.width + l + r, from.height + t + b); d.drawImage(from, l, t); return c; }; canvas = grow(canvas); bare = grow(bare); x -= l; y -= t;
     }
-    const made = kind.run(canvas, values), how = NATIVE[f.blendMode] || "source-over", part = f.opacity ?? 1; if (how === "source-over" && part >= 1) { canvas = made; continue; }
+    const made = yield* kind.steps(canvas, values), how = NATIVE[f.blendMode] || "source-over", part = f.opacity ?? 1; if (how === "source-over" && part >= 1) { canvas = made; continue; }
     const [c, d] = blank(canvas.width, canvas.height); if (how === "source-over") { d.globalAlpha = 1 - part; d.drawImage(canvas, 0, 0); d.globalCompositeOperation = "lighter"; } else { d.drawImage(canvas, 0, 0); d.globalCompositeOperation = how; } d.globalAlpha = part; d.drawImage(made, 0, 0); canvas = c;
   }
   const out = { canvas, bare, x, y }; chains.set(placed, out); return out;
 }
 /** Draw a smart object again. False when that is not possible, then its picture stays. */
 export function redrawSmart(node) {
-  if (trouble(node)) return false; const { canvas, bare, x, y } = chain(node), m = node.fmask; let shown = canvas;
+  if (trouble(node)) return false; const { canvas, bare, x, y } = atOnce(chain(node)), m = node.fmask; let shown = canvas;
   if (m?.on && m.canvas && canvas !== bare) {
     const veil = ownMask({ mask: m }), cut = (from, how) => { const [c, d] = blank(from.width, from.height); d.drawImage(from, 0, 0); d.globalCompositeOperation = how; d.drawImage(veil, -x, -y); return c; }, [c, d] = blank(canvas.width, canvas.height);
     d.drawImage(cut(canvas, "destination-in"), 0, 0); d.globalCompositeOperation = "lighter"; d.drawImage(cut(bare, "destination-out"), 0, 0); shown = c;
@@ -109,7 +110,10 @@ export async function toLayers() {
 /* ---------- the filters ---------- */
 const plain = () => ({ enabled: true, validAtPosition: true, maskEnabled: true, maskLinked: true, maskExtendWithWhite: true, list: [] });
 /** A new list of filters. The layer gets a new number as a placed file, so that no program uses an old picture of its filters. */
-function put(node, change) { const p = node.keep.placedLayer; node.keep = { ...node.keep, placedLayer: { ...p, placed: guid(), filter: { ...plain(), ...p.filter, ...change } } }; node.stale = true; return redrawSmart(node); }
+const withList = (node, change) => { const p = node.keep.placedLayer; return { ...node.keep, placedLayer: { ...p, placed: guid(), filter: { ...plain(), ...p.filter, ...change } } }; };
+function put(node, change) { node.keep = withList(node, change); node.stale = true; return redrawSmart(node); }
+/** The same with the slow part in the background. `still` tells whether the result is still wanted. */
+async function putLater(node, change, still) { const keep = withList(node, change); await later(chain({ ...node, keep })); if (!still()) return; node.keep = keep; node.stale = true; redrawSmart(node); }
 const swapIn = (node, i, f) => put(node, { list: filtersOf(node).map((g, k) => k === i ? f : g) });
 const black = { r: 0, g: 0, b: 0 }, white = { r: 255, g: 255, b: 255 };
 async function able(node) { if (node.locked) { say("This layer is locked. Open the lock in the Layers panel first."); return false; } await load(node); const why = trouble(node); if (why) say(why); return !why; }
@@ -122,9 +126,9 @@ export async function smartFilter(key, i = -1) {
   const node = active(), kind = FILTERS[key]; if (!await able(node)) return; const old = filtersOf(node), was = old[i], values = was ? kind.smart.from(was.filter) : startOf(kind);
   const first = !old.length && state.sel && !node.fmask, at = was ? i : old.length; if (first) node.fmask = { canvas: copy(state.sel), x: 0, y: 0, outside: false, on: true, linked: true };
   const now = () => ({ name: `${kind.name}...`, opacity: 1, blendMode: "normal", enabled: true, hasOptions: true, foregroundColor: black, backgroundColor: white, ...was, type: kind.smart.type, filter: { ...was?.filter, ...kind.smart.to(values) } });
-  let waiting = false, open = true, on = true; const show = () => { const list = [...old]; if (on) list[at] = now(); put(node, { list }); changed("live"); }, soon = () => { if (!waiting) { waiting = true; requestAnimationFrame(() => { waiting = false; if (open) show(); }); } }; show();
-  const good = await dialog(kind.name, close => [first && el("small", {}, "The selection becomes the filter mask."), ...knobs(kind, values, soon), check("Preview", true, v => { on = v; soon(); }), oks(close)], { class: "aside" }); open = false; if (!good) return revert();
-  on = true; show(); if (first) state.sel = null; commit(kind.name); return true;
+  let open = true, on = true; const soon = latest(async () => { if (!open) return; const list = [...old]; if (on) list[at] = now(); await putLater(node, { list }, () => open); if (open) changed("live"); }); soon();
+  const good = await dialog(kind.name, close => [first && el("small", {}, "The selection becomes the filter mask."), ...knobs(kind, values, soon), check("Preview", true, v => { on = v; soon(); }), oks(close)], { class: "aside" }); if (!good) { open = false; return revert(); }
+  on = true; await wait("Working", soon); open = false; if (first) state.sel = null; commit(kind.name); return true;
 }
 export async function filterBlending(i) {
   const node = active(); if (!await able(node)) return; const was = filtersOf(node)[i], f = { opacity: 1, blendMode: "normal", ...was }, show = () => { swapIn(node, i, { ...f }); changed("live"); };

@@ -5,7 +5,7 @@
    The rule that makes undo simple: a canvas or an object that is in the history is never changed. Put a new one in its place.
    Before painting, `own(node)` gives the layer its own copy. */
 import { newCanvas } from "/shared/files/psd.js";
-import { bounds, picture, Piece } from "./render.js";
+import { bounds, picture, smaller, Piece } from "./render.js";
 import { drawText, drawShape } from "./letters.js";
 
 export { newCanvas, bounds };
@@ -116,7 +116,12 @@ export function ownMask(node) {
 /** Cut off the empty border, so that the frame around a layer fits what is seen. */
 export function tight(node) {
   if (!node.canvas) return node;
-  const { width: w, height: h } = node.canvas, dots = new Uint32Array(node.canvas.getContext("2d").getImageData(0, 0, w, h).data.buffer);
+  const { width: w, height: h } = node.canvas, rows = newCanvas(w, 2), sides = newCanvas(2, h), r = rows.getContext("2d"), s = sides.getContext("2d");
+  // mostly something reaches every edge. Then four thin lines tell it, instead of the whole picture
+  r.drawImage(node.canvas, 0, 0); r.clearRect(0, 1, w, 1); r.drawImage(node.canvas, 0, h - 1, w, 1, 0, 1, w, 1); s.drawImage(node.canvas, 0, 0); s.clearRect(1, 0, 1, h); s.drawImage(node.canvas, w - 1, 0, 1, h, 1, 0, 1, h);
+  const a = r.getImageData(0, 0, w, 2).data, b = s.getImageData(0, 0, 2, h).data, any = (d, from, to, by) => { for (let i = from; i < to; i += by) if (d[i]) return true; return false; };
+  if (any(a, 3, w * 4, 4) && any(a, w * 4 + 3, w * 8, 4) && any(b, 3, h * 8, 8) && any(b, 7, h * 8, 8)) return node;
+  const dots = new Uint32Array(node.canvas.getContext("2d").getImageData(0, 0, w, h).data.buffer);
   let top = h, bottom = -1, left = w, right = -1;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (dots[i] >>> 24) { if (y < top) top = y; bottom = y; if (x < left) left = x; if (x > right) right = x; }
   if (bottom < 0) { node.canvas = null; return node; }
@@ -201,6 +206,8 @@ export function select(canvas, how = "new") {
   const { width, height } = state.doc;
   if (how === "new" || !state.sel) { if (how === "less") return; if (how === "both") canvas = null; state.sel = canvas; }
   else { const c = copy(state.sel), d = c.getContext("2d"); d.globalCompositeOperation = { more: "source-over", less: "destination-out", both: "destination-in" }[how]; d.drawImage(canvas, 0, 0); state.sel = c; }
+  // a much smaller copy tells quickly that something is selected. Only when it seems empty, every pixel is looked at
+  if (state.sel) { const c = newCanvas(Math.min(200, width), Math.min(200, height)); c.getContext("2d").drawImage(smaller(state.sel, 200 / Math.max(width, height))[0], 0, 0, c.width, c.height); if (new Uint32Array(c.getContext("2d").getImageData(0, 0, c.width, c.height).data.buffer).some(v => v >>> 28)) return; }
   if (state.sel) { const dots = new Uint32Array(state.sel.getContext("2d").getImageData(0, 0, width, height).data.buffer); if (!dots.some(v => v >>> 25)) state.sel = null; }
 }
 export function selectionFrom(draw) { const c = newCanvas(state.doc.width, state.doc.height); draw(c.getContext("2d")); return c; }

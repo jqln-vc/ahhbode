@@ -142,7 +142,7 @@ function opacity(d) {
 addEventListener("keydown", e => {
   if (e.key === "Alt" && !e.target.matches("input, textarea")) e.preventDefault(); // otherwise Windows moves to the browser's menu
   const typing = e.target.matches("input:not([type=range]):not([type=checkbox]):not([type=color]), textarea, select"), ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), run = work => { e.preventDefault(); work(); };
-  if (document.querySelector("dialog[open]")) return;
+  if (document.querySelector("dialog[open]") || !$("wait").hidden) return;
   if (typing) { if (ctrl && ["s", "o", "n", "p", "w"].includes(key)) { end(true); runKey(e); } return; }
   if (transforming() && !["control", "alt", "shift", " "].includes(key)) { if (key === "enter") return run(() => endFree(true)); if (key === "escape" || ctrl && key === "z") return run(() => endFree(false)); if (key.startsWith("arrow")) return run(() => { const d = e.shiftKey ? 10 : 1, n = freeNumbers(); setFree({ x: n.x + ({ arrowleft: -d, arrowright: d }[key] || 0), y: n.y + ({ arrowup: -d, arrowdown: d }[key] || 0) }); }); if (!ctrl) return; endFree(true); }
   if (fillKey(e) || runKey(e) || !state.doc) return; if (ctrl) return;
