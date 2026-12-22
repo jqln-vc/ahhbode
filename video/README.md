@@ -75,6 +75,10 @@ Recordings with HDR, such as those from recent iPhones, are exported in ordinary
 
 Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the editor offers them together with the speech model, before the first transcription.
 
+## Themes
+
+The half-filled circle at the top opens the themes. Choose light or dark, one tone or a color for each panel and tool, one of twelve background colors, and one of eight patterns, "Plain" included. The choice is kept on this computer. The area around the preview stays neutral grey in every theme, so it does not change how the colors of a video look.
+
 ## Shortcuts, the same as in CapCut where both exist
 
 | Key | Action |

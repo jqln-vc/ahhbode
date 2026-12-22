@@ -4,7 +4,8 @@ Read this first, then only the parts you need: search for a name, and read aroun
 
 | Wish | Files |
 | --- | --- |
-| Colors, sizes, spacing, fonts, dark and light | `web/style.css`, variables at the top |
+| Sizes, spacing, fonts | `web/style.css`, variables at the top |
+| Theme picker: background colors, patterns, light and dark | `web/themes.js`, and "themes" in `web/style.css` |
 | Buttons, tabs, panels | `web/index.html` |
 | Timeline, preview, clips, transcript, chat, keyboard | `web/app.js` |
 | Text, pictures, captions, zooms, music on the video | `web/layers.js`, `web/story.js` (preview) and `overlays.py` (export) |

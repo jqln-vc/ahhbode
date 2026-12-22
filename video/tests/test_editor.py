@@ -129,6 +129,15 @@ class Editor(unittest.TestCase):
         finally:
             looks._see, looks.CACHE = before
 
+    @unittest.skipUnless(importlib.util.find_spec("cv2"), "OpenCV is not installed")
+    def test_words_of_a_look_open_from_any_folder(self):
+        folder = self.folder / "Відео é"  # on Windows, OpenCV cannot open such a path by itself
+        folder.mkdir()
+        words = folder / "words.png"
+        engine.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:s=64x32,format=rgba", "-frames:v", "1", words])
+        painter = looks.Painter({"style": "natural", "color": "#b5573a", "words": str(words), "wide": .5, "high": .25}, (128, 72), 25)
+        self.assertEqual(painter.words.shape, (18, 64, 4))
+
     def test_zoom_and_music_keep_every_frame(self):
         music = self.folder / "tune.wav"
         engine.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=r=44100", "-t", "0.7", music])
