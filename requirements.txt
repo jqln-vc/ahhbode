@@ -1,2 +1,4 @@
 faster-whisper>=1.2,<2
 truststore>=0.10
+# faster-whisper 1.2 cannot open sound with av 19
+av<19
