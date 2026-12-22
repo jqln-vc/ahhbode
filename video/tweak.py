@@ -26,7 +26,7 @@ CHANGING = threading.Lock()
 
 
 def home():
-    return Path(os.environ["EDITOR_DATA"]) / "versions"
+    return Path(os.environ.get("EDITOR_DATA") or ROOT / "data") / "versions"
 
 
 def load():
