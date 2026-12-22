@@ -660,7 +660,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({
                 "media": [public(m) for m in sorted(MEDIA.values(), key=lambda m: m["added"])],
                 "project": json.loads(project.read_text(encoding="utf-8")) if project.exists() else None,
-                "claude": claude_link.available(), "whisper": importlib.util.find_spec("faster_whisper") is not None})
+                "inside": EXPORTS.name == "Finished videos", "claude": claude_link.available(), "whisper": importlib.util.find_spec("faster_whisper") is not None})
         if path.startswith("/api/job/"):
             job = JOBS.get(path.rsplit("/", 1)[1])
             return self.reply(job or {"error": "Not found"}, 200 if job else 404)

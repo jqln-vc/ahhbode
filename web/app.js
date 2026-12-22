@@ -289,6 +289,8 @@ function drawWords() {
   find.oninput = () => { const q = find.value.trim().toLowerCase(); rows.forEach((p, i) => p.hidden = !!q && !list[i].text.toLowerCase().includes(q)); };
   $("words").replaceChildren(el("div", { className: "hintbar" }, "Select words and press Delete to cut them from the video.", find), ...rows);
 }
+/** Films are inside the editor's folder when it came from GitHub. */
+const keepNote = () => caps.inside ? "\n\nThis is inside the editor's folder. Save a copy somewhere else before you ever delete that folder." : "";
 /** A long step with a bar in the window. The person can close it only when it has finished. */
 async function longStep(title, text, job) { dialog(title, text, 0); await follow(job, p => $("dBar").style.width = p * 100 + "%"); $("dialog").close(); }
 const choice = (name, text, run) => el("button", { className: name, textContent: text, onclick: run });
@@ -297,7 +299,7 @@ function confirmStep(title, text, yes) {
   return new Promise(done => { const end = v => { $("dialog").onclose = null; $("dialog").close(); done(v); };
     dialog(title, text, null, choice("discard", "Not now", () => end(false)), choice("primary", yes, () => end(true))); $("dialog").onclose = () => done(false); });
 }
-/** Speech to text is too large for the installer, so it is downloaded once, after asking. */
+/** Speech to text is large, so it is downloaded once, after asking. */
 async function speechReady(language) {
   const { need } = await api("speech", { language }); if (!need) return true;
   const size = need > 1e9 ? `${(need / 1e9).toFixed(1)} GB` : `${Math.round(need / 1e6)} MB`;
@@ -383,7 +385,7 @@ $("split").onclick = split; $("cutLeft").onclick = () => trimAt(true); $("cutRig
 $("play").onclick = () => playing ? pause() : play(); $("start").onclick = () => seek(0);
 $("zoom").oninput = () => { draw(); $("scroll").scrollLeft = head * pps - $("scroll").clientWidth / 2; };
 let queued = false, dragging = false;
-$("scroll").onscroll = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; drawRuler(); if (!dragging) drawStrip(); }); } }; addEventListener("resize", draw);
+$("scroll").onscroll = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; drawRuler(); if (!dragging) drawStrip(); }); } }; addEventListener("resize", () => { if (document.readyState !== "loading") draw(); });
 const raw = on => $("screen").classList.toggle("raw", on);
 $("compare").onpointerdown = () => raw(true); for (const e of ["pointerup", "pointerleave", "pointercancel"]) $("compare").addEventListener(e, () => raw(false));
 $("compare").onkeydown = e => { if (e.key === " " || e.key === "Enter") raw(true); }; $("compare").onkeyup = $("compare").onblur = () => raw(false);
@@ -540,7 +542,7 @@ async function exportAll(items) {
       ready.push(await follow(job, p => { const s = (performance.now() - began) / 1000; $("dBar").style.width = (i + p) / items.length * 100 + "%"; $("dText").textContent = `${which}${Math.round(p * 100)}%${p > .02 && s > 3 ? wait(Math.round(s * (1 - p) / p)) : ""}. Using the ${job.device}. Your original recordings are not changed.`; }));
     }
     const one = ready.length === 1 ? ready[0] : null;
-    dialog(one ? "Your video is ready" : `Your ${ready.length} videos are ready`, one ? one.path : ready.map(r => r.path).join("\n"), null, close, ...(one ? [el("a", { className: "primary", textContent: "Save a copy", href: "/exports/" + encodeURIComponent(one.name) })] : []));
+    dialog(one ? "Your video is ready" : `Your ${ready.length} videos are ready`, (one ? one.path : ready.map(r => r.path).join("\n")) + keepNote(), null, close, ...(one ? [el("a", { className: "primary", textContent: "Save a copy", href: "/exports/" + encodeURIComponent(one.name) })] : []));
   } catch (e) { dialog("The export did not finish", [e.message, ...(ready.length ? ["These are ready:", ...ready.map(r => r.path)] : [])].join("\n"), null, close); }
 }
 $("export").onclick = async () => {

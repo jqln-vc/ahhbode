@@ -1,8 +1,8 @@
 """The person's own version of the installed editor, changed by their own Claude.
 
-The program folder is never touched. Each change is a new copy of the editor beside the projects, tried in a hidden
-window before it can be used, so every earlier version, and the one that was installed, is one click away.
-This file, desktop.py, and web/tweak.js are the way back: Claude's changes to them are undone.
+The editor itself is never touched, so updates from GitHub keep working. Each change is a new copy of the editor beside the projects, tried in a hidden
+window before it can be used, so every earlier version, and the one from GitHub, is one click away.
+This file, desktop.py, first_run.py, and web/tweak.js are the way back: Claude's changes to them are undone.
 """
 import hashlib
 import json
@@ -17,9 +17,10 @@ import traceback
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent  # the editor as it was installed
-KEEP = ("desktop.py", "tweak.py", "web/tweak.js")
-RESTART = []  # desktop.py puts its restart here. Without it, this is a copy from GitHub, which is changed in place.
+ROOT = Path(__file__).resolve().parent  # the editor as it came from GitHub
+KEEP = ("desktop.py", "first_run.py", "tweak.py", "web/tweak.js")
+SKIP = {".git", ".github", ".venv", "__pycache__", "Finished videos", "build", "data", "dist", "tests", "tools"}  # not part of the program
+RESTART = []  # desktop.py puts its restart here. Without it, the editor was started for development with server.py.
 SEEN = {"runs": 0, "page": None}  # page: what the open page reported, "" when it works
 CHANGING = threading.Lock()
 
@@ -52,9 +53,15 @@ def folder():
     return home() / used["id"] if used and (home() / used["id"] / "server.py").is_file() else ROOT
 
 
+def files(place):
+    for folder, inner, names in os.walk(place):
+        inner[:] = [n for n in inner if n not in SKIP]
+        yield from (Path(folder) / name for name in names)
+
+
 def digest(place):
     total = hashlib.sha256()
-    for path in sorted(p for p in place.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+    for path in sorted(files(place)):
         total.update(path.relative_to(place).as_posix().encode() + path.read_bytes())
     return total.hexdigest()
 
@@ -103,7 +110,7 @@ def handle(body):
     if do == "read":
         save(dict(state, notice=""))
     elif do and not RESTART:
-        raise RuntimeError("This copy of the editor comes from GitHub. Open its folder with Claude Code to change it.")
+        raise RuntimeError("Close the editor and open it with start.bat to change it here.")
     elif do == "make":
         import server
         wish, fresh = str(body.get("wish", "")).strip()[:4000], bool(body.get("fresh"))
@@ -122,7 +129,7 @@ def handle(body):
 
 
 def make(wish, report, fresh=False):
-    """Copy the editor, let Claude change the copy, and try it. `fresh` repeats all earlier wishes on a newly installed version."""
+    """Copy the editor, let Claude change the copy, and try it. `fresh` repeats all earlier wishes on a newer version."""
     import claude_link
     if not CHANGING.acquire(blocking=False):
         raise RuntimeError("Claude is already working on a change.")
@@ -131,7 +138,7 @@ def make(wish, report, fresh=False):
     wishes = (before["wishes"] if before else []) + ([wish] if wish else [])
     new = home() / time.strftime("%Y%m%d-%H%M%S")
     try:
-        shutil.copytree(ROOT if fresh else folder(), new, ignore=shutil.ignore_patterns("__pycache__", ".git", "data", "build", "dist"), copy_function=shutil.copyfile)
+        shutil.copytree(ROOT if fresh else folder(), new, ignore=shutil.ignore_patterns(*SKIP), copy_function=shutil.copyfile)
         restore(new)
         original = digest(new)
         request = "Make all of these changes:\n- " + "\n- ".join(wishes) if fresh else wish

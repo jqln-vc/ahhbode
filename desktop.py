@@ -1,11 +1,12 @@
-"""Starts the installed editor like any other Windows program: its own window and no terminal.
+"""Starts the editor like any other Windows program: its own window and no terminal.
 
-Projects, previews, and downloads go to the person's own app folder, and finished videos to their Videos folder,
-so updating or removing the program never touches them. Closing the window ends the program, after a running export.
+Everything stays inside the editor's folder: projects and downloads in `data`, films in `Finished videos`.
+Closing the window ends the program, after a running export.
 """
 import ctypes
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -14,19 +15,21 @@ import urllib.request
 import winreg
 from pathlib import Path
 
-import tweak  # always the installed one, so the way back cannot break
+import first_run
+import tweak  # always the one from GitHub, so the way back cannot break
 
 ROOT = Path(__file__).resolve().parent
-HOME = Path(os.environ.get("EDITOR_HOME") or Path(os.environ["LOCALAPPDATA"]) / "VideoEditor")
+HOME = ROOT / "data"
 
 
 def prepare():
-    HOME.mkdir(parents=True, exist_ok=True)
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
-        videos = os.path.expandvars(winreg.QueryValueEx(key, "My Video")[0])
-    os.environ.setdefault("EDITOR_DATA", str(HOME / "data"))
-    os.environ.setdefault("EDITOR_EXPORTS", str(Path(videos) / "Video editor"))
-    os.environ["PATH"] = f"{ROOT.parent / 'ffmpeg'}{os.pathsep}{os.environ['PATH']}"
+    """Every place where the editor or its helpers write is inside the folder, so deleting it leaves nothing behind."""
+    spare = HOME / "temp"
+    spare.mkdir(parents=True, exist_ok=True)
+    os.environ.update(TEMP=str(spare), TMP=str(spare), MPLCONFIGDIR=str(spare / "matplotlib"), HF_HOME=str(HOME / "models" / "hub"))
+    os.environ.setdefault("EDITOR_DATA", str(HOME))
+    os.environ.setdefault("EDITOR_EXPORTS", str(ROOT / "Finished videos"))
+    os.environ["PATH"] = f"{first_run.TOOLS / 'ffmpeg'}{os.pathsep}{os.environ['PATH']}"
 
     # Without a terminal, every helper program would open its own black window for a moment.
     plain = subprocess.Popen.__init__
@@ -118,11 +121,16 @@ def main():
     if running():
         return
     keep_log()
-    # The installer looks for this name, so it can ask to close the editor before an update.
-    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "VideoEditorIsOpen")
     program = browser()
     if not program:
         return message("The editor needs Microsoft Edge or Google Chrome. Please install one of them and try again.")
+    if Path(sys.prefix).resolve() != first_run.VENV:
+        if first_run.ready() or first_run.show(program, HOME):
+            subprocess.Popen([str(first_run.python()), str(ROOT / "desktop.py")], cwd=ROOT)
+        return
+    shutil.rmtree(HOME / "temp", ignore_errors=True)
+    (HOME / "temp").mkdir(exist_ok=True)
+    mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "VideoEditorIsOpen")
     again = threading.Event()
     tweak.RESTART.append(again.set)
     server, web = open_server()

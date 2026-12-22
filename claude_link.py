@@ -79,13 +79,21 @@ class ClaudeError(Exception):
         self.kind = kind
 
 
-PORTABLE = extras.DATA / "claude" / "claude.exe" if os.environ.get("EDITOR_PORTABLE") else None  # installs nothing on the computer
+INSIDE = extras.DATA / "claude" / "claude.exe"  # installs nothing on the computer
 
 
 def program():
     """Claude Code, also when it was installed a moment ago and the search path does not list it yet."""
     own = Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
-    return shutil.which("claude") or next((str(p) for p in (own, PORTABLE) if p and p.is_file()), None)
+    return shutil.which("claude") or next((str(p) for p in (own, INSIDE) if p.is_file()), None)
+
+
+def surroundings():
+    """Claude Code in the editor's folder also keeps its sign-in there. One that the person installed keeps theirs.
+    https://code.claude.com/docs/en/authentication#credential-management"""
+    if program() != str(INSIDE):
+        return None
+    return dict(os.environ, CLAUDE_CONFIG_DIR=str(INSIDE.parent / "settings"), DISABLE_AUTOUPDATER="1")
 
 
 def available():
@@ -97,7 +105,7 @@ def status():
     if not available():
         return {"installed": False, "signed_in": False}
     try:
-        run = subprocess.run([program(), "auth", "status"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        run = subprocess.run([program(), "auth", "status"], capture_output=True, text=True, encoding="utf-8", timeout=60, env=surroundings())
         signed_in = bool(json.loads(run.stdout).get("loggedIn"))
     except (ValueError, OSError, subprocess.TimeoutExpired):
         signed_in = False
@@ -108,8 +116,8 @@ RELEASES = "https://downloads.claude.ai/claude-code-releases"
 
 
 def install(report):
-    """The same steps as Anthropic's own Windows installer (https://claude.ai/install.ps1), without a terminal:
-    get the current version from Anthropic, check it, and let it install itself. The program is not changed."""
+    """Get the current program from Anthropic and check it, as their own installer does (https://claude.ai/install.ps1),
+    but keep it in the editor's folder. The program is not changed."""
     if sys.platform != "win32":
         raise ClaudeError("missing", "Install Claude Code from https://code.claude.com/docs/en/setup")
     kind = "win32-arm64" if platform.machine().upper() == "ARM64" else "win32-x64"
@@ -117,15 +125,7 @@ def install(report):
     if not re.fullmatch(r"\d+\.\d+\.\d+(-\S+)?", version):
         raise ClaudeError("failed", "Anthropic's download service did not answer as expected. Please try again later.")
     facts = json.loads(extras.read(f"{RELEASES}/{version}/manifest.json"))["platforms"][kind]
-    if PORTABLE:  # the same program from the same place, only kept in the editor's folder
-        extras.download(f"{RELEASES}/{version}/{kind}/claude.exe", PORTABLE, facts["checksum"], lambda done: report(done / facts.get("size", 250_000_000)))
-        return
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        setup = extras.download(f"{RELEASES}/{version}/{kind}/claude.exe", Path(folder) / "claude.exe", facts["checksum"],
-                                lambda done: report(min(0.95, 0.95 * done / facts.get("size", 250_000_000))))
-        run = subprocess.run([str(setup), "install", "latest"], capture_output=True, text=True, encoding="utf-8", timeout=600)
-    if not available():
-        raise ClaudeError("failed", "Claude Code could not be installed. " + (run.stderr or run.stdout or "").strip()[-200:])
+    extras.download(f"{RELEASES}/{version}/{kind}/claude.exe", INSIDE, facts["checksum"], lambda done: report(done / facts.get("size", 250_000_000)))
 
 
 LOGIN = []
@@ -135,7 +135,7 @@ def login():
     """Start Claude Code's own sign-in. It opens Anthropic's page in the browser and keeps the result to itself."""
     cancel_login()
     LOGIN.append(subprocess.Popen([program(), "auth", "login", "--claudeai"], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=surroundings()))
 
 
 def cancel_login():
@@ -225,7 +225,7 @@ def _send(text, system, image_jpeg=None):
             handle.write(system)
         try:
             run = subprocess.run(_command(system_file), input=line, cwd=folder, timeout=180,
-                                 capture_output=True, text=True, encoding="utf-8")
+                                 capture_output=True, text=True, encoding="utf-8", env=surroundings())
         except subprocess.TimeoutExpired:
             raise ClaudeError("timeout", "Claude took too long to answer. Nothing was changed.")
 
@@ -273,7 +273,7 @@ def change(folder, wish, report):
                 "--tools", "Read,Edit,Write,Glob,Grep", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
                 "--no-session-persistence", "--max-turns", "60", "--system-prompt-file", str(system),
                 "--model", MODEL, "--effort", "medium",
-            ], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=noise, text=True, encoding="utf-8")
+            ], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=noise, text=True, encoding="utf-8", env=surroundings())
             limit = threading.Timer(1200, run.kill)
             limit.start()
             try:

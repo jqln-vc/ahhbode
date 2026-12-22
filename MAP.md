@@ -19,4 +19,4 @@ Read this first, then only the parts you need: search for a name, and read aroun
 - Preview and export must match: `colorMatrix` in `app.js` with `color_matrix` in `engine.py`; `web/layers.js` with `overlays.py`; `placeAt` in `web/shorts.js` with `crop_filter` in `engine.py`.
 - Recordings are only read, never changed, moved, or copied. Saved projects from before the change must still open.
 - Interface text: short, plain sentences.
-- Leave `desktop.py`, `tweak.py`, `web/tweak.js`, and the end of `index.html` alone. They are the way back when a change goes wrong.
+- Leave `desktop.py`, `first_run.py`, `tweak.py`, `web/tweak.js`, and the end of `index.html` alone. They are the way back when a change goes wrong.

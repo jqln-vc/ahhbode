@@ -1,35 +1,35 @@
-"""Uses the finished installer on a Windows machine the way a person would, and checks the result.
+"""Uses the editor on a Windows machine the way a person would, from a fresh clone to deleting the folder.
 
-    python packaging/try_installer.py dist/VideoEditorSetup.exe
-    python packaging/try_installer.py dist/VideoEditorPortable.zip
-    python packaging/try_installer.py dist/VideoEditor.msix        (signed with a test certificate first)
+    python tests/try_folder.py
 
-It installs, opens the editor, exports a film, gets speech to text and Claude Code, closes the window,
-updates over the old version, and uninstalls. Pictures are saved in build/pictures. Run it only on a spare machine.
+It opens start.bat, exports films, gets speech to text and Claude Code, tries changed versions of the editor, updates,
+and deletes the folder. Then nothing of the editor may be left. Pictures are saved in build/pictures.
+Run it only on a spare machine.
 """
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 import urllib.request
-import zipfile
+import winreg
 from pathlib import Path
 
-LOCAL = Path(os.environ["LOCALAPPDATA"])
-APP, HOME = LOCAL / "Programs" / "Video editor", LOCAL / "VideoEditor"
-PICTURES = Path(__file__).resolve().parent.parent / "build" / "pictures"
+SOURCE = Path(__file__).resolve().parent.parent
+FOLDER = Path.home() / "Desktop" / "Моя папка" / "video-editor"
+DATA, PICTURES = FOLDER / "data", SOURCE / "build" / "pictures"
 URL = "http://127.0.0.1:8420/api/"
-SHORTCUT = Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Start Menu\Programs\Video editor.lnk"
+GIT = r"C:\Program Files\Git\cmd"
 
 
 def check(name, good, detail=""):
     print("ok  " if good else "FAIL", name, detail, flush=True)
     if not good:
-        log = HOME / "log.txt"
-        print(log.read_text(encoding="utf-8")[-3000:] if log.exists() else "no log")
+        log = DATA / "log.txt"
+        print(log.read_text(encoding="utf-8")[-4000:] if log.exists() else "no log")
         sys.exit(1)
 
 
@@ -101,99 +101,8 @@ def still_open():
     return bool(handle)
 
 
-class Installer:
-    """The one-file installer."""
-
-    def __init__(self, file):
-        self.file, self.program = file, APP
-
-    def install(self):
-        return subprocess.run([self.file, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]).returncode == 0 and SHORTCUT.exists()
-
-    def open(self):
-        os.startfile(SHORTCUT)
-
-    def remove(self):
-        subprocess.run([APP / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES"])
-        return until(lambda: not (APP / "editor").exists() and not SHORTCUT.exists(), 60)
-
-
-class StorePackage:
-    """The package for the Microsoft Store."""
-
-    def __init__(self, file):
-        self.file, self.program = file, None
-
-    def shell(self, command):
-        done = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", command], capture_output=True, text=True)
-        if done.returncode or done.stderr.strip():
-            print(done.stderr[-1500:])
-        return done.stdout.strip()
-
-    def install(self):
-        self.shell(f"$ProgressPreference='SilentlyContinue'; Add-AppxPackage -ForceUpdateFromAnyVersion -Path '{self.file}'")
-        name = json.loads((Path(__file__).with_name("store.json")).read_text(encoding="utf-8"))["identity"]
-        found = self.shell(f"Get-AppxPackage '{name}' | ForEach-Object {{ $_.PackageFamilyName; $_.PackageFullName; $_.InstallLocation }}").splitlines()
-        if len(found) == 3:
-            self.family, self.full, self.program = found[0], found[1], Path(found[2])
-        return len(found) == 3
-
-    def open(self):
-        os.startfile(f"shell:AppsFolder\\{self.family}!App")
-
-    def remove(self):
-        self.shell(f"$ProgressPreference='SilentlyContinue'; Remove-AppxPackage '{self.full}'")
-        return not self.shell(f"Get-AppxPackage | Where-Object PackageFamilyName -eq '{self.family}'")
-
-
-class Portable:
-    """The folder that is opened directly."""
-
-    def __init__(self, file):
-        global HOME
-        self.file, self.program = file, Path.home() / "Desktop" / "Моя папка" / "Video editor"
-        HOME = self.program / "Your data"
-
-    def install(self):
-        zipfile.ZipFile(self.file).extractall(self.program.parent)
-        done = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command",
-                               f"$s = Get-AuthenticodeSignature '{self.program / 'Video editor.exe'}'; $s.Status; $s.SignerCertificate.Subject"], capture_output=True, text=True,
-                              env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"})  # the build's newer PowerShell sets a folder this one cannot use
-        print("     program file:", done.stdout.split("\n"), done.stderr[-600:])
-        return done.stdout.startswith("Valid") and "Python Software Foundation" in done.stdout
-
-    def open(self):
-        os.startfile(self.program / "Video editor.exe")
-
-    def remove(self):
-        """Nothing may be left outside the folder. Finished videos are the exception."""
-        left = [p for p in (LOCAL / "VideoEditor", LOCAL / "Programs" / "Video editor", Path.home() / ".local" / "bin" / "claude.exe", SHORTCUT) if p.exists()]
-        print("     left on the computer:", left, [p.name for p in Path.home().glob(".claude*")])
-        return not left
-
-
-def main(file):
-    kind = (StorePackage if file.endswith(".msix") else Portable if file.endswith(".zip") else Installer)(file)
-    print("size", round(os.path.getsize(file) / 1e6), "MB")
-    began = time.time()
-    check("installs", kind.install(), f"{time.time() - began:.0f} s")
-    use(kind.open, kind.program)
-
-    api("project", {"name": "Kept", "segs": []})
-    close_editor()
-    check("ends when its window is closed", until(lambda: not still_open(), 30))
-    check("updates over the old version", kind.install())
-    kind.open()
-    check("keeps projects and speech after an update", until(editor_windows, 60) and api("state")["project"]["name"] == "Kept"
-          and api("speech", {"language": "en"})["need"] == 0)
-    close_editor()
-    until(lambda: not still_open(), 30)
-    check("uninstalls and keeps projects", kind.remove() and (HOME / "data" / "project.json").exists())
-    print("log:\n" + (HOME / "log.txt").read_text(encoding="utf-8")[-1500:])
-
-
 def extras_on_film(film, clip):
-    """Layers, looks, movement, shorts, and thumbnails with the packaged Python and FFmpeg."""
+    """Layers, looks, movement, shorts, and thumbnails with the editor's own Python and FFmpeg."""
     from io import BytesIO
     from PIL import Image
     page = BytesIO()
@@ -218,16 +127,15 @@ def extras_on_film(film, clip):
     check("looks for a person to cut out", "No person was found" in (job.get("error") or ""), f"{took} s {job['state']} {job.get('error', '')}")
 
 
-def own_versions(program):
+def own_versions():
     """Changed copies of the editor: one that works, and one that does not start."""
-    if "WindowsApps" not in program.parts:
-        python = program / "Video editor.exe"
-        run = subprocess.run([python if python.exists() else program / "python" / "pythonw.exe", program / "editor" / "tweak.py", program / "editor"],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, EDITOR_HOME=str(HOME)))
-        check("can check a changed editor before it is used", run.stdout.strip().endswith("WORKS"), run.stdout[-500:] + run.stderr[-1500:])
-    made, place = [], HOME / "data" / "versions"
+    run = subprocess.run([FOLDER / ".venv/Scripts/pythonw.exe", FOLDER / "tweak.py", FOLDER], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", env=dict(os.environ, TEMP=str(DATA / "temp"), TMP=str(DATA / "temp")))
+    check("can check a changed editor before it is used", run.stdout.strip().endswith("WORKS"), run.stdout[-500:] + run.stderr[-1500:])
+    made, place = [], DATA / "versions"
     for name, file, text in (("good", "web/index.html", "<!-- changed -->"), ("bad", "server.py", "\nthis is not Python\n")):
-        shutil.copytree(program / "editor", place / name, copy_function=shutil.copyfile, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(FOLDER, place / name, copy_function=shutil.copyfile,
+                        ignore=shutil.ignore_patterns("__pycache__", ".git", ".venv", "tools", "data", "tests", "Finished videos"))
         with (place / name / file).open("a", encoding="utf-8") as handle:
             handle.write(text)
         made.append({"id": name, "from": made[-1]["id"] if made else None, "wishes": [name], "said": "", "when": time.time(), "base": ""})
@@ -244,26 +152,32 @@ def own_versions(program):
     now, changed = switch("bad")
     check("goes back when a change does not start", now["use"] == "good" and changed and "went back" in now["notice"], str(now))
     now, changed = switch(None)
-    check("returns to the installed editor", now["use"] is None and not changed)
+    check("returns to the editor as it came", now["use"] is None and not changed)
 
 
-def use(open_it, program):
-    # An ordinary computer has none of the build machine's tools.
-    os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+def use():
     consoles = {w[0] for w in windows() if "Console" in w[2]}
     began = time.time()
-    open_it()
-    check("opens in its own window", until(editor_windows, 60), f"{time.time() - began:.1f} s")
+    open_editor()
+    until(lambda: any(w[1] == "Getting the editor ready" for w in windows()), 90)
+    time.sleep(3)
+    picture("0-getting-ready")
+    check("prepares itself and opens in its own window", until(editor_windows, 1500), f"{time.time() - began:.0f} s")
+    tests = subprocess.run([FOLDER / ".venv/Scripts/python.exe", FOLDER / "tests/test_editor.py"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=dict(os.environ, PATH=str(FOLDER / "tools/ffmpeg") + ";" + os.environ["PATH"], EDITOR_DATA=str(DATA / "temp/tests"), TEMP=str(DATA / "temp"),
+                                    TMP=str(DATA / "temp"), PYTHONUTF8="1"))
+    check("passes the checks in test_editor.py", tests.returncode == 0, tests.stderr[-3000:] if tests.returncode else tests.stderr.strip().splitlines()[-3])
     state = api("state")
-    check("finds the speech program inside the package", state["whisper"])
+    check("finds the speech program", state["whisper"])
     time.sleep(4)
     picture("1-first-start")
-    open_it()
+    open_editor()
     time.sleep(6)
     check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
 
-    ffmpeg = Path.home() / "ffmpeg.exe"  # Windows lets only the app itself start programs inside a Store package
-    shutil.copyfile(program / "ffmpeg" / "ffmpeg.exe", ffmpeg)
+    ffmpeg = FOLDER / "tools/ffmpeg/ffmpeg.exe"
+    filters = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+    check("has the FFmpeg filters that exports use", all(f" {name} " in filters for name in ("zscale", "ass", "arnndn", "loudnorm")))
     film = Path.home() / "Videos" / "Проба ação.mp4"
     film.parent.mkdir(exist_ok=True)
     speech = Path.home() / "speech.wav"
@@ -276,10 +190,10 @@ def use(open_it, program):
     media = api("find", {"name": film.name, "size": facts.st_size, "modified": facts.st_mtime * 1000})["media"]
     check("opens a film with Ukrainian and Portuguese letters", len(media) == 1)
     clip = {"m": media[0]["id"], "in": 0.5, "out": 2.5, "color": {"contrast": 20}, "volume": 100}
-    job, _, took = follow(api("export", {"name": "Installer test", "segments": [clip]}), 120)
-    check("exports to the Videos folder", job["state"] == "done" and Path(job["result"]["path"]).is_file(), str(job.get("result") or job.get("error")))
+    job, _, took = follow(api("export", {"name": "Folder test", "segments": [clip]}), 120)
+    check("exports to the folder for finished videos", job["state"] == "done" and Path(job["result"]["path"]).parent == FOLDER / "Finished videos", str(job.get("result") or job.get("error")))
     extras_on_film(media[0]["id"], clip)
-    own_versions(program)
+    own_versions()
     stray = [w for w in windows() if "Console" in w[2] and w[0] not in consoles]
     check("shows no terminal window", not stray, str(stray))
 
@@ -304,5 +218,71 @@ def use(open_it, program):
     api("claude", {"do": "cancel"})
 
 
+def open_editor():
+    os.startfile(FOLDER / "start.bat")
+
+
+def git(*words):
+    return subprocess.run([GIT + r"\git.exe", "-c", "user.name=check", "-c", "user.email=check@localhost", *map(str, words)], check=True, capture_output=True, text=True).stdout
+
+
+def outside():
+    """Names in the places where programs usually leave something, and Python's place in the registry."""
+    local, roaming, home = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"]), Path.home()
+    places = [home, home / ".cache", home / ".local", local, local / "Programs", local / "Temp", roaming, roaming / "Microsoft/Windows/Start Menu/Programs"]
+    found = {str(p) for place in places if place.is_dir() for p in place.iterdir()}
+    for name in (r"Software\Python", r"Software\Classes\Python.File"):
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, name))
+            found.add("registry: " + name)
+        except OSError:
+            pass
+    return found
+
+
+def remove():
+    print("     size of the folder:", round(sum(p.stat().st_size for p in FOLDER.rglob("*") if p.is_file()) / 1e6), "MB")
+
+    def gone():
+        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(FOLDER)], capture_output=True)
+        return not FOLDER.exists()
+    return until(gone, 40)
+
+
+def main():
+    path = os.environ["PATH"]
+    # An ordinary computer has none of the build machine's tools.
+    os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+    before = outside()
+    FOLDER.parent.mkdir(parents=True)
+    git("clone", "-q", SOURCE, FOLDER)
+    use()
+
+    api("project", {"name": "Kept", "segs": []})
+    close_editor()
+    check("ends when its window is closed", until(lambda: not still_open(), 30))
+    git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "A newer version")
+    moved = FOLDER.with_name("video editor 2")
+    check("lets go of its folder", until(lambda: FOLDER.rename(moved), 30) or moved.exists())
+    moved.rename(FOLDER)
+    done = subprocess.run(["cmd", "/c", "update.bat"], cwd=FOLDER, env=dict(os.environ, PATH=GIT + ";" + os.environ["PATH"]), stdin=subprocess.DEVNULL)
+    check("updates and opens", done.returncode == 0 and until(editor_windows, 60) and "A newer version" in git("-C", FOLDER, "log", "-1"))
+    check("keeps projects and speech after an update", until(lambda: api("state")["project"]["name"] == "Kept", 30)
+          and api("speech", {"language": "en"})["need"] == 0)
+    changed = git("-C", FOLDER, "status", "--porcelain")
+    check("leaves the files from GitHub as they are", not changed.strip(), changed)
+    close_editor()
+    until(lambda: not still_open(), 30)
+    log = (DATA / "log.txt").read_text(encoding="utf-8")
+    film = Path.home() / "Videos" / "Проба ação.mp4"
+    check("deleting the folder removes everything in it, and no recording", remove() and film.is_file())
+    os.environ["PATH"] = path
+    left = sorted(outside() - before)
+    print("     new outside the folder:", *left, sep="\n       ")
+    ours = [p for p in left if re.search("python|pip|claude|anthropic|editor|matplotlib|hugging|mediapipe|whisper|ffmpeg", p, re.I)]
+    check("leaves nothing on the computer", not ours, str(ours))
+    print("log:\n" + log[-2500:])
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main()
