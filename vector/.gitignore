@@ -1,0 +1,7 @@
+# Made while the app runs: drawings, settings, finished files
+/data/
+/Finished drawings/
+/tools/
+.venv/
+__pycache__/
+/build/
