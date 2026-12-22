@@ -44,10 +44,8 @@ h2,h3,#name,.tabs button,.welcome b{font-family:var(--display)}
 
 header{display:flex;justify-content:space-between;align-items:center;padding:0 4px}
 .brand{display:flex;align-items:center;gap:12px}
-/* half glass, half leather, joined by a curve */
-.seal{width:32px;height:32px;border-radius:50%;position:relative;overflow:hidden;background:linear-gradient(135deg,rgba(255,255,255,.75),rgba(190,225,220,.32));box-shadow:0 2px 7px var(--shade),inset 0 0 0 1.5px var(--edge)}
-.seal::before,.seal::after{content:"";position:absolute;border-radius:50%}
-.seal::before{inset:0;background:radial-gradient(circle at 75% 50%,transparent 0 0),linear-gradient(#a02d4a,#5c1526);clip-path:path("M16 0A16 16 0 0 1 16 32A8 8 0 0 1 16 16A8 8 0 0 0 16 0Z")}
+/* the logo: a whirlpool in a lens, held by leather and glass */
+.seal{width:36px;height:36px;flex:none;background:url(logo.png) center/contain no-repeat;filter:drop-shadow(0 2px 4px var(--shade))}
 #name{background:none;border:0;font-size:18px;font-weight:400;width:330px;border-radius:12px;padding:5px 9px;text-overflow:ellipsis}
 #name:hover{background:var(--soft)}
 .layouts{display:flex;padding:3px;border-radius:99px;background:var(--glassbar,var(--well));margin-right:4px}
