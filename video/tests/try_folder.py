@@ -303,6 +303,8 @@ def use():
     until(lambda: start_page()["newest"] != "looking", 20)
     time.sleep(2)
     picture("0-start-page")
+    shown = [a["key"] for a in start_page()["apps"]]
+    check("shows image, vector, and video in this order", shown == ["image", "vector", "video"], str(shown))
     facts = shortcut_facts(LINK)
     print("     shortcut:", facts)
     check("makes one shortcut for all apps", (facts.get("target") or "") == str(FOLDER / "tools/python/pythonw.exe") and facts["words"].endswith("home")

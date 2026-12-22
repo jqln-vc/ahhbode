@@ -2,6 +2,7 @@
   "name": "Ahhbode Video",
   "about": "Cut, color, sound, captions, shorts, and thumbnails",
   "port": 8420,
+  "place": 3,
   "start": "desktop.py",
   "icon": "web/icon.ico"
 }
