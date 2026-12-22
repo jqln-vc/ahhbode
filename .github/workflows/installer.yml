@@ -1,0 +1,14 @@
+name: installer
+on:
+  push:
+    branches: [claude/project-thread-cju1h9]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - run: |
+          Get-Command iscc -ErrorAction SilentlyContinue
+          Get-ChildItem "C:\Program Files (x86)\Inno Setup*" -ErrorAction SilentlyContinue
+          Get-Item "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+          whoami; query session
