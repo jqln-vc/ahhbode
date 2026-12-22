@@ -23,6 +23,7 @@
 | Warped text and text on a path: where a point goes | `web/bend.js` |
 | The slow loops over pixels: blur, noise, Magic Wand | `web/pixels.js` |
 | Slow work on several cores, so that the window never stands still | `web/background.js`, its helper `web/pixels-worker.js` |
+| Adjustments, special blend modes, and the print preview on the graphics chip | `web/chip.js`, only for the screen |
 | Drawing: blend modes, masks, shadow, glow, outline | `web/render.js` |
 | Layers in memory, open pictures, history, selection | `web/model.js` |
 | Where every letter stands, drawing text and shapes, list of fonts | `web/letters.js` |
@@ -43,3 +44,4 @@
 - While painting, only the touched box is drawn again: `draw([left, top, right, bottom])`.
 - The screen draws large layers from smaller copies (`smaller` in `web/render.js`, `quick: true`). Exports never do. Whoever paints on a canvas that is already shown calls `touched(canvas, x, y, w, h)`.
 - A filter is a generator, `steps(canvas, values)`: `now(...)` runs it at once, `later(...)` in the background, with the same pixels.
+- A formula of an adjustment or a blend mode is written twice: `web/adjust.js` and `web/render.js` for files, `web/chip.js` for the screen. Change both together.
