@@ -21,9 +21,11 @@ Drawings save themselves in `data`. Finished files go where you choose, or into 
 | | Stays | Changes |
 | --- | --- | --- |
 | **AI saved with "Create PDF Compatible File"** (the usual setting) and **PDF** | Shapes and their points, colors with their exact inks, special inks, gradients, groups by clipping, layers if the file names them, pages, pictures, text with its font | Text comes in lines. "One text" joins them. Live effects are plain shapes. Meshes, patterns, and soft masks stay as they are, but cannot be edited |
-| **AI saved without it, and EPS** | | Cannot be opened yet |
+| **AI saved without it**, and old AI and EPS files made by Illustrator | Shapes and their points, inks, simple gradients, groups, clipping, layers, pages, most pictures, text | Text is set anew with the fonts of the computer, in one style for each text. Brushes, symbols, meshes, and patterns can be missing. Compare with the original |
 | **PSD** | Layers, groups, opacity, most blendings, text, shapes in one color | Masks are worked into the pictures. Adjustment layers and effects are left out: use the image editor for those |
 | **SVG** | Shapes, groups, gradients, text, pictures | Patterns, masks, filters, and clipping are left out |
+
+EPS files from other programs cannot be opened.
 
 Your original file is never changed. Opening makes a copy.
 

@@ -148,6 +148,8 @@ def covers(key, text):
 
 def shape(key, text, size, tracking=0):
     """Glyphs of one line: [[glyph number, name, x, letters]], and the width of the line. Kerning included."""
+    if not text:
+        return [], 0.0
     font, hbfont, em = load(key)
     buffer = hb.Buffer()
     buffer.add_str(text)

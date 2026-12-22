@@ -8,6 +8,7 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 | --- | --- |
 | `server.py` | All addresses the page calls (`ASK`), saved drawings, export, booklet |
 | `pdf_read.py` | PDF and AI into a drawing. What it cannot take apart stays as an unchanged original with a picture |
+| `ai_native.py` | Illustrator's own data, for AI files without a PDF inside |
 | `pdf_write.py` | A drawing into a PDF or AI: layers, inks, gradients, fonts, crop marks |
 | `pdf_fonts.py`, `inside_text.py` | Fonts inside an opened file, and new words set in them |
 | `fonts.py` | Fonts of the computer, and how letters are placed |

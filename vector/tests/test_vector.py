@@ -126,8 +126,50 @@ class Drawings(unittest.TestCase):
         arc = shape_tools.any_path("M0 0h10a5 5 0 0 1 0 10z")
         self.assertTrue(arc[0]["closed"] and len(arc[0]["p"]) >= 4)
 
+    def test_illustrator_files_without_a_pdf(self):
+        dots = bytes([255, 0, 0, 0, 255, 0])
+        native = ("%!PS-Adobe-3.0 \r%%Creator: Adobe Illustrator(R) 24.0\r%AI9_ColorModel: 1\r%%BeginSetup\r%AI5_BeginGradient: (Sky)\r(Sky) 0 2 Bd\r[\r"
+                  "%_0 0 0 0 1 0 0 2 1 6 50 100 Bs\r%_0 0 0 0 0 0 1 2 1 6 50 0 Bs\r%AI5_EndGradient\r"
+                  "%_100 50 /RealPoint\r%_ (PositionPoint1) ,\r%_300 -250 /RealPoint\r%_ (PositionPoint2) ,\r%_; ,\r%_; (ArtboardArray) ,\r%%EndSetup\r"
+                  "%AI5_BeginLayer\r1 1 1 1 0 0 1 0 79 128 255 0 50 0 Lb\r(Back \\(1\\)) Ln\r0 .5 1 0 k 1 0 0 0 K 3 w 0 XR\r110 40 m 150 40 L 150 0 L 110 0 L 110 40 L b\r"
+                  "%_/Square :\r%_1 0 0 0 k 0 0 m 9 9 L f\r"
+                  "*u 160 40 m 200 40 L 200 0 L 160 0 L f 1 XR 170 30 m 190 30 L 190 10 L 170 10 L f *U 0 XR\r"
+                  "q 210 40 m 250 40 L 250 0 L f 210 20 m 230 40 250 20 230 0 C 210 20 l W n Q\r"
+                  "Bb 1 (Sky) 0 0 0 1 1 0 0 1 0 0 Bg 60 0 0 60 110 -40 Xm 110 -20 m 170 -20 L 170 -60 L 110 -60 L f 0 BB\r"
+                  "%AI5_BeginRaster\r/DeviceRGB XN\r[10 0 0 10 200 -20 ] 2 1 0 Xh\r%%BeginData: 9\rXI\n").encode() + dots + b"%%EndData\rXH\r%AI5_EndRaster\rLB\r%AI5_EndLayer--\r%%Trailer\r%%EOF"
+        self.check_native(server.open_file(native, "old.ai"))
+        import zlib
+        pdf = pikepdf.new()
+        page = pdf.add_blank_page(page_size=(200, 300))
+        packed = b"%!PS-Adobe-3.0\r%AI12_CompressedData" + zlib.compress(native)
+        private = {f"/AIPrivateData{i + 1}": pdf.make_stream(packed[at:at + 200]) for i, at in enumerate(range(0, len(packed), 200))}
+        page.PieceInfo = pikepdf.Dictionary(Illustrator=pikepdf.Dictionary(Private=pikepdf.Dictionary({**private, "/NumBlock": len(private)})))
+        page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F=pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica)))
+        page.Contents = pdf.make_stream(b"BT /F 9 Tf 10 100 Td (This is an Adobe Illustrator File that was saved without PDF Content.) Tj ET")
+        out = io.BytesIO()
+        pdf.save(out)
+        self.check_native(server.open_file(out.getvalue(), "new.ai"))
+
+    def check_native(self, opened):
+        data = opened["drawing"]
+        self.assertEqual([(100, -50, 200, 300)], [(b["x"], b["y"], b["w"], b["h"]) for b in data["artboards"]])
+        self.assertEqual(["Back (1)"], [l["name"] for l in data["layers"]])
+        square, ring, cut, ramp, shot = data["layers"][0]["children"]
+        self.assertEqual([0, .5, 1, 0], square["fill"]["cmyk"])
+        self.assertEqual((3, 4, True), (square["width"], len(square["shape"][0]["p"]), square["shape"][0]["closed"]))
+        self.assertEqual(2, len(ring["shape"]))
+        self.assertEqual((1, 1), (len(cut["children"]), len(cut["clip"]["shape"])))
+        view = picture(export(data, opened["key"], bleed=False), 0, 1)
+        self.assertEqual((255, 255, 255), view.getpixel((80, 30)))  # the hole of the ring
+        left, right = view.getpixel((13, 90)), view.getpixel((67, 90))
+        self.assertTrue(left[2] > 200 > left[0] and right[0] > 200 > right[2], (left, right))
+        self.assertEqual([(255, 0, 0), (0, 255, 0)], [view.getpixel((x, 75)) for x in (105, 115)])
+
+    def test_empty_lines_in_text(self):
+        self.assertGreater(text("One\n\nTwo", 0, 0)["box"][3], 40)
+
     def test_files_that_do_not_work(self):
-        for raw, words in ((b"nothing", "not a PDF"), (b"%!PS-Adobe-3.0", "older kind"), (b"%PDF-1.7 broken", "")):
+        for raw, words in ((b"nothing", "not a PDF"), (b"%!PS-Adobe-3.0", "not made by Illustrator"), (b"%PDF-1.7 broken", "")):
             with self.assertRaises(ValueError) as caught:
                 server.open_file(raw, "x.pdf")
             self.assertIn(words, str(caught.exception))
