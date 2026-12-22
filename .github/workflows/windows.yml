@@ -3,7 +3,7 @@ name: windows
 on:
   workflow_dispatch:
   pull_request:
-    paths: [video/**, home/**, shared/**, "*/app.json", "*.bat", .github/workflows/windows.yml]
+    paths: [video/**, home/**, shared/**, "*/app.json", "*/server.py", "*/requirements.txt", "*.bat", .github/workflows/windows.yml]
 permissions:
   contents: read
 jobs:

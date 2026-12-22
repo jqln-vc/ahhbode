@@ -2,7 +2,7 @@
 
     python video/tests/try_folder.py
 
-It opens start.bat, chooses the video editor on the start page, exports films, gets speech to text and Claude Code, tries changed versions of the editor, updates,
+It opens start.bat, chooses the video editor on the start page, later opens every other app that is built, exports films, gets speech to text and Claude Code, tries changed versions of the editor, updates,
 and deletes the folder. Then nothing of the editor may be left. Pictures are saved in build/pictures.
 Run it only on a spare machine.
 """
@@ -221,7 +221,7 @@ def through_shortcut():
 
 def other_apps():
     """An app with a package of its own opens, and a broken one stops nothing. Both are only made for this check."""
-    page = "<!DOCTYPE html><title>Ahhbode Trial</title>Trial"
+    page = "<!DOCTYPE html><title>Ahhbode Trial</title>Trial<script>missing()</script>"
     works = f"""from http.server import BaseHTTPRequestHandler
 import six
 class Handler(BaseHTTPRequestHandler):
@@ -258,6 +258,7 @@ class Handler(BaseHTTPRequestHandler):
     check("refuses other websites", refused == 403, str(refused))
     with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8490/api/home", data=b"{}"), timeout=10):
         check("another app leads back to the start page", until(start_pages, 30))
+    check("the check of a page finds an error in it", "missing is not defined" in page_errors("http://127.0.0.1:8490/"))
     ctypes.windll.user32.PostMessageW(ctypes.c_void_p(trial[0][0]), 0x10, 0, 0)
     check("another app ends when its window is closed", until(lambda: not (CLONE / "trial/data/address.txt").exists(), 20))
     for key in ("trial", "broken", "half"):
@@ -376,6 +377,45 @@ def use():
     api("claude", {"do": "cancel"})
 
 
+def page_errors(address):
+    """What goes wrong in the scripts of a page, seen by a browser of its own without a window."""
+    seen = subprocess.run([edge(), "--headless=new", "--no-first-run", "--enable-logging=stderr", "--timeout=8000", "--dump-dom",
+                           f"--user-data-dir={PICTURES.parent / 'browser'}", address], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    return "\n".join(line for line in seen.stderr.splitlines() if "CONSOLE" in line and "Uncaught" in line)
+
+
+def edge():
+    return winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe").strip('"')
+
+
+def all_apps():
+    """Every app that is built opens from the one start page, next to the others, and its page has no error."""
+    built = [(f.parent, json.loads(f.read_text(encoding="utf-8"))) for f in sorted(CLONE.glob("*/app.json"))]
+    built = [(folder, facts) for folder, facts in built if folder.name != "home" and (folder / facts.get("start", "server.py")).is_file()]
+    print("     apps:", *(facts["name"] for _, facts in built))
+    if not start_pages():
+        os.startfile(LINK)
+        until(start_pages, 40)
+    check("the start page has no error", not (wrong := page_errors(START)), wrong)
+    for folder, facts in built:
+        if not start_pages():
+            os.startfile(LINK)
+            until(start_pages, 40)
+        began = time.time()
+        said = choose(folder.name)
+        shown = until(lambda: [w for w in windows() if facts["name"] in w[1] and w[2] == "Chrome_WidgetWin_1"], 60)
+        check(f"{facts['name']} opens from the start page", said == "open" and shown, f"{time.time() - began:.0f} s {said}")
+        address = (folder / "data/address.txt").read_text()
+        check(f"the page of {facts['name']} has no error", not (wrong := page_errors(address)), wrong)
+        picture("app-" + folder.name)
+    running = [facts["name"] for folder, facts in built if (folder / "data/address.txt").exists()]
+    check("all apps are open at the same time", len(running) == len(built), str(running))
+    for handle, title, _ in windows():
+        if any(facts["name"] in title for _, facts in built):
+            ctypes.windll.user32.PostMessageW(ctypes.c_void_p(handle), 0x10, 0, 0)
+    check("all apps end when their windows are closed", until(lambda: not any((folder / "data/address.txt").exists() for folder, _ in built), 40))
+
+
 def git(*words):
     return subprocess.run([GIT + r"\git.exe", "-c", "user.name=check", "-c", "user.email=check@localhost", *map(str, words)], check=True, capture_output=True, text=True).stdout
 
@@ -414,6 +454,8 @@ def main():
     use()
 
     api("project", {"name": "Kept", "segs": []})
+    close_all()
+    all_apps()
     close_all()
     git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "A newer version")
     moved = CLONE.with_name("apps 2")
