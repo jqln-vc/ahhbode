@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import claude_link
 import engine
+import faces
 import looks
 import models
 import stock
@@ -31,11 +32,13 @@ models.FOLDER = DATA / "models"
 looks.CACHE = DATA / "cache"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".woff2": "font/woff2", ".jpg": "image/jpeg", ".json": "application/json", ".mp4": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm",
-         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp",
+         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac"}
 LOCK, PREVIEWS, DIALOG = threading.Lock(), threading.Semaphore(1), threading.Lock()
 JOBS, WORK = {}, {}  # WORK: background steps per recording, {id: {step: {"progress", "left"}}}
 VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts")
 PICTURES = (".png", ".jpg", ".jpeg", ".webp")
+MUSIC = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac")
 SOUND_OK = {None, "aac", "mp3", "opus", "vorbis", "flac"}  # what browsers can play
 
 
@@ -247,16 +250,16 @@ def clean_segments(raw):
 
 
 def asset_path(name):
-    """An added picture, by the name the server gave it."""
+    """An added picture or music, by the name the server gave it."""
     path = DATA / "assets" / str(name)
     if not re.fullmatch(r"\w+\.\w+", str(name)) or not path.is_file():
-        raise ValueError("A picture in this project is missing.")
+        raise ValueError("A picture or music in this project is missing.")
     return path
 
 
 def add_asset(name, part):
-    """Check a new picture and keep it under a name of its own."""
-    size = engine.picture_size(part)
+    """Check a new picture or music and keep it under a name of its own."""
+    size = {"duration": engine.sound_length(part)} if name.lower().endswith(MUSIC) else engine.picture_size(part)
     # Words painted by the page are made again when needed, so the same ones share a file and old ones are cleared at the start.
     kept = part.with_name(("t" + hashlib.sha256(part.read_bytes()).hexdigest()[:16] if name == "text.png" else uuid.uuid4().hex[:12]) + Path(name).suffix.lower())
     part.replace(kept)
@@ -296,6 +299,14 @@ def clean_layers(raw):
     for x in raw:
         if x["kind"] == "look":
             result.append(dict(clean_look(x), **{k: number(x[k], 0, 1e6) for k in ("from", "to")}))
+            continue
+        if x["kind"] == "zoom":
+            result.append({"kind": "zoom", **{k: number(x[k], 0, 1e6) for k in ("from", "to")}, **{k: number(x[k], 1, 4) for k in ("k0", "k1")},
+                           **{k: number(x[k], 0, 1) for k in ("x", "y")}})
+            continue
+        if x["kind"] == "music":
+            result.append({"kind": "music", "source": asset_path(x["asset"]), "from": number(x["from"], 0, 1e6), "to": number(x["to"], 0, 1e6),
+                           "src": number(x["src"], 0, 1e6), "volume": number(x["volume"], 0, 100), "gain": [number(v, 0, 1) for v in x["gain"]] or [1.0]})
             continue
         layer = {"kind": x["kind"], "from": number(x["from"], 0, 1e6), "to": number(x["to"], 0, 1e6), "box": clean_box(x["box"]),
                  "move": x["move"] if x["move"] in ("fade", "rise", "slide") else "none"}
@@ -391,6 +402,16 @@ def look_job(body):
         name, first = looks.preview(item, source_of(item), start, end, look, progress)
         return {"url": f"/looks/{name}", "from": first}
     return start_job(work)
+
+
+def face(body):
+    """The middle of the speaker's face near a moment, or None."""
+    item, at = MEDIA[body["media"]], number(body["at"], 0, 1e6)
+    if not faces.available():
+        return {"face": None}
+    seen = [f for f in faces.track(source_of(item), item, at, min(item["duration"], at + 1.5)) if f]
+    middle = seen[len(seen) // 2] if seen else None
+    return {"face": middle and [round(middle[1], 4), round(middle[2], 4)]}
 
 
 def export_job(body):
@@ -541,6 +562,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(engine.frame(source_of(item), max(0.0, float(query["at"][0]))), "image/jpeg")
             except Exception:
                 return self.reply({"error": "Not found"}, 404)
+        if path == "/api/voice":
+            item = MEDIA.get(query.get("m", [""])[0])
+            try:
+                return self.send_bytes(engine.voice_sample(source_of(item), max(0.0, float(query["at"][0]))), "audio/wav")
+            except Exception:
+                return self.reply({"error": "Not found"}, 404)
         match = re.fullmatch(r"/media/(\w+)/original", path)
         if match and match[1] in MEDIA:
             source = source_of(MEDIA[match[1]])
@@ -568,9 +595,9 @@ class Handler(BaseHTTPRequestHandler):
                 left -= len(chunk)
 
     def take_asset(self, name, suffix):
-        if suffix not in PICTURES:
+        if suffix not in PICTURES + MUSIC:
             self.close_connection = True
-            return self.reply({"error": "Please choose a PNG, JPEG, or WebP picture."}, 400)
+            return self.reply({"error": "Please choose a PNG, JPEG, or WebP picture, or an MP3, M4A, WAV, OGG, or FLAC sound."}, 400)
         part = new_part()
         try:
             self.receive(part)
@@ -609,7 +636,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:

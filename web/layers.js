@@ -8,7 +8,7 @@ const CAPTIONS = { fill: "Follow the voice", word: "Light up each word", build: 
 const TEXTS = { title: "Title", name: "Name", quote: "Quote", chapter: "Chapter card" };
 const MOVES = { fade: "Fade", rise: "Rise", slide: "Slide", none: "None" };
 const PLACES = { corner: "Small, on top", side: "Side by side", full: "Speaker in the corner", cover: "Cover the speaker" };
-const KINDS = { text: "Text", look: "Speaker look", picture: "Picture", video: "Video on top" };
+const KINDS = { text: "Text", look: "Speaker look", zoom: "Zoom", music: "Music", picture: "Picture", video: "Video on top" };
 const SUBS = { on: true, style: "fill", color: "caramel", size: .062, y: .93, second: "" };
 const FRESH = {
   title: { size: .13, x: .5, y: .5, move: "rise" }, name: { size: .055, x: .22, y: .7, move: "slide" },
@@ -181,14 +181,18 @@ function nodeFor(l) {
   n = el("div", { className: "layer" }); n.dataset.id = l.id;
   if (l.kind === "picture") n.append(el("img", { src: "/assets/" + l.asset, alt: "", draggable: false }));
   if (l.kind === "video") n.append(el("video", { playsInline: true, preload: "auto" }));
+  if (l.kind === "music") n.append(el("audio", { src: "/assets/" + l.asset, preload: "auto" }));
+  if (l.kind === "zoom") n.classList.add("aim");
   n.append(el("b", { className: "grip" })); nodes.set(l.id, n); $("layers").append(n); return n;
 }
 function drawLayers() {
   const alive = new Set(layers.map(l => l.id)); let split = null;
-  for (const [id, n] of nodes) if (!alive.has(id)) { n.querySelector("video")?.pause(); n.remove(); nodes.delete(id); }
+  for (const [id, n] of nodes) if (!alive.has(id)) { n.querySelector("video,audio")?.pause(); n.remove(); nodes.delete(id); }
   placed().forEach(({ l, from, to }, order) => {
     if (!KINDS[l.kind]) return;
     const on = segs.length && head >= from - 1e-3 && (head < to || head === total() && to === total()), n = nodeFor(l); n.hidden = !on;
+    if (l.kind === "music") return playMusic(n.querySelector("audio"), l, on, head - from);
+    if (l.kind === "zoom") return drawAim(n, l, on);
     if (l.kind === "video") playAlong(n.querySelector("video"), l, on, head - from);
     if (l.kind === "look" && !l.text) n.hidden = true; if (n.hidden) return;
     n.classList.toggle("on", l.id === picked); const { x, y, ...own } = l, key = [shown.w, frameSize().w, JSON.stringify(worded(l) ? own : l)].join();
@@ -203,7 +207,7 @@ function drawLayers() {
     if (l.kind === "video") split = speakerBox(l.place) || split;
   });
   setBox($("base"), split || [0, 0, 1, 1, 0]); $("base").classList.toggle("cover", !!split);
-  drawLook(); drawCaptions();
+  drawLook(); zoomed(split); drawCaptions();
 }
 let captionKey = "";
 function drawCaptions() {
@@ -237,7 +241,7 @@ const snap = v => Math.abs(v - .5) < .012 ? .5 : v;
 
 /* ---------- on the timeline ---------- */
 const ROW = 25;
-function laneName(l) { return l.kind === "look" ? LOOKS[l.look] + (l.text ? ": " + l.text.split("\n")[0] : "") : l.kind === "text" ? l.text.split("\n")[0] || "Text" : l.kind === "video" ? media[l.media].name : l.name || KINDS[l.kind]; }
+function laneName(l) { return l.kind === "zoom" ? ZOOMS[l.style] : l.kind === "look" ? LOOKS[l.look] + (l.text ? ": " + l.text.split("\n")[0] : "") : l.kind === "text" ? l.text.split("\n")[0] || "Text" : l.kind === "video" ? media[l.media].name : l.name || KINDS[l.kind]; }
 function drawLane() {
   const rows = [], list = placed().slice().sort((a, b) => a.from - b.from);
   const chips = list.map(({ l, from, to }) => {
@@ -284,11 +288,13 @@ function drawLayerPanel() {
     parts.push(box, choices(TEXTS, l.style, k => set({ style: k, ...FRESH[k] })), field("Color", hues(l.color, k => set({ color: k }))), gauge("Size", Math.round(l.size * 1000) / 10, 2, 40, v => touch(l, { size: v / 100 }), .5));
   }
   if (l.kind === "look") parts.push(...lookParts(l, set));
+  if (l.kind === "zoom") parts.push(...zoomParts(l, set));
+  if (l.kind === "music") parts.push(...musicParts(l, set));
   if (l.kind === "video") parts.push(field("Arrange", choices(PLACES, l.place, k => set({ place: k }))));
   if (l.kind === "picture") parts.push(field("Arrange", choices({ corner: "Place freely", cover: "Fill the frame" }, l.place, k => set({ place: k }))));
-  if (!worded(l) && l.place === "corner") parts.push(field("Shape", choices({ none: "Square", soft: "Soft corners", round: "Round" }, l.shape, k => set({ shape: k }))), gauge("Size", Math.round(l.w * 100), 5, 100, v => touch(l, { w: v / 100 })));
+  if (l.place === "corner") parts.push(field("Shape", choices({ none: "Square", soft: "Soft corners", round: "Round" }, l.shape, k => set({ shape: k }))), gauge("Size", Math.round(l.w * 100), 5, 100, v => touch(l, { w: v / 100 })));
   if (l.kind === "video") parts.push(gauge("Its volume", l.volume, 0, 200, v => touch(l, { volume: v })), gauge("Starts at second", Math.round(l.src * 10) / 10, 0, Math.floor(media[l.media].duration), v => touch(l, { src: v }), .1));
-  if (l.kind !== "look") parts.push(field("Entrance", choices(MOVES, l.move, k => set({ move: k }))));
+  if ("text picture video".includes(l.kind)) parts.push(field("Entrance", choices(MOVES, l.move, k => set({ move: k }))));
   parts.push(gauge("Seconds", Math.round(l.dur * 10) / 10, .5, Math.max(10, Math.ceil(l.dur * 1.5)), v => touch(l, { dur: v }), .1));
   if (l.credit) parts.push(el("p", { className: "scope" }, "Photo: ", el("a", { href: l.link, target: "_blank", rel: "noreferrer", textContent: l.credit })));
   $("layerPane").replaceChildren(el("p", { className: "scope", textContent: KINDS[l.kind] }), ...parts, el("div", { className: "row" }, el("button", { className: "text", textContent: "Remove", onclick: () => dropLayer(l.id) }), el("button", { className: "text", textContent: "Done", onclick: () => { settle(); picked = null; draw(); } })));
@@ -325,6 +331,8 @@ const MENU = [
   ["Picture", "From this computer", () => chooseAsset("image/png,image/jpeg,image/webp")],
   ["Stock picture or video", "Free from Pexels", () => stock()],
   ["Video on top", "In a corner, side by side, or full", () => videoOnTop()],
+  ["Zoom", "A slow push, a quick punch in, or gentle zooms everywhere", () => addZoom("push")],
+  ["Music", "From this computer, quieter while you speak", () => chooseAsset("audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac")],
   ["Captions and speaker looks", "Words in time, title behind you, paper cutout", () => { openTab("looks"); }],
 ];
 function closeMenu() { $("menu").hidden = true; $("more").setAttribute("aria-expanded", "false"); }
@@ -346,7 +354,7 @@ let assetTime = 0;
 function chooseAsset(accept) { assetTime = head; $("asset").accept = accept; $("asset").value = ""; $("asset").click(); }
 $("asset").onchange = async e => { for (const f of e.target.files) try { await dropAsset(f, assetTime); } catch (err) { toast(err.message); } };
 async function dropAsset(f, time = head) {
-  if (!segs.length) return toast("Add a video first."); if (!f.type.startsWith("image/")) return toast("This kind of file cannot be added here.");
+  if (!segs.length) return toast("Add a video first."); if (/\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(f.name)) return addMusic(await sendAsset(f, f.name), time); if (!f.type.startsWith("image/")) return toast("This kind of file cannot be added here.");
   addPicture(await sendAsset(f, f.name), time);
 }
 function addPicture(a, time, more = {}) { return addLayer({ kind: "picture", name: a.name, asset: a.asset, wide: a.width, high: a.height, place: "corner", shape: "soft", w: Math.min(.36, .7 * frameSize().h / frameSize().w * a.width / a.height), x: .74, y: .4, ...more }, time); }
@@ -390,6 +398,8 @@ async function layersForExport({ w, h } = frameSize()) {
   const out = [];
   for (const { l, from, to } of placed()) {
     if (l.kind === "look") { out.push({ from, to, ...await lookFor(l, w, h) }); continue; }
+    if (l.kind === "zoom") { out.push(...zoomMoves(l, from, to).map(z => ({ ...z, kind: "zoom", x: l.x, y: l.y }))); continue; }
+    if (l.kind === "music") { out.push({ kind: "music", from, to, asset: l.asset, src: l.src, volume: l.volume, gain: musicGain(l, from, to) }); continue; }
     const base = { from, to, move: l.move };
     if (l.kind === "text") {
       const cv = paintText(l, w, h), card = l.style === "chapter", a = await sendAsset(await picture(cv), "text.png");
@@ -408,6 +418,10 @@ function readLayerOp(o, byId) {
   if (o.op === "text" && line && typeof o.text === "string" && o.text.trim() && o.style in TEXTS) {
     const text = o.text.trim().slice(0, 200), l = { id: uid(), kind: "text", style: o.style, text, color: "white", dur: clamp(+o.seconds || 4, 1, 20), ...FRESH[o.style], m: line.seg.m, s: Math.max(line.from, line.seg.in) };
     return [`${TEXTS[o.style]} at ${clock(line.start)}: ${text}`, () => ({ layers: [...layers, l] })];
+  }
+  if (o.op === "zoom" && (o.style === "auto" || line && o.style in ZOOMS)) {
+    const l = newZoom(o.style, o.style === "auto" ? { ...anchor(0), dur: total() } : { dur: clamp(+o.seconds || 5, .5, 60), m: line.seg.m, s: Math.max(line.from, line.seg.in) });
+    return [o.style === "auto" ? "Gentle zooms in the whole film" : `${ZOOMS[o.style]} at ${clock(line.start)}`, () => { setTimeout(() => aimAtFace(l.id)); return { layers: [...layers, l] }; }];
   }
   if (o.op === "look" && line && o.style in LOOKS && (o.style !== "natural" || o.text)) {
     const l = newLook(o.style, { text: String(o.text || "").trim().slice(0, 60), dur: clamp(+o.seconds || 5, 1, 60), m: line.seg.m, s: Math.max(line.from, line.seg.in) });

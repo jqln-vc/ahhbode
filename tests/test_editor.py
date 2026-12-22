@@ -109,6 +109,22 @@ class Editor(unittest.TestCase):
         finally:
             looks._see, looks.CACHE = before
 
+    def test_zoom_and_music_keep_every_frame(self):
+        music = self.folder / "tune.wav"
+        engine.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=r=44100", "-t", "0.7", music])
+        layers = [{"kind": "zoom", "from": .4, "to": 1.4, "k0": 1.0, "k1": 1.04, "x": .5, "y": .5},
+                  {"kind": "music", "source": music, "from": .5, "to": 2, "src": 0, "volume": 100, "gain": [1.0] * 10 + [0.0] * 30}]
+        segments = [{"m": "a", "in": a, "out": b, "color": {}, "volume": 0, "denoise": True} for a, b in ((2, 3), (10, 11))]
+        with tempfile.TemporaryDirectory(dir=self.folder) as work:
+            out = Path(work) / "out.mp4"
+            engine.export(segments, {"a": self.info}, Path(work), out, lambda p: None, layers)
+            self.assertEqual(frame_numbers(out), [*range(50, 75), *range(250, 275)])
+            raw = array("h", engine.run(["ffmpeg", "-v", "error", "-i", out, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]))
+        loud = [max(map(abs, raw[int(t * 8000):int(t * 8000) + 800])) for t in (.2, .8, 1.5)]
+        self.assertLess(loud[0], 50)
+        self.assertGreater(loud[1], 1000)
+        self.assertLess(loud[2], 50)
+
     def test_speech_cannot_act_as_a_caption_command(self):
         self.assertEqual(overlays.plain("{\\an8} one\\N two\n"), "(/an8) one/N two")
 
