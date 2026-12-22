@@ -113,7 +113,7 @@ function drawListen() {
   $("mute").querySelector("use").setAttribute("href", off ? "#i-mute" : "#i-sound"); $("mute").setAttribute("aria-pressed", off); $("mute").title = off ? "Sound on (M)" : "Mute while you watch (M)"; $("mute").setAttribute("aria-label", off ? "Sound on" : "Mute");
 }
 /** The filled part of a slider's track. */
-const filled = share => `linear-gradient(90deg,var(--terracotta) ${share * 100}%,var(--rail) ${share * 100}%)`;
+const filled = share => `linear-gradient(90deg,var(--button) ${share * 100}%,var(--rail) ${share * 100}%)`;
 /** Same matrix as `color_matrix` in engine.py, so preview and export match. */
 function colorMatrix(c) {
   const t = c.temperature / 100, n = c.tint / 100, g = [1 + .25 * t, 1 - .15 * n, 1 - .25 * t];
