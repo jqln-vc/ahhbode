@@ -14,6 +14,8 @@ import urllib.request
 import winreg
 from pathlib import Path
 
+import tweak  # always the installed one, so the way back cannot break
+
 ROOT = Path(__file__).resolve().parent
 HOME = Path(os.environ.get("EDITOR_HOME") or Path(os.environ["LOCALAPPDATA"]) / "VideoEditor")
 
@@ -70,6 +72,47 @@ def message(text):
     ctypes.windll.user32.MessageBoxW(None, text, "Video editor", 0x10)
 
 
+def load_editor(folder):
+    """Import the editor from this folder, also when another version is loaded."""
+    places = [str(ROOT), str(tweak.home())]
+    for name, module in list(sys.modules.items()):
+        if name not in ("__main__", "desktop", "tweak") and str(getattr(module, "__file__", None) or "").startswith(tuple(places)):
+            del sys.modules[name]
+    sys.path[:] = [str(folder)] + [p for p in sys.path if not p.startswith(places[1])]
+    import server
+    return server
+
+
+def open_server(port=None):
+    """Start the chosen version. If it cannot start, the one before it does."""
+    tweak.starting()
+    folder = tweak.folder()
+    try:
+        server = load_editor(folder)
+        for wait in range(10 if port else 1):
+            try:
+                return server, server.start(port or server.PORT)
+            except OSError:  # another program uses the usual port, or the version before is still letting go of it
+                time.sleep(0.5 if port else 0)
+        return server, server.start(0)
+    except Exception:
+        if folder == ROOT:
+            raise
+        import traceback
+        traceback.print_exc()
+        tweak.step_back()
+        return open_server(port)
+
+
+def close_server(server, web):
+    web.shutdown()
+    web.server_close()
+
+    def gone(handler):  # a connection the page kept open would still reach the old version
+        handler.close_connection = True
+    server.Handler.do_GET = server.Handler.do_POST = server.Handler.do_PUT = gone
+
+
 def main():
     prepare()
     if running():
@@ -77,14 +120,12 @@ def main():
     keep_log()
     # The installer looks for this name, so it can ask to close the editor before an update.
     mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "VideoEditorIsOpen")
-    import server
     program = browser()
     if not program:
         return message("The editor needs Microsoft Edge or Google Chrome. Please install one of them and try again.")
-    try:
-        web = server.start()
-    except OSError:  # another program uses the usual port
-        web = server.start(0)
+    again = threading.Event()
+    tweak.RESTART.append(again.set)
+    server, web = open_server()
     url = f"http://127.0.0.1:{web.server_address[1]}/"
     windows = []
 
@@ -92,21 +133,33 @@ def main():
         windows.append(subprocess.Popen([program, f"--app={url}", f"--user-data-dir={HOME / 'window'}", "--no-first-run",
                                          "--no-default-browser-check", "--disable-sync", "--start-maximized"]))
         return {"ok": True}
-    server.SHOW.append(show)
-    threading.Thread(target=web.serve_forever, daemon=True).start()
+
+    def serve():
+        server.SHOW.append(show)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+    serve()
     (HOME / "address.txt").write_text(url)
     show()
     while any(w.poll() is None for w in windows) or any(j["state"] == "running" for j in server.JOBS.values()):
-        time.sleep(0.5)
+        if again.wait(0.5):  # the person chose another version of the editor. The page opens itself again.
+            again.clear()
+            time.sleep(0.5)
+            close_server(server, web)
+            server, web = open_server(web.server_address[1])
+            serve()
     (HOME / "address.txt").unlink(missing_ok=True)
     print("Closed")
     del mutex
 
 
-if __name__ == "__main__":
+def run():
     try:
         main()
     except Exception:
         import traceback
         traceback.print_exc()
         message(f"The editor could not start. Details are in {HOME / 'log.txt'}")
+
+
+if __name__ == "__main__":
+    run()

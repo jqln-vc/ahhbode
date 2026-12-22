@@ -3,7 +3,7 @@
     python packaging/build.py 2.1.0
 
 Every downloaded piece has a fixed version and checksum. The results are
-dist/VideoEditorSetup.exe and dist/VideoEditor.msix. The second is for the Microsoft Store, which signs it. Its name
+dist/VideoEditorSetup.exe, dist/VideoEditorPortable.zip, and dist/VideoEditor.msix. The last is for the Microsoft Store, which signs it. Its name
 and publisher in packaging/store.json must be the ones Partner Center shows under "Product identity".
 """
 import hashlib
@@ -66,7 +66,25 @@ def main(version):
             shutil.copy(ROOT / name, APP / "editor" / name)
     subprocess.run([APP / "python" / "python.exe", "-m", "compileall", "-q", APP / "editor", packages], check=False)
     subprocess.run([INNO, "/Qp", f"/DVersion={version}", ROOT / "packaging" / "installer.iss"], check=True)
+    portable()
     store_package(version)
+
+
+def portable():
+    """The same files as one folder that is opened directly. Only what Python needs to start lies beside the program."""
+    top = WORK / "portable" / "Video editor"
+    shutil.rmtree(top, ignore_errors=True)
+    shutil.copytree(APP, top)
+    shutil.copy(top / "python" / "pythonw.exe", top / "Video editor.exe")
+    for name in ("python3.dll", "python313.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+        shutil.move(top / "python" / name, top / name)
+    for name in ("python.exe", "pythonw.exe", "python313._pth"):
+        (top / "python" / name).unlink()
+    (top / "python313._pth").write_text("python\\python313.zip\npython\npython\\Lib\\site-packages\neditor\nimport site\n")
+    shutil.copy(ROOT / "packaging" / "portable.py", top / "python" / "sitecustomize.py")
+    shutil.copy(ROOT / "packaging" / "Read me.txt", top)
+    print("longest path:", max(len(str(p.relative_to(top.parent))) for p in top.rglob("*")))
+    shutil.make_archive(str(ROOT / "dist" / "VideoEditorPortable"), "zip", top.parent)
 
 
 def store_package(version):

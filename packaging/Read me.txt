@@ -1,0 +1,12 @@
+VIDEO EDITOR
+
+Open "Video editor" in this folder. Nothing is installed.
+If the folder arrived as a ZIP file, choose "Extract all" first.
+
+Your projects are in "Your data". Finished videos are in Videos\Video editor.
+To move the editor, close it and move the whole folder.
+To remove it, close it and delete the folder.
+
+The program file "Video editor.exe" is the Python program from python.org, signed by the
+Python Software Foundation. That signature is for Python. It does not vouch for this editor.
+Licenses are in the folder "licenses".

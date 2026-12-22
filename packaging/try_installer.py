@@ -1,6 +1,7 @@
 """Uses the finished installer on a Windows machine the way a person would, and checks the result.
 
     python packaging/try_installer.py dist/VideoEditorSetup.exe
+    python packaging/try_installer.py dist/VideoEditorPortable.zip
     python packaging/try_installer.py dist/VideoEditor.msix        (signed with a test certificate first)
 
 It installs, opens the editor, exports a film, gets speech to text and Claude Code, closes the window,
@@ -9,10 +10,12 @@ updates over the old version, and uninstalls. Pictures are saved in build/pictur
 import ctypes
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 
 LOCAL = Path(os.environ["LOCALAPPDATA"])
@@ -143,8 +146,33 @@ class StorePackage:
         return not self.shell(f"Get-AppxPackage | Where-Object PackageFamilyName -eq '{self.family}'")
 
 
+class Portable:
+    """The folder that is opened directly."""
+
+    def __init__(self, file):
+        global HOME
+        self.file, self.program = file, Path.home() / "Desktop" / "Моя папка" / "Video editor"
+        HOME = self.program / "Your data"
+
+    def install(self):
+        zipfile.ZipFile(self.file).extractall(self.program.parent)
+        done = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command",
+                               f"$s = Get-AuthenticodeSignature '{self.program / 'Video editor.exe'}'; $s.Status; $s.SignerCertificate.Subject"], capture_output=True, text=True)
+        print("     program file:", done.stdout.split("\n"))
+        return done.stdout.startswith("Valid") and "Python Software Foundation" in done.stdout
+
+    def open(self):
+        os.startfile(self.program / "Video editor.exe")
+
+    def remove(self):
+        """Nothing may be left outside the folder. Finished videos are the exception."""
+        left = [p for p in (LOCAL / "VideoEditor", LOCAL / "Programs" / "Video editor", Path.home() / ".local" / "bin" / "claude.exe", SHORTCUT) if p.exists()]
+        print("     left on the computer:", left)
+        return not left
+
+
 def main(file):
-    kind = (StorePackage if file.endswith(".msix") else Installer)(file)
+    kind = (StorePackage if file.endswith(".msix") else Portable if file.endswith(".zip") else Installer)(file)
     print("size", round(os.path.getsize(file) / 1e6), "MB")
     began = time.time()
     check("installs", kind.install(), f"{time.time() - began:.0f} s")
@@ -189,6 +217,34 @@ def extras_on_film(film, clip):
     check("looks for a person to cut out", "No person was found" in (job.get("error") or ""), f"{took} s {job['state']} {job.get('error', '')}")
 
 
+def own_versions(program):
+    """Changed copies of the editor: one that works, and one that does not start."""
+    python = program / "Video editor.exe"
+    run = subprocess.run([python if python.exists() else program / "python" / "pythonw.exe", program / "editor" / "tweak.py", program / "editor"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    check("can check a changed editor before it is used", run.stdout.strip().endswith("WORKS"), run.stdout[-500:] + run.stderr[-1500:])
+    made, place = [], HOME / "data" / "versions"
+    for name, file, text in (("good", "web/index.html", "<!-- changed -->"), ("bad", "server.py", "\nthis is not Python\n")):
+        shutil.copytree(program / "editor", place / name, copy_function=shutil.copyfile, ignore=shutil.ignore_patterns("__pycache__"))
+        with (place / name / file).open("a", encoding="utf-8") as handle:
+            handle.write(text)
+        made.append({"id": name, "from": made[-1]["id"] if made else None, "wishes": [name], "said": "", "when": time.time(), "base": ""})
+    (place / "versions.json").write_text(json.dumps({"use": None, "made": made, "tries": 0, "notice": ""}))
+
+    def switch(name):
+        run = api("tweak", {})["run"]
+        check(f"accepts the version {name}", until(lambda: api("tweak", {"do": "use", "id": name})["on"], 30))
+        check("starts again in the same window", until(lambda: api("tweak", {})["run"] > run, 40) and bool(editor_windows()))
+        with urllib.request.urlopen(URL[:-4]) as answer:
+            return api("tweak", {}), "<!-- changed -->" in answer.read().decode()
+    now, changed = switch("good")
+    check("uses the changed editor", now["use"] == "good" and changed)
+    now, changed = switch("bad")
+    check("goes back when a change does not start", now["use"] == "good" and changed and "went back" in now["notice"], str(now))
+    now, changed = switch(None)
+    check("returns to the installed editor", now["use"] is None and not changed)
+
+
 def use(open_it, program):
     # An ordinary computer has none of the build machine's tools.
     os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
@@ -220,6 +276,7 @@ def use(open_it, program):
     job, _, took = follow(api("export", {"name": "Installer test", "segments": [clip]}), 120)
     check("exports to the Videos folder", job["state"] == "done" and Path(job["result"]["path"]).is_file(), str(job.get("result") or job.get("error")))
     extras_on_film(media[0]["id"], clip)
+    own_versions(program)
     stray = [w for w in windows() if "Console" in w[2] and w[0] not in consoles]
     check("shows no terminal window", not stray, str(stray))
 

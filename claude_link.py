@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import extras
@@ -64,16 +65,27 @@ thumbnail: three different texts of 2 to 5 words for the thumbnail of the whole 
 Write everything in the language of the transcript. No emoji, no hashtags."""
 
 
+CHANGE = """You change the program that the person uses to edit videos. They are not a programmer. The current folder is a copy of it, made for this change.
+Make the smallest change that does what they ask, in the style of the code around it. Search before reading, and read only the parts you need. You cannot run anything; the editor is started and checked after you finish.
+If the wish is unclear, or would harm their recordings or projects, change nothing and say so or ask one question.
+End with one to three plain sentences, in the language they used: what is different now and where to find it. No file names, no code, no emoji.
+
+"""
+
+
 class ClaudeError(Exception):
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
 
 
+PORTABLE = extras.DATA / "claude" / "claude.exe" if os.environ.get("EDITOR_PORTABLE") else None  # installs nothing on the computer
+
+
 def program():
     """Claude Code, also when it was installed a moment ago and the search path does not list it yet."""
     own = Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
-    return shutil.which("claude") or (str(own) if own.is_file() else None)
+    return shutil.which("claude") or next((str(p) for p in (own, PORTABLE) if p and p.is_file()), None)
 
 
 def available():
@@ -105,6 +117,9 @@ def install(report):
     if not re.fullmatch(r"\d+\.\d+\.\d+(-\S+)?", version):
         raise ClaudeError("failed", "Anthropic's download service did not answer as expected. Please try again later.")
     facts = json.loads(extras.read(f"{RELEASES}/{version}/manifest.json"))["platforms"][kind]
+    if PORTABLE:  # the same program from the same place, only kept in the editor's folder
+        extras.download(f"{RELEASES}/{version}/{kind}/claude.exe", PORTABLE, facts["checksum"], lambda done: report(done / facts.get("size", 250_000_000)))
+        return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         setup = extras.download(f"{RELEASES}/{version}/{kind}/claude.exe", Path(folder) / "claude.exe", facts["checksum"],
                                 lambda done: report(min(0.95, 0.95 * done / facts.get("size", 250_000_000))))
@@ -214,8 +229,13 @@ def _send(text, system, image_jpeg=None):
         except subprocess.TimeoutExpired:
             raise ClaudeError("timeout", "Claude took too long to answer. Nothing was changed.")
 
+    return _read(run.stdout.splitlines(), run.stderr)
+
+
+def _read(rows, stderr):
+    """Claude's text and what it used, from the lines that Claude Code printed."""
     result, resets_at = None, None
-    for row in run.stdout.splitlines():
+    for row in rows:
         try:
             event = json.loads(row)
         except ValueError:
@@ -225,7 +245,7 @@ def _send(text, system, image_jpeg=None):
         elif event.get("type") == "rate_limit_event":
             resets_at = (event.get("rate_limit_info") or {}).get("resetsAt")
     if result is None:
-        raise ClaudeError("failed", (run.stderr.strip() or "Claude Code did not answer.")[:300])
+        raise ClaudeError("failed", (stderr.strip() or "Claude Code did not answer.")[:300])
     message = str(result.get("result", ""))
     if result.get("is_error"):
         low = message.lower()
@@ -236,3 +256,38 @@ def _send(text, system, image_jpeg=None):
         "input": usage.get("input_tokens", 0) + usage.get("cache_creation_input_tokens", 0),
         "cached": usage.get("cache_read_input_tokens", 0),
         "output": usage.get("output_tokens", 0)}}
+
+
+def change(folder, wish, report):
+    """Let Claude change the files in this folder, and nothing else: it gets no tool that runs programs or uses the
+    internet, and --restricted keeps the file tools inside the folder. https://code.claude.com/docs/en/cli-reference"""
+    if not available():
+        raise ClaudeError("missing", "Claude Code is not installed on this computer.")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as spare:
+        system, errors = Path(spare) / "system.txt", Path(spare) / "errors.txt"
+        system.write_text(CHANGE + (Path(folder) / "MAP.md").read_text(encoding="utf-8"), encoding="utf-8")
+        rows, steps = [], 0
+        with errors.open("w+", encoding="utf-8", errors="replace") as noise:
+            run = subprocess.Popen([
+                program(), "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--permission-mode", "acceptEdits",
+                "--tools", "Read,Edit,Write,Glob,Grep", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
+                "--no-session-persistence", "--max-turns", "60", "--system-prompt-file", str(system),
+                "--model", MODEL, "--effort", "medium",
+            ], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=noise, text=True, encoding="utf-8")
+            limit = threading.Timer(1200, run.kill)
+            limit.start()
+            try:
+                run.stdin.write(wish)
+                run.stdin.close()
+                for row in run.stdout:
+                    rows.append(row)
+                    if '"tool_use"' in row:
+                        steps += 1
+                        report(1 - 0.93 ** steps)  # the number of steps is not known, so the bar slows down
+                run.wait()
+            finally:
+                limit.cancel()
+                run.kill()
+            noise.seek(0)
+            message, facts = _read(rows, noise.read())
+    return {"reply": message.strip(), **facts}

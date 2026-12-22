@@ -1,0 +1,22 @@
+# Where things are
+
+Read this first, then only the parts you need: search for a name, and read around it.
+
+| Wish | Files |
+| --- | --- |
+| Colors, sizes, spacing, fonts, dark and light | `web/style.css`, variables at the top |
+| Buttons, tabs, panels | `web/index.html` |
+| Timeline, preview, clips, transcript, chat, keyboard | `web/app.js` |
+| Text, pictures, captions, zooms, music on the video | `web/layers.js`, `web/story.js` (preview) and `overlays.py` (export) |
+| Effects around the speaker | `looks.py`, `web/looks.js` |
+| Shorts, thumbnails | `web/shorts.js`, `shorts.py`; `web/thumbs.js`, `thumbs.py` |
+| Color, sound, speech to text, export | `engine.py` |
+| What Claude is asked in the chat, and its operations | `claude_link.py` (`SYSTEM`), `read` in `web/app.js` |
+| Addresses the page calls | `routes` in `server.py`; the page uses `api("name", {...})` |
+
+- Python standard library and plain JavaScript. No build step, no new packages, no files from the internet.
+- `$("id")` finds an element and `el("tag", {...}, ...children)` makes one. Scripts share one global scope, in the order of `index.html`.
+- Preview and export must match: `colorMatrix` in `app.js` with `color_matrix` in `engine.py`; `web/layers.js` with `overlays.py`; `placeAt` in `web/shorts.js` with `crop_filter` in `engine.py`.
+- Recordings are only read, never changed, moved, or copied. Saved projects from before the change must still open.
+- Interface text: short, plain sentences.
+- Leave `desktop.py`, `tweak.py`, `web/tweak.js`, and the end of `index.html` alone. They are the way back when a change goes wrong.

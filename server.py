@@ -29,6 +29,7 @@ import shorts
 import stock
 import thumbs
 import translate
+import tweak
 
 ROOT = Path(__file__).resolve().parent
 WEB, DATA = ROOT / "web", extras.DATA
@@ -771,7 +772,7 @@ class Handler(BaseHTTPRequestHandler):
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
                       "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face, "/api/living": living_job, "/api/music": music_job, "/api/draw": draw,
                       "/api/follow": follow_job, "/api/shorts": find_shorts, "/api/moments": moments_job, "/api/still": still_job,
-                      "/api/speech": speech, "/api/claude": claude_setup, "/api/show": lambda body: SHOW[-1]()}
+                      "/api/speech": speech, "/api/claude": claude_setup, "/api/tweak": tweak.handle, "/api/show": lambda body: SHOW[-1]()}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:

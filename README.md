@@ -132,6 +132,16 @@ To make one: on GitHub open Actions, `installer`, Run workflow, and enter a vers
 
 The installer has no code signature, so Windows shows "Windows protected your PC" when it was downloaded from the internet. The Microsoft Store version has no such warning: https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation
 
+### The portable folder
+
+The same workflow makes `VideoEditorPortable.zip`: one folder with everything inside. The person opens "Video editor" in it, and nothing is installed. Projects, speech to text, and Claude Code stay in its folder "Your data"; finished videos go to `Videos\Video editor`. To hand it over with speech to text already inside, open it once on your computer, let it download that, close it, and copy the folder.
+
+"Video editor.exe" is Python's own unmodified `pythonw.exe` under another name, as its embeddable package is meant to be shipped with an application: https://docs.python.org/3/using/windows.html#the-embeddable-package. Its signature is from the Python Software Foundation and says nothing about this editor. Windows 11's Smart App Control, where it is on, checks all program files and can still block unsigned parts: https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation
+
+### Changes by the person's own Claude
+
+In the Claude tab, "Change the editor itself" lets their Claude change a copy of the editor. The copy is opened in a hidden window and must export a small film before it can be used. Every version stays in a list, and the one that came with the program is never touched. Claude gets no tool that runs programs, and only sees that copy.
+
 ### The Microsoft Store version
 
 The same workflow makes `VideoEditor.msix` (artifact `MicrosoftStorePackage`), which the Store signs and keeps up to date. Before the first upload:

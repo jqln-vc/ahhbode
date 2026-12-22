@@ -167,6 +167,7 @@
 <dialog id="dialog"><h2 id="dTitle"></h2><p id="dText"></p><div class="bar"><i id="dBar"></i></div><div class="row" id="dRow"></div></dialog>
 <dialog id="sheet"></dialog>
 <dialog id="thumbs" aria-label="Thumbnail"></dialog>
+<script src="tweak.js"></script>
 <script src="app.js"></script>
 <script src="layers.js"></script>
 <script src="looks.js"></script>
@@ -174,6 +175,6 @@
 <script src="drawings.js"></script>
 <script src="shorts.js"></script>
 <script src="thumbs.js"></script>
-<script>begin().catch(e => toast(e.message));</script>
+<script>begin().then(() => opened(), e => { toast(e.message); opened(e); });</script>
 </body>
 </html>
