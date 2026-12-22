@@ -21,3 +21,5 @@ __pycache__/
 *.part
 /build/
 /dist/
+# The shortcut holds the path of this copy
+*.lnk
