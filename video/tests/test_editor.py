@@ -295,6 +295,29 @@ class Thumbnails(unittest.TestCase):
         self.assertEqual(thumbs.pick([]), [])
 
     @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
+    def test_a_narrow_call_is_found_between_its_bars(self):
+        import numpy as np
+        noise = np.random.default_rng(1).integers(40, 220, (108, 192, 3), np.uint8).repeat(10, 0).repeat(10, 1)
+        self.assertEqual(thumbs.panel(noise, 0.5, 0.5), (0, 0, 1920, 1080))
+        call = np.full_like(noise, 14)
+        call[60:1000, 700:1240] = noise[60:1000, 700:1240]
+        call[780:1000, 1500:1880] = 230  # the small second picture
+        for got, wanted in zip(thumbs.panel(call, 0.5, 0.4), (700, 60, 1240, 1000)):
+            self.assertAlmostEqual(got, wanted, delta=16)
+
+    @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
+    def test_cut_off_shoulders_become_round(self):
+        import numpy as np
+        alpha = np.zeros((600, 1000), np.float32)
+        alpha[100:300, 440:560] = 1  # the head
+        alpha[300:600, 300:700] = 1  # shoulders, cut off at both sides of the narrow picture
+        round_ = thumbs.soften(alpha, (300, 0, 700, 600))
+        self.assertLess(round_[303, 303], 0.1)
+        self.assertGreater(round_[590, 303], 0.9)
+        self.assertGreater(round_[110, 445], 0.9)
+        self.assertTrue((thumbs.soften(alpha, (0, 0, 1000, 600)) == alpha).all())
+
+    @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
     def test_face_files_load_and_an_empty_wall_has_no_face(self):
         with tempfile.TemporaryDirectory() as folder:
             wall = str(Path(folder) / "wall.mp4")

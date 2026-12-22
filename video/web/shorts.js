@@ -66,7 +66,7 @@ function closeShort(quiet) {
 /** What is saved. Undo steps are not. */
 function projectNow() {
   keepTimeline(); const main = short ? film : { segs, layers, subs };
-  return { name: $("name").value, segs: main.segs, layers: main.layers, subs: main.subs, ideas, shorts: shorts.map(({ undo, redo, ...kept }) => kept) };
+  return { name: $("name").value, segs: main.segs, layers: main.layers, subs: main.subs, ideas, thumb: posters, shorts: shorts.map(({ undo, redo, ...kept }) => kept) };
 }
 
 /* ---------- making one ---------- */
