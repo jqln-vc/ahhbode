@@ -4,7 +4,6 @@ A feature calls `require`. If its files are not here yet, the page asks, downloa
 """
 import hashlib
 import os
-from pathlib import Path
 
 import extras
 
