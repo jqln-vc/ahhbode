@@ -3,16 +3,22 @@
 | Wish | Files |
 | --- | --- |
 | Sizes, fonts, colors of the panels | `web/style.css` |
-| Theme choices: background, patterns, button colors, icons or words | `web/themes.js`, and `looks` in `web/app.js` |
-| A tool: name, key, settings, what it does | `web/tools.js`, list `TOOLS` at the top |
-| Keys, header, copy and paste, size and colors window | `web/app.js` |
-| Adjustment panels, effects, text panel, layer list, layer menu | `web/panels.js` |
-| What an adjustment or a filter does to the pixels | `web/adjust.js`, with `ADJUST` in `web/panels.js` for its sliders |
+| Layout, theme, button colors, icons or words | `web/themes.js`, and the Preferences window in `web/app.js` |
+| A menu entry or a shortcut | `web/menus.js`: `DO` holds the name, key, and action once, `MENUS` the order |
+| A tool: name, key, options, what it does, Free Transform | `web/tools.js`, lists `TOOLS` and `STRIP` |
+| Tool strip, options bar, tabs, right-click menus | `web/app.js` |
+| What the layer, mask, selection, and size commands do | `web/commands.js` |
+| Adjustment layers, Image > Adjustments, filters: sliders | `web/adjusting.js` |
+| What an adjustment or a filter does to the pixels | `web/adjust.js` |
+| Layer Style window | `web/styles.js` |
+| Color panel, swatches, Color Picker | `web/color.js` |
+| Properties, Adjustments, History, and Layers panels | `web/panels.js` |
+| Typing on the picture | `web/write.js` |
 | Drawing: blend modes, masks, shadow, glow, outline | `web/render.js` |
-| Layers in memory, undo, selection, moving, cropping | `web/model.js` |
+| Layers in memory, open pictures, history, selection | `web/model.js` |
 | Drawing text and shapes, list of fonts | `web/letters.js` |
 | Zoom, what is seen, the moving line of a selection | `web/view.js` |
-| Opening, projects, export window | `web/files.js` |
+| Opening, saving, projects, New Document, export, print | `web/files.js` |
 | Writing PDF | `web/pdf.js` |
 | Buttons, sliders, windows, menus, icons | `web/ui.js` |
 | Saved work, finished files | `server.py` |
