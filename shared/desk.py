@@ -233,6 +233,7 @@ def guard(handler, show, everything=True):
             found = common.get(self.path) if self.command == "POST" else None
             if (found or everything) and not ours(self):
                 self.close_connection = True
+                self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1_000_000))  # or Windows cuts the answer off
                 return self.send_error(403)
             if not found:
                 return plain(self) if plain else self.send_error(501)
