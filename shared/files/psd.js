@@ -2,9 +2,13 @@
 
    const file = await readPsd(bytes)      { width, height, dpi, mode, bits, layers, composite, angle, notes, keep }
    const bytes = await writePsd(file)     Uint8Array
+   const { brushes, samples } = await readBrushes(bytes)     Photoshop's brush files (ABR), as ag-psd names everything
 
    mode: "rgb", "cmyk", or "grey". Set it to choose what is written. Pictures are always sRGB on the screen. A print file keeps its
    own color profile, and pixels that were not changed keep their exact inks.
+
+   paths      [{ name, work, paths }], the Paths panel: saved paths, and at most one with `work: true`, the work path. The inner `paths` is
+              the same as in a layer, see below.
 
    Layers are listed from the bottom to the top. Each one has:
      name, kind, x, y, canvas (or null), opacity and fill (0 to 1), blend (Photoshop's names), visible, clip, locked
@@ -13,7 +17,9 @@
      text      { text, font, size, color, align, bold, italic, leading, tracking, matrix, runs }, sizes in pixels before `matrix`
                and, for several styles in one text, styleRuns and paragraphRuns: [{ length, style }], a style with the names of ag-psd.
                They win over the simple values. Leave them out to write a text with one style.
-     paths     [{ open, operation, knots: [{ linked, points: [in x, in y, x, y, out x, out y] }] }] in pixels, with
+     paths     (of a shape, and of any other layer with a vector mask)
+               [{ open, operation, knots: [{ linked, points: [in x, in y, x, y, out x, out y] }] }] in pixels. A path without
+               `operation` belongs to the one before it, like the hole of a letter. A shape also has
      paint     { type: "color", color } or a gradient or a pattern, and `line`, the stroke, both as ag-psd names them
      effects, adjustment    as ag-psd names them
      keep      everything else the file says about the layer. Written back as it was. Never change it.
@@ -154,7 +160,7 @@ function layerOut(node, move, stale) {
   if (node.effects) layer.effects = node.effects;
   if (node.mask) layer.mask = maskOut(node.mask, keep.mask, move);
   if (node.mask2) layer.realMask = maskOut(node.mask2, keep.realMask, move);
-  if (node.paths?.length) layer.vectorMask = { ...keep.vectorMask, paths: node.paths };
+  if (node.paths && (node.paths.length || node.kind !== "shape")) layer.vectorMask = { ...keep.vectorMask, paths: node.paths };
   if (node.kind === "shape" || node.kind === "fill") { if (node.paint) layer.vectorFill = node.paint; if (node.line) layer.vectorStroke = node.line; }
   if (node.kind === "group") return Object.assign(layer, { children: node.children.map(child => layerOut(child, move, stale)), opened: node.open !== false });
   if (node.kind === "adjustment") layer.adjustment = node.adjustment;
@@ -188,14 +194,21 @@ export async function readPsd(bytes) {
   let layers = (children || []).map(layerIn);
   if (!layers.length && composite) layers = [{ name: "Background", kind: "pixels", x: 0, y: 0, canvas: composite, opacity: 1, fill: 1, blend: "normal", visible: true, clip: false, locked: false, mask: null, effects: null, keep: ink ? { ink: { ...ink, x: 0, y: 0 } } : {} }];
   const res = psd.imageResources?.resolutionInfo, dpi = res ? res.horizontalResolution * (res.horizontalResolutionUnit === "PPCM" ? 2.54 : 1) : 72;
-  return { width, height, dpi, mode: MODES[psd.colorMode] || "rgb", bits: psd.bitsPerChannel || 8, layers, composite, angle: psd.imageResources?.globalAngle ?? 120, notes: remarks(psd, layers), keep };
+  const { workPath, savedPaths = [] } = psd.imageResources || {}, paths = [...savedPaths.map(p => ({ name: p.name, work: false, paths: p.paths, keep: p })), ...(workPath ? [{ name: "Work Path", work: true, paths: workPath.paths, keep: workPath }] : [])];
+  return { width, height, dpi, mode: MODES[psd.colorMode] || "rgb", bits: psd.bitsPerChannel || 8, layers, paths, composite, angle: psd.imageResources?.globalAngle ?? 120, notes: remarks(psd, layers), keep };
 }
 
 /** `composite` is the finished picture. Other programs show it when they cannot draw the layers. */
-export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, composite, keep = {} }) {
+export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, paths, composite, keep = {} }) {
   const number = NUMBERS[mode], same = keep.colorMode === number, move = [], stale = { ink: mode === "cmyk" && same }, { imageResources = {}, palette, ...rest } = keep;
   const { thumbnail, thumbnailRaw, iccUntaggedProfile, iccProfile, ...resources } = imageResources;
   if (iccProfile && same) resources.iccProfile = iccProfile;
+  if (paths) { // without a list of its own, the file keeps the paths it came with
+    const out = p => { const { vectorOrigination, ...rest } = p.keep || {}; return { ...rest, ...(vectorOrigination && p.keep.paths === p.paths ? { vectorOrigination } : {}), paths: p.paths }; }, work = paths.find(p => p.work);
+    resources.savedPaths = paths.filter(p => !p.work).map(p => ({ ...out(p), name: p.name })); delete resources.savedPathsOrigination; delete resources.pathSelectionState; delete resources.workPath;
+    if (!resources.savedPaths.length) delete resources.savedPaths; if (work) resources.workPath = out(work);
+    if (resources.clippingPath && !paths.some(p => !p.work && p.name === resources.clippingPath.name)) delete resources.clippingPath;
+  }
   const psd = {
     ...rest, width, height, colorMode: number, channels: number, bitsPerChannel: 8,
     imageResources: { ...resources, resolutionInfo: { widthUnit: "Inches", heightUnit: "Inches", ...resources.resolutionInfo, horizontalResolution: dpi, verticalResolution: dpi, horizontalResolutionUnit: "PPI", verticalResolutionUnit: "PPI" } },
@@ -203,4 +216,9 @@ export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, 
   };
   if (composite) { psd.imageData = pixels(composite); move.push(psd.imageData.data.buffer); }
   return ask("write", { psd, profile: stale.ink ? iccProfile : null, options: { invalidateTextLayers: !!stale.text } }, [...new Set(move)]);
+}
+
+/** The brushes of a Photoshop brush file. `samples` are their tips: { id, bounds, alpha }. */
+export async function readBrushes(bytes) {
+  try { return await ask("brushes", bytes); } catch (error) { throw new Error("This brush file could not be read.", { cause: error }); }
 }

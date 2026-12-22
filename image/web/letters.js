@@ -1,6 +1,7 @@
 /* Text and shapes, drawn from their description. */
 import { newCanvas, rgb } from "/shared/files/psd.js";
-import { area } from "./render.js";
+import { area, trail } from "./render.js";
+import { tight } from "./model.js";
 import { runs, paragraphs, leadingOf } from "./type.js";
 
 const WEIGHTS = { Thin: 100, ExtraLight: 200, Light: 300, Regular: 400, Medium: 500, SemiBold: 600, Bold: 700, ExtraBold: 800, Black: 900 }, four = (family, a, b, c, d) => [[family, a, "Regular"], [family, c, "Italic"], [family, b, "Bold"], [family, d, "Bold Italic"]].filter(f => f[1]);
@@ -77,14 +78,21 @@ export function drawText(text) {
   return { canvas, x: ox, y: oy };
 }
 
+/** The picture of a shape: its fill, and its stroke inside, on, or outside of the line. */
 export function drawShape(node) {
-  const all = node.paths.flatMap(p => p.knots.flatMap(k => [[k.points[0], k.points[1]], [k.points[2], k.points[3]], [k.points[4], k.points[5]]]));
+  const all = node.paths.flatMap(p => p.knots.flatMap(k => [[k.points[0], k.points[1]], [k.points[2], k.points[3]], [k.points[4], k.points[5]]])), { line } = node, wide = line?.strokeEnabled ? line.lineWidth?.value * (UNIT[line.lineWidth?.units] || 1) : 0;
   if (!all.length) return null;
-  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x = Math.floor(Math.min(...xs)) - 1, y = Math.floor(Math.min(...ys)) - 1, canvas = newCanvas(Math.max(...xs) - x + 2, Math.max(...ys) - y + 2), c = canvas.getContext("2d");
-  c.fillStyle = `rgb(${rgb(node.paint?.color)})`;
-  area(c, node.paths, (px, py) => [px - x, py - y]);
-  return { canvas, x, y };
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), pad = Math.ceil(wide * 1.5) + 1, x = Math.floor(Math.min(...xs)) - pad, y = Math.floor(Math.min(...ys)) - pad, canvas = newCanvas(Math.max(...xs) - x + pad + 1, Math.max(...ys) - y + pad + 1), c = canvas.getContext("2d"), to = (px, py) => [px - x, py - y];
+  c.fillStyle = `rgb(${rgb(node.paint?.color)})`; const filled = line?.fillEnabled !== false; if (filled) area(c, node.paths, to);
+  if (wide > 0) {
+    const place = line.lineAlignment || "center", s = newCanvas(canvas.width, canvas.height), d = s.getContext("2d"), out = new Path2D(); for (const p of node.paths) trail(out, p, to);
+    Object.assign(d, { strokeStyle: `rgb(${rgb(line.content?.color)})`, lineWidth: place === "center" ? wide : wide * 2, lineCap: line.lineCapType || "butt", lineJoin: line.lineJoinType || "miter", miterLimit: line.miterLimit || 100 }); if (line.lineDashSet?.length) { d.setLineDash(line.lineDashSet.map(v => Math.max(.01, (v.value ?? v) * wide))); d.lineDashOffset = (line.lineDashOffset?.value || 0) * wide; } d.stroke(out);
+    if (place !== "center") { const inner = newCanvas(canvas.width, canvas.height); area(inner.getContext("2d"), node.paths, to); d.globalCompositeOperation = place === "inside" ? "destination-in" : "destination-out"; d.drawImage(inner, 0, 0); }
+    c.globalAlpha = line.opacity ?? 1; c.drawImage(s, 0, 0); c.globalAlpha = 1;
+  }
+  return tight({ canvas, x, y });
 }
+const UNIT = { Pixels: 1, Points: 1, None: 1 };
 const corner = (x, y) => ({ linked: false, points: [x, y, x, y, x, y] });
 export function shapePaths(kind, x, y, w, h) {
   const path = knots => [{ open: false, operation: "combine", fillRule: "non-zero", knots }];
