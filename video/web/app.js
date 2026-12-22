@@ -198,12 +198,18 @@ function draw() {
 const altered = () => placed().length > 0 || subs.on || segs.some(s => Object.values(s.color).some(v => v));
 /** Only the visible part is drawn, so an hour with hundreds of cuts stays smooth. */
 function drawStrip() {
-  const box = $("scroll"), a = box.scrollLeft - 500, b = box.scrollLeft + box.clientWidth + 500, nodes = []; let t = 0;
-  for (const s of segs) { const x = t * pps, w = len(s) * pps; if (x + w > a && x < b) nodes.push(drawSeg(s, t, Math.max(0, a - x), Math.min(w, b - x))); t += len(s); }
-  $("strip").replaceChildren(...nodes);
+  const box = $("scroll"), a = box.scrollLeft - 500, b = box.scrollLeft + box.clientWidth + 500, H = $("strip").clientHeight - 2, nodes = []; let t = 0;
+  for (const s of segs) { const x = t * pps, w = len(s) * pps; if (x + w > a && x < b) nodes.push(drawSeg(s, t, H, Math.max(0, a - x), Math.min(w, b - x))); t += len(s); }
+  $("strip").replaceChildren(...nodes); clipNodes = new Map(nodes.map(n => [n.key, n]));
 }
-function drawSeg(s, t, from, to) {
-  const tiny = len(s) * pps < 12, w = Math.max(1, len(s) * pps - (tiny ? 0 : 2)), H = $("strip").clientHeight - 2, m = media[s.m], ratio = Math.min(2, devicePixelRatio || 1);
+let clipNodes = new Map();
+/** A clip that looks as before keeps its picture and only moves. */
+function drawSeg(s, t, H, from, to) {
+  const m = media[s.m], key = [s.id, s.in, s.out, s.volume, s.m, m.name, m.duration, m.shown, m.pic?.complete && m.pic.src, m.pic?.naturalWidth, m.wave.length, s.id === selected, pps, from, to, H, devicePixelRatio].join("|");
+  const n = clipNodes.get(key) || Object.assign(newSeg(s, H, from, to), { key }); n.className = n.look; n.style.cssText = `left:${t * pps}px;width:${n.wide}px`; return n;
+}
+function newSeg(s, H, from, to) {
+  const tiny = len(s) * pps < 12, w = Math.max(1, len(s) * pps - (tiny ? 0 : 2)), m = media[s.m], ratio = Math.min(2, devicePixelRatio || 1);
   const cv = el("canvas"), g = cv.getContext("2d"), cw = Math.max(1, Math.min(w, to) - from), wave = 34, top = H - wave;
   cv.width = cw * ratio; cv.height = H * ratio; cv.style.cssText = `width:${cw}px;height:${H}px;margin-left:${from}px`; g.scale(ratio, ratio);
   if (m.pic?.complete && m.pic.naturalWidth) {
@@ -220,7 +226,7 @@ function drawSeg(s, t, from, to) {
     const h = Math.max(1, Math.min(1, peak * s.volume / 100) * (wave - 8)); g.fillRect(x, top + (wave - h) / 2, 2, h);
   }
   const n = el("div", { className: "seg" + (tiny ? " tiny" : "") + (s.id === selected ? " on" : ""), title: m.name }, cv, el("u"), el("u"));
-  n.style.cssText = `left:${t * pps}px;width:${w}px`; n.dataset.id = s.id; return n;
+  n.dataset.id = s.id; return Object.assign(n, { look: n.className, wide: w });
 }
 function drawRuler() {
   const cv = $("ruler"), W = $("scroll").clientWidth, ratio = devicePixelRatio || 1, off = $("scroll").scrollLeft;
@@ -316,24 +322,37 @@ function lines() {
   } at0 += len(s); }
   return out;
 }
+const findWords = el("input", { type: "search", placeholder: "Find words", ariaLabel: "Find words" }), findBar = el("div", { className: "hintbar" }, "Select words and press Delete to cut them from the video.", findWords);
+let wordRows = [], wordList = null; // what stands in the transcript: { p, line, first, count, to, at }, one for each of lines()
+const showFound = () => { const q = findWords.value.trim().toLowerCase(); wordRows.forEach((r, i) => r.p.hidden = !!q && !wordList[i].text.toLowerCase().includes(q)); };
+findWords.oninput = showFound;
+function wordRow(l) {
+  const time = el("small"), p = el("p", {}, time), nodes = l.words.map((w, i) => { const n = el("span", { textContent: w[2] }); Object.assign(n.dataset, { from: w[0], to: l.words[i + 1]?.[0] ?? l.to }); p.append(n, " "); return n; });
+  return { p, time, nodes, line: l.line, first: l.words[0], count: l.words.length, to: l.to, at: "" };
+}
+/** An hour has thousands of words, so only the lines that changed are made again. */
 function drawWords() {
-  spoken = []; lit = null;
+  const box = $("words"), empty = (...inside) => { wordRows = []; wordList = lit = null; spoken = []; box.replaceChildren(el("div", { className: "empty" }, ...inside)); };
+  if (box.contains(getSelection().anchorNode)) getSelection().removeAllRanges();
   const used = [...new Set(segs.map(s => s.m))], missing = used.filter(m => !media[m].transcript);
-  if (!segs.length) return $("words").replaceChildren(el("p", { className: "empty", textContent: "Add a video to see its words here." }));
+  if (!segs.length) return empty("Add a video to see its words here.");
   if (missing.length) {
     const pick = el("select", {}, ...[["", "Detect"], ["uk", "Ukrainian"], ["en", "English"], ["pt", "Portuguese"]].map(([value, textContent]) => el("option", { value, textContent })));
     const go = el("button", { className: "primary", textContent: "Transcribe" }); go.onclick = () => transcribe(missing, go, pick.value);
-    return $("words").replaceChildren(el("div", { className: "empty" }, "Turn the speech into text, then cut the video by deleting words. This runs on your computer and uses no tokens.", el("label", {}, "Spoken language", pick), go));
+    return empty("Turn the speech into text, then cut the video by deleting words. This runs on your computer and uses no tokens.", el("label", {}, "Spoken language", pick), go);
   }
-  const list = lines();
-  if (!list.length) return $("words").replaceChildren(el("p", { className: "empty", textContent: "No speech was found." }));
-  const find = el("input", { type: "search", placeholder: "Find words", ariaLabel: "Find words" });
-  const rows = list.map(l => {
-    const p = el("p", {}, el("small", { textContent: clock(l.start) }));
-    l.words.forEach((w, i) => { const n = el("span", { textContent: w[2] }); Object.assign(n.dataset, { seg: l.seg.id, from: w[0], to: l.words[i + 1]?.[0] ?? l.to }); spoken.push({ t: l.start + w[0] - l.from, node: n }); p.append(n, " "); }); return p;
+  const list = lines(); if (!list.length) return empty("No speech was found."); if (list === wordList) return;
+  const old = new Map(); for (const r of wordRows) old.has(r.line) ? old.get(r.line).push(r) : old.set(r.line, [r]);
+  wordRows = list.map(l => { const same = old.get(l.line) || [], i = same.findIndex(r => r.first === l.words[0] && r.count === l.words.length && r.to === l.to); return i < 0 ? wordRow(l) : same.splice(i, 1)[0]; });
+  // many changed lines are quicker to write while they are not on the page
+  if (!findBar.isConnected || list.filter((l, i) => wordRows[i].at !== clock(l.start)).length > 60) box.replaceChildren(findBar); else for (const gone of old.values()) for (const r of gone) r.p.remove();
+  spoken = []; wordList = list; let next = findBar.nextSibling; const late = [];
+  list.forEach((l, i) => {
+    const r = wordRows[i], at = clock(l.start); if (r.at !== at) r.time.textContent = r.at = at; if (r.seg !== l.seg.id) r.p.dataset.seg = r.seg = l.seg.id;
+    r.nodes.forEach((node, k) => spoken.push({ t: l.start + l.words[k][0] - l.from, node })); if (r.p === next) next = next.nextSibling; else if (next) box.insertBefore(r.p, next); else late.push(r.p);
   });
-  find.oninput = () => { const q = find.value.trim().toLowerCase(); rows.forEach((p, i) => p.hidden = !!q && !list[i].text.toLowerCase().includes(q)); };
-  $("words").replaceChildren(el("div", { className: "hintbar" }, "Select words and press Delete to cut them from the video.", find), ...rows);
+  box.append(...late);
+  showFound();
 }
 /** Films are inside the editor's folder when it came from GitHub. */
 const keepNote = () => caps.inside ? "\n\nThis is inside the editor's folder. Save a copy somewhere else before you ever delete that folder." : "";
@@ -362,10 +381,10 @@ async function transcribe(ids, button, language) {
 }
 function wordSpans() {
   const pick = getSelection(); if (pick.isCollapsed || !$("words").contains(pick.anchorNode)) return [];
-  const all = [...$("words").querySelectorAll("span[data-seg]")].filter(n => pick.containsNode(n, true));
-  return all.map(n => ({ seg: n.dataset.seg, from: +n.dataset.from, to: +n.dataset.to }));
+  const all = [...$("words").querySelectorAll("p span")].filter(n => pick.containsNode(n, true));
+  return all.map(n => ({ seg: n.parentNode.dataset.seg, from: +n.dataset.from, to: +n.dataset.to }));
 }
-$("words").onclick = e => { const n = e.target.closest("span[data-seg]"); if (n && getSelection().isCollapsed) { const s = segs.find(x => x.id === n.dataset.seg); seek(startOf(s) + Math.max(0, +n.dataset.from - s.in)); } };
+$("words").onclick = e => { const n = e.target.closest("p span"); if (n && getSelection().isCollapsed) { const s = segs.find(x => x.id === n.parentNode.dataset.seg); seek(startOf(s) + Math.max(0, +n.dataset.from - s.in)); } };
 
 /* ---------- adjustments ---------- */
 const targets = () => selected ? segs.filter(s => s.id === selected) : segs;

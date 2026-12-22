@@ -1,6 +1,6 @@
 /* The part of the picture on the screen: size, place, and what is drawn over it. */
 import { state, onChange, here } from "./model.js";
-import { picture } from "./render.js";
+import { picture, smaller } from "./render.js";
 
 const $ = id => document.getElementById(id);
 export const view = { zoom: 1, x: 0, y: 0, ink: null, overlay: null, fitted: true, W: 1, H: 1, dpr: 1 };
@@ -50,7 +50,7 @@ function paint(part) {
     const z = view.zoom, room = 2 / Math.min(1, z), box = part ? [part[0] - room, part[1] - room, part[2] + room, part[3] + room] : [0, 0, doc.width, doc.height];
     const x0 = Math.max(0, box[0], -view.x / z) | 0, y0 = Math.max(0, box[1], -view.y / z) | 0, x1 = Math.min(doc.width, Math.ceil(box[2]), Math.ceil((view.W - view.x) / z)), y1 = Math.min(doc.height, Math.ceil(box[3]), Math.ceil((view.H - view.y) / z));
     if (x1 > x0 && y1 > y0) {
-      const sheet = picture(doc, { x: x0, y: y0, w: x1 - x0, h: y1 - y0, scale: Math.min(1, z * S), ink: (doc.mode === "cmyk" ? doc.proof !== false : doc.mode === "rgb" && doc.proof === true) ? view.ink : null });
+      const sheet = picture(doc, { x: x0, y: y0, w: x1 - x0, h: y1 - y0, scale: Math.min(1, z * S), quick: true, ink: (doc.mode === "cmyk" ? doc.proof !== false : doc.mode === "rgb" && doc.proof === true) ? view.ink : null });
       const [px, py] = toScreen(x0, y0), w = (x1 - x0) * z * S, h = (y1 - y0) * z * S;
       c.save(); c.beginPath();
       if (part) { const [ax, ay] = toScreen(Math.max(0, part[0]), Math.max(0, part[1])), [bx, by] = toScreen(Math.min(doc.width, part[2]), Math.min(doc.height, part[3])); c.rect(Math.floor(ax * S), Math.floor(ay * S), Math.ceil((bx - ax) * S) + 1, Math.ceil((by - ay) * S) + 1); c.clip(); }
@@ -64,15 +64,16 @@ function paint(part) {
 
 /* ---------- the moving line around a selection, and the marks of the tools ---------- */
 let edge = null, phase = 0;
-function ants(again) {
+/** dx, dy: how far the selection is being dragged at the moment. */
+function ants(again, dx = 0, dy = 0) {
   if (!again) return;
   edge = null;
   if (!state.sel || !state.doc) return drawOver();
   const w = Math.round(view.W), h = Math.round(view.H), a = document.createElement("canvas"); a.width = w; a.height = h;
-  const c = a.getContext("2d", { willReadFrequently: true });
-  c.imageSmoothingEnabled = view.zoom < 1; c.drawImage(state.sel, view.x, view.y, state.doc.width * view.zoom, state.doc.height * view.zoom);
-  const d = c.getImageData(0, 0, w, h).data, list = [], on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 127;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 127 && (!on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1))) list.push(x, y);
+  const c = a.getContext("2d"), z = view.zoom, [from, k] = smaller(state.sel, z);
+  c.imageSmoothingEnabled = z < 1; c.drawImage(from, view.x + dx * z, view.y + dy * z, from.width / k * z, from.height / k * z);
+  const d = new Uint32Array(c.getImageData(0, 0, w, h).data.buffer), list = [], out = 0x80000000; // selected: more than half opaque
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (d[i] >= out && (!x || !y || x === w - 1 || y === h - 1 || d[i - 1] < out || d[i + 1] < out || d[i - w] < out || d[i + w] < out)) list.push(x, y);
   edge = new Int16Array(list); drawOver();
 }
 function drawOver() {
@@ -85,7 +86,7 @@ function drawOver() {
   }
   view.overlay?.(c);
 }
-export const refresh = drawOver, march = () => ants(true);
+export const refresh = drawOver, march = (dx, dy) => ants(true, dx, dy);
 setInterval(() => { if (edge && !document.hidden) { phase = phase + 1 & 7; drawOver(); } }, 160);
 
 export function begin() {

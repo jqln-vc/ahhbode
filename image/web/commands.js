@@ -84,7 +84,7 @@ export const setMode = mode => { if (state.doc.mode !== mode) { state.doc.mode =
 export function rotate(how) { if (how === "right") turn(1); else if (how === "left") turn(-1); else flip(how); commit({ right: "Rotate Canvas", left: "Rotate Canvas", half: "Rotate Canvas", across: "Flip Canvas Horizontal", down: "Flip Canvas Vertical" }[how], "doc-size"); fit(); }
 export function cropToSelection() { if (!state.sel) return; const p = tight({ canvas: state.sel, x: 0, y: 0 }); crop(p.x, p.y, p.canvas.width, p.canvas.height); commit("Crop", "doc-size"); fit(); }
 export function trim() {
-  const d = pixelsOf(true), { width: w, height: h } = state.doc, clear = d[3] === 0, same = i => clear ? d[i + 3] === 0 : d[i] === d[0] && d[i + 1] === d[1] && d[i + 2] === d[2] && d[i + 3] === d[3]; let l = w, r = -1, t = h, b = -1;
+  const d = pixelsOf(true).data, { width: w, height: h } = state.doc, clear = d[3] === 0, same = i => clear ? d[i + 3] === 0 : d[i] === d[0] && d[i + 1] === d[1] && d[i + 2] === d[2] && d[i + 3] === d[3]; let l = w, r = -1, t = h, b = -1;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) if (!same(i)) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; b = y; }
   if (b < 0) return say("There is nothing to trim to."); if (l || t || r < w - 1 || b < h - 1) { crop(l, t, r - l + 1, b - t + 1); commit("Trim", "doc-size"); fit(); }
 }
@@ -119,7 +119,7 @@ export async function canvasSize() {
 
 export const count = () => [...walk()].length;
 export const seen = () => picture({ ...state.doc, mode: "rgb" });
-export const pixelsNow = () => pixelsOf(false);
+export const pixelsNow = () => pixelsOf(false).data;
 /** Grow (only what touches the selection) and Similar (everywhere): colors between the lowest and the highest inside it, and a little more. */
 export function spreadTo(d, s, low, high, near) {
   const { width: w, height: h } = state.doc, by = settings.wand.tolerance, like = i => d[i * 4 + 3] > 8 && [0, 1, 2].every(k => d[i * 4 + k] >= low[k] - by && d[i * 4 + k] <= high[k] + by), p = new ImageData(w, h), dots = new Uint32Array(p.data.buffer), stack = [];

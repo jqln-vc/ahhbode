@@ -1,6 +1,7 @@
 /* Changes to colors. `adjust` is what an adjustment layer does; the names and numbers are Photoshop's, so files keep their meaning.
    `FILTERS` change the pixels of a layer for good. All of them work in place on RGBA from 0 to 255 and leave transparency alone. */
 import { rgb } from "/shared/files/psd.js";
+import { now } from "./background.js";
 
 const cut = v => v < 0 ? 0 : v > 255 ? 255 : v;
 const table = f => { const t = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) t[i] = f(i); return t; };
@@ -53,25 +54,29 @@ function brightness({ brightness: b = 0, contrast: c = 0, useLegacy }) {
 const levels = ({ shadowInput: a = 0, highlightInput: b = 255, shadowOutput: c = 0, highlightOutput: d = 255, midtoneInput: m = 1 }) => table(v => c + (d - c) * (cut((v - a) / Math.max(1, b - a) * 255) / 255) ** (1 / (m || 1)));
 
 const RANGES = [["reds", 0], ["yellows", 60], ["greens", 120], ["cyans", 180], ["blues", 240], ["magentas", 300]];
+/** Here and below, no small lists for single pixels: making them took most of the time. */
 function hue(d, a) {
-  if (a.colorize) {
-    const { hue: h = 0, saturation: s = 25, lightness: l = 0 } = a.colorization || {};
-    for (let i = 0; i < d.length; i += 4) {
-      let v = light(d[i], d[i + 1], d[i + 2]) / 255; v = l < 0 ? v * (1 + l / 100) : v + (1 - v) * l / 100;
-      [d[i], d[i + 1], d[i + 2]] = fromHsl(h, s / 100, v);
-    }
-    return;
-  }
-  const master = a.master || {}, parts = RANGES.map(([name, at]) => [a[name], at]).filter(([p]) => p && (p.hue || p.saturation || p.lightness));
+  const { hue: H = 0, saturation: S = 25, lightness: L = 0 } = a.colorization || {}, one = !!a.colorize, master = a.master || {}, parts = one ? [] : RANGES.filter(([name]) => { const p = a[name]; return p && (p.hue || p.saturation || p.lightness); });
+  const count = parts.length, at = parts.map(p => p[1]), hs = parts.map(([n]) => a[n].hue), ss = parts.map(([n]) => a[n].saturation), ls = parts.map(([n]) => a[n].lightness);
   for (let i = 0; i < d.length; i += 4) {
-    let [h, s, l] = toHsl(d[i], d[i + 1], d[i + 2]), dh = master.hue || 0, ds = master.saturation || 0, dl = master.lightness || 0;
-    if (s) for (const [p, at] of parts) {
-      const away = Math.abs(((h - at) % 360 + 540) % 360 - 180), w = away <= 15 ? 1 : away >= 45 ? 0 : (45 - away) / 30;
-      dh += p.hue * w; ds += p.saturation * w; dl += p.lightness * w;
+    let h = H, s = S / 100, l;
+    if (one) { l = light(d[i], d[i + 1], d[i + 2]) / 255; l = L < 0 ? l * (1 + L / 100) : l + (1 - l) * L / 100; }
+    else {
+      const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, max = r > g ? r > b ? r : b : g > b ? g : b, min = r < g ? r < b ? r : b : g < b ? g : b, away = max - min;
+      let dh = master.hue || 0, ds = master.saturation || 0, dl = master.lightness || 0; l = (max + min) / 2; h = s = 0;
+      if (away) { s = l > .5 ? away / (2 - max - min) : away / (max + min); h = (max === r ? (g - b) / away + (g < b ? 6 : 0) : max === g ? (b - r) / away + 2 : (r - g) / away + 4) * 60; }
+      if (s) for (let k = 0; k < count; k++) {
+        const far = Math.abs(((h - at[k]) % 360 + 540) % 360 - 180), w = far <= 15 ? 1 : far >= 45 ? 0 : (45 - far) / 30;
+        dh += hs[k] * w; ds += ss[k] * w; dl += ls[k] * w;
+      }
+      s = ds <= 0 ? s * (1 + Math.max(-100, ds) / 100) : Math.min(1, s / Math.max(.01, 1 - Math.min(100, ds) / 100));
+      l = dl < 0 ? l * (1 + Math.max(-100, dl) / 100) : l + (1 - l) * Math.min(100, dl) / 100; h += dh;
     }
-    s = ds <= 0 ? s * (1 + Math.max(-100, ds) / 100) : Math.min(1, s / Math.max(.01, 1 - Math.min(100, ds) / 100));
-    l = dl < 0 ? l * (1 + Math.max(-100, dl) / 100) : l + (1 - l) * Math.min(100, dl) / 100;
-    [d[i], d[i + 1], d[i + 2]] = fromHsl(h + dh, s, l);
+    while (h < 0) h += 360; while (h >= 360) h -= 360; h /= 60;
+    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(h % 2 - 1)), m = l - c / 2, side = h | 0;
+    d[i] = ((side === 0 || side === 5 ? c : side === 1 || side === 4 ? x : 0) + m) * 255;
+    d[i + 1] = ((side === 1 || side === 2 ? c : side === 0 || side === 3 ? x : 0) + m) * 255;
+    d[i + 2] = ((side === 3 || side === 4 ? c : side === 2 || side === 5 ? x : 0) + m) * 255;
   }
 }
 
@@ -81,18 +86,17 @@ export const SELECTIVE = ["reds", "yellows", "greens", "cyans", "blues", "magent
 function selective(d, a) {
   const relative = a.mode !== "absolute", groups = SELECTIVE.map(name => { const p = { ...NONE, ...a[name] }; return p.c || p.m || p.y || p.k ? [p.c / 100, p.m / 100, p.y / 100, p.k / 100] : null; });
   if (!groups.some(Boolean)) return;
+  const used = groups.map((p, n) => p ? n : -1).filter(n => n >= 0), count = used.length, weight = new Float64Array(9), key = new Float64Array(count * 3);
+  used.forEach((n, k) => { const p = groups[n]; for (let c = 0; c < 3; c++) key[k * 3 + c] = (-1 - p[c]) * p[3] - p[c]; });
   for (let i = 0; i < d.length; i += 4) {
-    const r = d[i], g = d[i + 1], b = d[i + 2], max = Math.max(r, g, b), min = Math.min(r, g, b), mid = r + g + b - max - min;
-    const weight = [r === max ? max - mid : 0, b === min ? mid - min : 0, g === max ? max - mid : 0, r === min ? mid - min : 0, b === max ? max - mid : 0, g === min ? mid - min : 0,
-      min > 127.5 ? (min - 127.5) * 2 : 0, 255 - Math.abs(max - 127.5) - Math.abs(min - 127.5), max < 127.5 ? (127.5 - max) * 2 : 0];
+    const r = d[i], g = d[i + 1], b = d[i + 2], max = r > g ? r > b ? r : b : g > b ? g : b, min = r < g ? r < b ? r : b : g < b ? g : b, mid = r + g + b - max - min, up = max - mid, low = mid - min;
+    weight[0] = r === max ? up : 0; weight[1] = b === min ? low : 0; weight[2] = g === max ? up : 0; weight[3] = r === min ? low : 0; weight[4] = b === max ? up : 0; weight[5] = g === min ? low : 0;
+    weight[6] = min > 127.5 ? (min - 127.5) * 2 : 0; weight[7] = 255 - Math.abs(max - 127.5) - Math.abs(min - 127.5); weight[8] = max < 127.5 ? (127.5 - max) * 2 : 0;
     for (let c = 0; c < 3; c++) {
-      const v = d[i + c] / 255;
-      let sum = 0;
-      for (let n = 0; n < 9; n++) {
-        const p = groups[n]; if (!p || weight[n] <= 0) continue;
-        let change = (-1 - p[c]) * p[3] - p[c];
-        if (relative) change *= 1 - v;
-        sum += Math.max(-v, Math.min(1 - v, change)) * weight[n];
+      const v = d[i + c] / 255, room = relative ? 1 - v : 1; let sum = 0;
+      for (let k = 0; k < count; k++) {
+        const w = weight[used[k]]; if (w <= 0) continue;
+        let change = key[k * 3 + c] * room; if (change > 1 - v) change = 1 - v; if (change < -v) change = -v; sum += change * w;
       }
       d[i + c] = d[i + c] + sum;
     }
@@ -125,7 +129,7 @@ function blackWhite(d, a) {
     const r = d[i], g = d[i + 1], b = d[i + 2], max = Math.max(r, g, b), min = Math.min(r, g, b), mid = r + g + b - max - min;
     const first = r === max ? 0 : g === max ? 2 : 4, second = b === min ? 1 : r === min ? 3 : 5; // the pure color, then the mixed one
     const v = cut(min + (max - mid) * w[first] + (mid - min) * w[second]);
-    if (tint) [d[i], d[i + 1], d[i + 2]] = fromHsl(tint[0], tint[1], v / 255); else d[i] = d[i + 1] = d[i + 2] = v;
+    if (tint) { const [p, q, s] = fromHsl(tint[0], tint[1], v / 255); d[i] = p; d[i + 1] = q; d[i + 2] = s; } else d[i] = d[i + 1] = d[i + 2] = v;
   }
 }
 
@@ -158,12 +162,13 @@ export function adjust(d, a) {
     case "threshold": { const at = a.level ?? 128; for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = light(d[i], d[i + 1], d[i + 2]) >= at ? 255 : 0; return; }
     case "photo filter": {
       const c = rgb(a.color), k = (a.density ?? 25) / (a.density > 1 ? 100 : 1);
-      for (let i = 0; i < d.length; i += 4) { const y = light(d[i], d[i + 1], d[i + 2]), n = [0, 1, 2].map(j => d[i + j] * (1 - k + k * c[j] / 255)), more = a.preserveLuminosity === false ? 0 : y - light(...n); for (let j = 0; j < 3; j++) d[i + j] = n[j] + more; }
+      const [kr, kg, kb] = c.map(v => 1 - k + k * v / 255);
+      for (let i = 0; i < d.length; i += 4) { const y = light(d[i], d[i + 1], d[i + 2]), r = d[i] * kr, g = d[i + 1] * kg, b = d[i + 2] * kb, more = a.preserveLuminosity === false ? 0 : y - light(r, g, b); d[i] = r + more; d[i + 1] = g + more; d[i + 2] = b + more; }
       return;
     }
     case "channel mixer": {
       const row = p => p ? [p.red / 100, p.green / 100, p.blue / 100, p.constant * 2.55] : null, grey = a.monochrome && row(a.gray), rows = grey ? [grey, grey, grey] : [row(a.red) || [1, 0, 0, 0], row(a.green) || [0, 1, 0, 0], row(a.blue) || [0, 0, 1, 0]];
-      for (let i = 0; i < d.length; i += 4) { const [r, g, b] = [d[i], d[i + 1], d[i + 2]]; for (let j = 0; j < 3; j++) d[i + j] = r * rows[j][0] + g * rows[j][1] + b * rows[j][2] + rows[j][3]; }
+      for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; for (let j = 0; j < 3; j++) d[i + j] = r * rows[j][0] + g * rows[j][1] + b * rows[j][2] + rows[j][3]; }
     }
   }
 }
@@ -192,49 +197,23 @@ export function blurred(canvas, radius) {
 }
 const data = canvas => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
 
-/** Each pixel becomes the mean of its row, `radius` to each side. Colors count as much as they are opaque. */
-function rows(canvas, radius) {
-  const p = data(canvas), { data: d, width: w, height: h } = p, r = Math.max(0, Math.min(w - 1, Math.round(radius))), n = 2 * r + 1, line = new Float32Array(w * 4);
-  if (r) for (let y = 0; y < h; y++) {
-    const at = y * w * 4; for (let x = 0; x < w; x++) { const i = at + x * 4, a = d[i + 3]; line[x * 4] = d[i] * a; line[x * 4 + 1] = d[i + 1] * a; line[x * 4 + 2] = d[i + 2] * a; line[x * 4 + 3] = a; }
-    let s0 = 0, s1 = 0, s2 = 0, s3 = 0; for (let k = -r; k <= r; k++) { const j = (k < 0 ? 0 : k) * 4; s0 += line[j]; s1 += line[j + 1]; s2 += line[j + 2]; s3 += line[j + 3]; }
-    for (let x = 0; x < w; x++) { const i = at + x * 4; if (s3 > .5) { d[i] = s0 / s3; d[i + 1] = s1 / s3; d[i + 2] = s2 / s3; } d[i + 3] = s3 / n; const j = Math.min(w - 1, x + r + 1) * 4, q = Math.max(0, x - r) * 4; s0 += line[j] - line[q]; s1 += line[j + 1] - line[q + 1]; s2 += line[j + 2] - line[q + 2]; s3 += line[j + 3] - line[q + 3]; }
-  }
-  return paint(p);
-}
+/** A step for `background.js`, and the picture after it. */
+function* loop(name, canvas, second, ...more) { const p = data(canvas); yield [name, p, second && data(second), ...more]; return paint(p); }
+const rows = (canvas, radius) => { const r = Math.max(0, Math.min(canvas.width - 1, Math.round(radius))); return loop("rows", canvas, null, r); };
 function turned(canvas, angle, w, h) { const out = document.createElement("canvas"), c = out.getContext("2d"); out.width = w; out.height = h; c.imageSmoothingQuality = "high"; c.translate(w / 2, h / 2); c.rotate(angle); c.drawImage(canvas, -canvas.width / 2, -canvas.height / 2); return out; }
 const px = value => ({ units: "Pixels", value }), size = v => v?.value ?? v;
 /** `smart`: how a Photoshop file writes the filter, `to` it and `from` it. Without it, the filter only works on pixels. `reach`: how far it goes beyond the edge. */
 export const FILTERS = {
-  blur: { name: "Gaussian Blur", fields: { radius: ["Radius", .5, 100, 6, .5] }, reach: v => v.radius * 3, smart: { type: "gaussian blur", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, run: (canvas, { radius }) => blurred(canvas, radius) },
-  box: { name: "Box Blur", fields: { radius: ["Radius", 1, 500, 10, 1] }, reach: v => v.radius, smart: { type: "box blur", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, run: (canvas, { radius }) => { const { width: w, height: h } = canvas, side = Math.PI / 2; return turned(rows(turned(rows(canvas, radius), side, h, w), radius), -side, w, h); } },
-  motion: { name: "Motion Blur", fields: { angle: ["Angle", -90, 90, 0, 1, "°"], distance: ["Distance", 1, 999, 20, 1] }, reach: v => v.distance / 2 + 1, smart: { type: "motion blur", to: v => ({ angle: v.angle, distance: px(v.distance) }), from: f => ({ angle: f.angle, distance: size(f.distance) }) }, run(canvas, { angle, distance }) {
-    if (!angle) return rows(canvas, distance / 2); const { width: w, height: h } = canvas, a = angle * Math.PI / 180, W = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 2, H = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 2; const pad = Math.ceil(distance / 2) + 2, R = 2 * pad; return turned(rows(turned(edged(canvas, pad), a, W + R, H + R), distance / 2), -a, w, h);
+  blur: { name: "Gaussian Blur", fields: { radius: ["Radius", .5, 100, 6, .5] }, reach: v => v.radius * 3, smart: { type: "gaussian blur", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, * steps(canvas, { radius }) { return blurred(canvas, radius); } },
+  box: { name: "Box Blur", fields: { radius: ["Radius", 1, 500, 10, 1] }, reach: v => v.radius, smart: { type: "box blur", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, * steps(canvas, { radius }) { const { width: w, height: h } = canvas, side = Math.PI / 2; return turned(yield* rows(turned(yield* rows(canvas, radius), side, h, w), radius), -side, w, h); } },
+  motion: { name: "Motion Blur", fields: { angle: ["Angle", -90, 90, 0, 1, "°"], distance: ["Distance", 1, 999, 20, 1] }, reach: v => v.distance / 2 + 1, smart: { type: "motion blur", to: v => ({ angle: v.angle, distance: px(v.distance) }), from: f => ({ angle: f.angle, distance: size(f.distance) }) }, * steps(canvas, { angle, distance }) {
+    if (!angle) return yield* rows(canvas, distance / 2); const { width: w, height: h } = canvas, a = angle * Math.PI / 180, W = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 2, H = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 2; const pad = Math.ceil(distance / 2) + 2, R = 2 * pad; return turned(yield* rows(turned(edged(canvas, pad), a, W + R, H + R), distance / 2), -a, w, h);
   } },
-  high: { name: "High Pass", fields: { radius: ["Radius", .5, 250, 10, .5] }, smart: { type: "high pass", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, run(canvas, { radius }) {
-    const a = data(canvas), b = data(blurred(canvas, radius)).data, d = a.data; for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = 128 + d[i + c] - b[i + c]; return paint(a);
-  } },
-  sharpen: { name: "Unsharp Mask", fields: { amount: ["Amount", 1, 500, 80, 1, "%"], radius: ["Radius", .1, 250, 1.5, .1], threshold: ["Threshold", 0, 255, 0, 1] }, smart: { type: "unsharp mask", to: v => ({ amount: v.amount / 100, radius: px(v.radius), threshold: v.threshold }), from: f => ({ amount: f.amount * 100, radius: size(f.radius), threshold: f.threshold || 0 }) }, run(canvas, { amount, radius, threshold = 0 }) {
-    const a = data(canvas), b = data(blurred(canvas, radius)), k = amount / 100;
-    for (let i = 0; i < a.data.length; i += 4) for (let c = 0; c < 3; c++) { const by = a.data[i + c] - b.data[i + c]; if (Math.abs(by) >= threshold) a.data[i + c] += by * k; }
-    return paint(a);
-  } },
-  shadows: { name: "Shadows/Highlights", fields: { shadows: ["Shadows", 0, 100, 35, 1], highlights: ["Highlights", 0, 100, 0, 1], radius: ["Radius", 2, 100, 30, 1] }, run(canvas, { shadows, highlights, radius }) {
-    // how dark the surroundings are decides, so that small details keep their contrast
-    const a = data(canvas), b = data(blurred(canvas, radius)), d = a.data, s = shadows / 100, h = highlights / 100;
-    for (let i = 0; i < d.length; i += 4) {
-      if (!d[i + 3]) continue;
-      const around = light(b.data[i], b.data[i + 1], b.data[i + 2]) / 255, dark = Math.max(0, 1 - around * 2) ** 1.0, bright = Math.max(0, around * 2 - 1), y = light(d[i], d[i + 1], d[i + 2]) / 255;
-      let to = y ** (1 / (1 + 1.6 * s * dark)); to = 1 - (1 - to) ** (1 / (1 + 1.6 * h * bright));
-      const k = y > .004 ? to / y : 1;
-      d[i] *= k; d[i + 1] *= k; d[i + 2] *= k;
-    }
-    return paint(a);
-  } },
-  noise: { name: "Add Noise", fields: { amount: ["Amount", .1, 400, 12, .1, "%"], spread: ["Distribution", { uniform: "Uniform", gaussian: "Gaussian" }], grey: ["Monochromatic", true] }, smart: { type: "add noise", to: v => ({ amount: v.amount / 100, distribution: v.spread, monochromatic: v.grey, randomSeed: 1 }), from: f => ({ amount: f.amount * 100, spread: f.distribution, grey: !!f.monochromatic }) }, run(canvas, { amount, spread, grey }) {
-    const a = data(canvas), d = a.data, next = () => (seed = seed * 16807 % 2147483647) / 2147483647, one = spread === "gaussian" ? () => Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next()) * amount * .8 : () => (next() - .5) * amount * 1.6; let seed = 1;
-    for (let i = 0; i < d.length; i += 4) { const n = one(); d[i] += n; d[i + 1] += grey ? n : one(); d[i + 2] += grey ? n : one(); }
-    return paint(a);
-  } },
+  high: { name: "High Pass", fields: { radius: ["Radius", .5, 250, 10, .5] }, smart: { type: "high pass", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, * steps(canvas, { radius }) { return yield* loop("high", canvas, blurred(canvas, radius)); } },
+  sharpen: { name: "Unsharp Mask", fields: { amount: ["Amount", 1, 500, 80, 1, "%"], radius: ["Radius", .1, 250, 1.5, .1], threshold: ["Threshold", 0, 255, 0, 1] }, smart: { type: "unsharp mask", to: v => ({ amount: v.amount / 100, radius: px(v.radius), threshold: v.threshold }), from: f => ({ amount: f.amount * 100, radius: size(f.radius), threshold: f.threshold || 0 }) }, * steps(canvas, { amount, radius, threshold = 0 }) { return yield* loop("sharpen", canvas, blurred(canvas, radius), amount / 100, threshold); } },
+  shadows: { name: "Shadows/Highlights", fields: { shadows: ["Shadows", 0, 100, 35, 1], highlights: ["Highlights", 0, 100, 0, 1], radius: ["Radius", 2, 100, 30, 1] }, * steps(canvas, { shadows, highlights, radius }) { return yield* loop("shadows", canvas, blurred(canvas, radius), shadows / 100, highlights / 100); } },
+  noise: { name: "Add Noise", fields: { amount: ["Amount", .1, 400, 12, .1, "%"], spread: ["Distribution", { uniform: "Uniform", gaussian: "Gaussian" }], grey: ["Monochromatic", true] }, smart: { type: "add noise", to: v => ({ amount: v.amount / 100, distribution: v.spread, monochromatic: v.grey, randomSeed: 1 }), from: f => ({ amount: f.amount * 100, spread: f.distribution, grey: !!f.monochromatic }) }, * steps(canvas, { amount, spread, grey }) { return yield* loop("noise", canvas, null, amount, spread === "gaussian", grey); } },
 };
+/** A filter at once. For the same in the background: later(kind.steps(canvas, values)). */
+export const run = (kind, canvas, values) => now(kind.steps(canvas, values));
 function paint(picture) { const out = document.createElement("canvas"); out.width = picture.width; out.height = picture.height; out.getContext("2d").putImageData(picture, 0, 0); return out; }

@@ -1,6 +1,6 @@
 /* The panels at the right: Color, Swatches, Properties, Adjustments, History, Layers. */
 import { state, onChange, changed, commit, pick, active, chosen, picked, listOf, layer, remove, walk, redraw, copy, newCanvas, place, steps, goTo } from "./model.js";
-import { bounds } from "./render.js";
+import { bounds, smaller } from "./render.js";
 import * as P from "./paths.js";
 import { plainStyle } from "./write.js";
 import { character, paragraph, drawPanel, follow } from "./typepanel.js";
@@ -75,7 +75,7 @@ function thumb(node) {
   const { doc } = state, k = SIZE * 2 / Math.max(doc.width, doc.height), c = newCanvas(Math.max(1, doc.width * k), Math.max(1, doc.height * k)).getContext("2d");
   if (node.kind === "adjustment") return el("span", { class: "thumb sign" }, icon(ADJUST[node.adjustment.type]?.icon || "adjust")); if (node.children) return el("span", { class: "thumb sign" }, icon("folder"));
   if (node.kind === "fill") { c.fillStyle = node.paint?.type === "color" ? hex(node.paint.color) : "#888"; c.fillRect(0, 0, 99, 99); }
-  if (node.canvas) { const key = [node.x, node.y, doc.width, doc.height].join(), old = thumbs.get(node.canvas); if (old?.key === key) return old.canvas.parentNode?.isConnected || old.canvas.isConnected ? copyOf(old.canvas) : old.canvas; c.imageSmoothingQuality = "medium"; c.drawImage(node.canvas, node.x * k, node.y * k, node.canvas.width * k, node.canvas.height * k); thumbs.set(node.canvas, { key, canvas: c.canvas }); }
+  if (node.canvas) { const key = [node.x, node.y, doc.width, doc.height].join(), old = thumbs.get(node.canvas); if (old?.key === key) return old.canvas.parentNode?.isConnected || old.canvas.isConnected ? copyOf(old.canvas) : old.canvas; c.imageSmoothingQuality = "medium"; c.drawImage(smaller(node.canvas, k)[0], node.x * k, node.y * k, node.canvas.width * k, node.canvas.height * k); thumbs.set(node.canvas, { key, canvas: c.canvas }); }
   c.canvas.className = "thumb"; return c.canvas;
 }
 const copyOf = canvas => { const c = copy(canvas); c.className = canvas.className; return c; };

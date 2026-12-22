@@ -21,6 +21,8 @@
 | Character and Paragraph panels, text fields in the options bar | `web/typepanel.js` |
 | The style of every letter and paragraph of a text | `web/type.js` |
 | Warped text and text on a path: where a point goes | `web/bend.js` |
+| The slow loops over pixels: blur, noise, Magic Wand | `web/pixels.js` |
+| Slow work on several cores, so that the window never stands still | `web/background.js`, its helper `web/pixels-worker.js` |
 | Drawing: blend modes, masks, shadow, glow, outline | `web/render.js` |
 | Layers in memory, open pictures, history, selection | `web/model.js` |
 | Where every letter stands, drawing text and shapes, list of fonts | `web/letters.js` |
@@ -39,3 +41,5 @@
 - Everything is sRGB on the screen. `doc.mode` says what is written: `rgb`, `cmyk`, `grey`. With `cmyk` the screen shows a preview of the print.
 - `picture(doc, {...})` draws any part at any size. The screen, thumbnails, and exports all use it.
 - While painting, only the touched box is drawn again: `draw([left, top, right, bottom])`.
+- The screen draws large layers from smaller copies (`smaller` in `web/render.js`, `quick: true`). Exports never do. Whoever paints on a canvas that is already shown calls `touched(canvas, x, y, w, h)`.
+- A filter is a generator, `steps(canvas, values)`: `now(...)` runs it at once, `later(...)` in the background, with the same pixels.

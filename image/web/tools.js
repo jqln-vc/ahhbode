@@ -1,10 +1,11 @@
 /* What the pointer does. Each tool has `down`, `move`, `up` with places in the picture, its own settings, and marks to draw over the picture. */
 import { state, active, chosen, commit, changed, copy, own, ownMask, toPixels, place, at, times, twin, listOf, layer, insert, select, selectionFrom, soften, crop, pick, redraw, newCanvas, walk, parentOf, revert, tight } from "./model.js";
-import { bounds, picture, NATIVE } from "./render.js";
+import { bounds, picture, touched, NATIVE } from "./render.js";
 import { veilOf } from "./smart.js";
 import { tipOf, tipEdge, freshTip } from "./tips.js";
 import { view, toDoc, toScreen, draw, refresh, pan, zoomTo, fit, march } from "./view.js";
 import { tones, blurred } from "./adjust.js";
+import { later } from "./background.js";
 import { shapePaths, linePaths, ready } from "./letters.js";
 import { say, ask } from "./ui.js";
 
@@ -95,8 +96,9 @@ const above = node => { const out = []; for (let p = parentOf(node.id); p; p = p
 class Stroke {
   constructor({ node, mask }, how, options) {
     Object.assign(this, { node, mask, how, options, count: 0 });
+    const was = mask ? null : node.canvas, wx = node.x, wy = node.y;
     this.canvas = mask ? ownMask(node) : own(node); this.x = mask ? 0 : node.x; this.y = mask ? 0 : node.y;
-    this.base = copy(this.canvas); this.c = this.canvas.getContext("2d");
+    this.base = was && was.width === this.canvas.width && was.height === this.canvas.height && wx === node.x && wy === node.y ? was : copy(this.canvas); this.c = this.canvas.getContext("2d");
     this.sheet = newCanvas(this.canvas.width, this.canvas.height); this.s = this.sheet.getContext("2d"); this.spare = newCanvas(1, 1);
     // on a mask, dark colors hide and light ones show
     if (mask && how === "paint") { const [r, g, b] = [1, 3, 5].map(i => parseInt(options.color.slice(i, i + 2), 16)); if (.3 * r + .59 * g + .11 * b < 128) this.how = "erase"; }
@@ -153,7 +155,7 @@ class Stroke {
     t.globalCompositeOperation = "source-over";
     c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.globalCompositeOperation = "copy"; c.drawImage(this.base, 0, 0);
     c.globalCompositeOperation = how === "erase" ? "destination-out" : how === "tone" || how === "blur" && options.kind === "sharpen" ? "source-atop" : !this.mask && NATIVE[options.mode] || "source-over"; c.globalAlpha = options.opacity;
-    c.drawImage(this.spare, 0, 0, w, h, x, y, w, h); c.restore();
+    c.drawImage(this.spare, 0, 0, w, h, x, y, w, h); c.restore(); touched(this.canvas, x, y, w, h);
     this.node.remask?.(); draw(this.far || this.node.remask ? undefined : this.shown);
   }
 }
@@ -203,30 +205,13 @@ const force = e => e.pointerType === "pen" && e.pressure ? e.pressure : 1;
 export function pixelsOf(all) {
   const { width, height } = state.doc, node = active();
   const c = all || !node?.canvas ? picture({ ...state.doc, mode: "rgb" }) : picture({ ...state.doc, mode: "rgb" }, { nodes: [{ ...node, opacity: 1, fill: 1, blend: "normal", clip: false, effects: null, visible: true }] });
-  return c.getContext("2d").getImageData(0, 0, width, height).data;
+  return c.getContext("2d").getImageData(0, 0, width, height);
 }
-/** Everything that has nearly the color at this place. */
-export function similar(d, x, y, tolerance, near) {
-  const { width: w, height: h } = state.doc, at = (y * w + x) * 4, [r, g, b, a] = d.subarray(at, at + 4), out = new Uint8Array(w * h);
-  const like = i => { i *= 4; return a < 8 ? d[i + 3] < 8 + tolerance : d[i + 3] > 8 && Math.abs(d[i] - r) <= tolerance && Math.abs(d[i + 1] - g) <= tolerance && Math.abs(d[i + 2] - b) <= tolerance && Math.abs(d[i + 3] - a) <= Math.max(tolerance, 8); };
-  if (!near) { for (let i = 0; i < out.length; i++) if (like(i)) out[i] = 1; return out; }
-  const stack = [y * w + x];
-  while (stack.length) {
-    let i = stack.pop(); if (out[i] || !like(i)) continue;
-    const row = i - i % w; while (i > row && !out[i - 1] && like(i - 1)) i--;
-    let up = false, down = false;
-    for (; i < row + w && !out[i] && like(i); i++) {
-      out[i] = 1;
-      if (i >= w) { const v = !out[i - w] && like(i - w); if (v && !up) stack.push(i - w); up = v; }
-      if (i < w * (h - 1)) { const v = !out[i + w] && like(i + w); if (v && !down) stack.push(i + w); down = v; }
-    }
-  }
-  return out;
-}
-function toSelection(flags, feather) {
-  const { width: w, height: h } = state.doc, p = new ImageData(w, h), dots = new Uint32Array(p.data.buffer);
-  for (let i = 0; i < flags.length; i++) if (flags[i]) dots[i] = 0xff000000;
-  const c = newCanvas(w, h); c.getContext("2d").putImageData(p, 0, 0);
+/** Everything that has nearly the color at this place, as a selection. Large pictures are searched in the background. Null when another picture was opened meanwhile. */
+async function similar(x, y, { all, tolerance, near }, feather = 0) {
+  const { doc } = state, sheet = pixelsOf(all), at = [Math.floor(x), Math.floor(y)];
+  await later((function* () { yield ["similar", sheet, null, ...at, tolerance, near]; })()); if (state.doc !== doc) return null;
+  const c = newCanvas(doc.width, doc.height); c.getContext("2d").putImageData(sheet, 0, 0);
   // a little rounder than the pixels, so that the cut does not look like stairs
   return feather ? soften(c, feather) : selectionFrom(d => { d.filter = "blur(.5px)"; d.drawImage(c, 0, 0); });
 }
@@ -269,6 +254,11 @@ function drop(node, f, m) {
   const x = Math.floor(Math.min(rest.x, ...xs)), y = Math.floor(Math.min(rest.y, ...ys)), canvas = newCanvas(Math.ceil(Math.max(rest.x + rest.canvas.width, ...xs)) - x, Math.ceil(Math.max(rest.y + rest.canvas.height, ...ys)) - y), c = canvas.getContext("2d");
   c.drawImage(rest.canvas, rest.x - x, rest.y - y); c.imageSmoothingQuality = "high"; c.setTransform(m[0], m[1], m[2], m[3], m[4] - x, m[5] - y); c.drawImage(part.canvas, part.x, part.y);
   Object.assign(node, { canvas, x, y }); delete node.free; state.sel = isSame(m) ? f.sel : selectionFrom(d => { d.setTransform(...m); d.drawImage(f.sel, 0, 0); });
+}
+/** The same while dragging, without a new picture for each step: what is left of the layer, and the piece as `loose` above it. False when it is turned or sized. */
+function carry(node, f, m) {
+  if (m[0] !== 1 || m[1] || m[2] || m[3] !== 1 || m[4] % 1 || m[5] % 1) return false;
+  Object.assign(node, { canvas: f.rest.canvas, x: f.rest.x, y: f.rest.y, loose: { canvas: f.part.canvas, x: f.part.x + m[4], y: f.part.y + m[5], m } }); delete node.free; return true;
 }
 function landed(node, f) { tight(node); float = { ...f, canvas: node.canvas, after: state.sel }; }
 
@@ -367,15 +357,15 @@ export async function down(e) {
   if (id === "zoom") { run.z = view.zoom; const r = $over().getBoundingClientRect(); run.at = [e.clientX - r.left, e.clientY - r.top]; }
   if (id === "marquee" && s.shape === "poly") { run.on = false; const first = corners?.[0]; if (first && corners.length > 2 && Math.hypot(...[0, 1].map(i => (first[i] - [x, y][i]) * view.zoom)) < 8) return endPoly(); corners ||= Object.assign([], { how: e.shiftKey || e.altKey ? how(e, s) : null }); corners.push([x, y]); return refresh(); }
   if (id === "marquee" && s.how === "new" && !e.shiftKey && !e.altKey && picked(x, y)) run.outline = state.sel; else run.outline = null;
-  if (id === "magic" && inPicture(x, y)) { const goal = await target(); if (!goal) return; const area = toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), 0); await erase(area, goal, "Magic Eraser"); return; }
+  if (id === "magic" && inPicture(x, y)) { const goal = await target(); if (!goal) return; const area = await similar(x, y, s); if (area) await erase(area, goal, "Magic Eraser"); return; }
   if (id === "marquee") run.points = [[x, y]];
-  if (id === "wand" && inPicture(x, y)) { select(toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), s.feather), how(e, s)); commit("Magic Wand", "sel"); }
+  if (id === "wand" && inPicture(x, y)) { const mode = how(e, s), area = await similar(x, y, s, s.feather); if (!area) return; select(area, mode); commit("Magic Wand", "sel"); }
   if (id === "picker") pickColor(x, y, e.altKey);
   if (id === "crop") { const r = $over().getBoundingClientRect(); run.b = { ...frame }; run.spot = grab(frame, e.clientX - r.left, e.clientY - r.top); run.inside = x > frame.x && y > frame.y && x < frame.x + frame.w && y < frame.y + frame.h; }
   if (id === "text") { const hit = textAt(x, y); if (hit) { run.on = false; pick(hit.id); document.dispatchEvent(new CustomEvent("write", { detail: { x: e.clientX, y: e.clientY } })); } }
   if (id === "fill" && s.kind === "bucket" && inPicture(x, y)) {
     const goal = await target(); if (!goal) return;
-    const area = toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), 0); area.getContext("2d").globalCompositeOperation = "source-in"; const c = area.getContext("2d"); c.fillStyle = state.color; c.fillRect(0, 0, area.width, area.height);
+    const area = await similar(x, y, s); if (!area) return; area.getContext("2d").globalCompositeOperation = "source-in"; const c = area.getContext("2d"); c.fillStyle = state.color; c.fillRect(0, 0, area.width, area.height);
     put(goal, d => d.drawImage(area, 0, 0)); commit("Paint Bucket");
   }
 }
@@ -407,12 +397,12 @@ export function move(e) {
   if (!run.moved) return;
   if (id === "free" && free) return applyFree(freeTo(x, y, e));
   if (id === "zoom") { zoomTo(run.z * Math.exp((e.clientX - run.sx) / 130), ...run.at); return; }
-  if (id === "move" && run.float) { drop(active(), run.float, times(shift(x, y, e), run.start)); changed("live"); march(); }
+  if (id === "move" && run.float) { const by = shift(x, y, e), m = times(by, run.start), node = active(); if (!carry(node, run.float, m)) { drop(node, run.float, m); march(); } else march(by[4], by[5]); changed("live"); }
   if (id === "move" && run.kept?.length) {
     if (run.twice) { run.twice = false; const made = run.kept.map(([n]) => { const t = twin(n); t.name += " copy"; const l = listOf(n.id); l.splice(l.indexOf(n) + 1, 0, t); return t; }); pick(made.map(n => n.id)); run.kept = made.map(n => [n, keepOf(n)]); }
     const m = shift(x, y, e); for (const [node, kept] of run.kept) { backTo(node, kept); place(node, m); } changed("live");
   }
-  if (id === "marquee" && run.outline) { const [, , , , dx, dy] = shift(x, y, e), old = run.outline; state.sel = selectionFrom(d => d.drawImage(old, dx, dy)); march(); return; }
+  if (id === "marquee" && run.outline) { const [, , , , dx, dy] = shift(x, y, e); run.by = [dx, dy]; march(dx, dy); return; }
   if (id === "marquee") { if (settings.marquee.shape === "lasso") run.points.push([x, y]); else run.points[1] = [x, y]; run.even = e.shiftKey && !state.sel; refresh(); }
   if (id === "picker") pickColor(x, y, e.altKey);
   if (id === "crop") {
@@ -435,9 +425,9 @@ export async function up(e) {
   if (id === "free") return; if (MORE[id]?.up) return MORE[id].up(e, x, y);
   if (id === "text") { const far = run.end; run.end = null; const w = Math.abs(x - x0), h = Math.abs(y - y0); await (far && run.moved && Math.min(w, h) * view.zoom > 8 ? newText(Math.min(x, x0), Math.min(y, y0), w, h) : newText(x0, y0)); return; }
   if (id === "zoom" && !run.moved) return zoomStep(e.altKey ? -1 : 1, ...run.at);
-  if (id === "move" && run.moved && run.float) { landed(active(), run.float); run.float = null; commit("Move"); }
+  if (id === "move" && run.moved && run.float) { const node = active(), f = run.float; run.float = null; if (node?.loose) { const { m } = node.loose; delete node.loose; drop(node, f, m); } landed(node, f); commit("Move"); }
   if (id === "move" && run.moved && run.kept?.length) { run.kept = null; commit("Move"); }
-  if (id === "marquee" && run.outline && run.moved) { run.outline = run.points = null; if (!state.sel) return; commit("Move Selection", "sel"); return; }
+  if (id === "marquee" && run.outline && run.moved) { const old = run.outline, by = run.by || [0, 0]; run.outline = run.points = run.by = null; if (!state.sel) return; state.sel = selectionFrom(d => d.drawImage(old, ...by)); commit("Move Selection", "sel"); return; }
   if (id === "marquee") {
     if (!run.moved) { if (state.sel && s.how === "new" && !e.shiftKey && !e.altKey) { state.sel = null; commit("Deselect", "sel"); } run.points = null; return; }
     const pts = run.points, made = selectionFrom(d => { d.beginPath(); trace(d, pts, (px, py) => [px, py]); d.fill(); }); run.points = null;
