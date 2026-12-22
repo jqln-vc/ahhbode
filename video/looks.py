@@ -32,7 +32,7 @@ def ready():
         import cv2  # noqa: F401
         import mediapipe  # noqa: F401
     except ImportError:
-        raise RuntimeError("This look needs new packages. Close the editor and run setup again.")
+        raise RuntimeError("This look needs new packages. Close the editor and open it with start.bat.")
     models.require("person")
 
 

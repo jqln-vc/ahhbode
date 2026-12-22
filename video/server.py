@@ -556,7 +556,7 @@ def still_job(body):
     """One moment in high quality, and the person cut out of it if the design needs that."""
     item, at, cut = MEDIA[body["media"]], number(body["at"], 0, 1e6), bool(body.get("cut"))
     if cut and not faces.available():
-        raise RuntimeError("Cutting out people needs a part that is not installed. Run update.bat once, or use the plain picture.")
+        raise RuntimeError("Cutting out people needs a part that is not installed. Open the editor with start.bat once, or use the plain picture.")
     if cut:
         models.require("person")
     color = {k: number(body.get("color", {}).get(k) or 0, -100, 100) for k in ("brightness", "contrast", "saturation", "temperature", "tint")}

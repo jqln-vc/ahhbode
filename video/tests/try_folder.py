@@ -1,6 +1,6 @@
 """Uses the editor on a Windows machine the way a person would, from a fresh clone to deleting the folder.
 
-    python tests/try_folder.py
+    python video/tests/try_folder.py
 
 It opens start.bat, exports films, gets speech to text and Claude Code, tries changed versions of the editor, updates,
 and deletes the folder. Then nothing of the editor may be left. Pictures are saved in build/pictures.
@@ -19,7 +19,8 @@ import winreg
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent.parent
-FOLDER = Path.home() / "Desktop" / "Моя папка" / "video-editor"
+CLONE = Path.home() / "Desktop" / "Моя папка" / "apps"  # the whole repository
+FOLDER = CLONE / "video"
 DATA, PICTURES = FOLDER / "data", SOURCE / "build" / "pictures"
 URL = "http://127.0.0.1:8420/api/"
 GIT = r"C:\Program Files\Git\cmd"
@@ -219,7 +220,7 @@ def use():
 
 
 def open_editor():
-    os.startfile(FOLDER / "start.bat")
+    os.startfile(CLONE / "start.bat")
 
 
 def git(*words):
@@ -241,11 +242,11 @@ def outside():
 
 
 def remove():
-    print("     size of the folder:", round(sum(p.stat().st_size for p in FOLDER.rglob("*") if p.is_file()) / 1e6), "MB")
+    print("     size of the folder:", round(sum(p.stat().st_size for p in CLONE.rglob("*") if p.is_file()) / 1e6), "MB")
 
     def gone():
-        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(FOLDER)], capture_output=True)
-        return not FOLDER.exists()
+        subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(CLONE)], capture_output=True)
+        return not CLONE.exists()
     return until(gone, 40)
 
 
@@ -254,27 +255,33 @@ def main():
     # An ordinary computer has none of the build machine's tools.
     os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
     before = outside()
-    FOLDER.parent.mkdir(parents=True)
+    CLONE.parent.mkdir(parents=True)
     git("-C", SOURCE, "checkout", "-q", "-B", "main")  # the build machine has no branch, and an update needs one
-    git("clone", "-q", SOURCE, FOLDER)
+    git("clone", "-q", SOURCE.parent, CLONE)
     use()
 
     api("project", {"name": "Kept", "segs": []})
     close_editor()
     check("ends when its window is closed", until(lambda: not still_open(), 30))
     git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "A newer version")
-    moved = FOLDER.with_name("video editor 2")
-    free = until(lambda: FOLDER.rename(moved), 30)
+    moved = CLONE.with_name("apps 2")
+    free = until(lambda: CLONE.rename(moved), 30)
     if not free:
         print(subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command",
                               "Get-CimInstance Win32_Process | Sort-Object CreationDate | Select-Object -Last 25 | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }"],
                              capture_output=True, text=True, errors="replace").stdout)
     check("lets go of its folder", free)
-    moved.rename(FOLDER)
-    done = subprocess.run(["cmd", "/c", "update.bat"], cwd=FOLDER, env=dict(os.environ, PATH=GIT + ";" + os.environ["PATH"]), stdin=subprocess.DEVNULL)
+    moved.rename(CLONE)
+    # As in a clone from before the video editor had its own folder. The update must bring everything along.
+    old = [name for name in ("data", "Finished videos", "tools", ".venv") if (FOLDER / name).is_dir()]
+    for name in old:
+        (FOLDER / name).rename(CLONE / name)
+    done = subprocess.run(["cmd", "/c", "update.bat"], cwd=CLONE, env=dict(os.environ, PATH=GIT + ";" + os.environ["PATH"]), stdin=subprocess.DEVNULL)
     check("updates and opens", done.returncode == 0 and until(editor_windows, 60) and "A newer version" in git("-C", FOLDER, "log", "-1"))
     check("keeps projects and speech after an update", until(lambda: api("state")["project"]["name"] == "Kept", 30)
           and api("speech", {"language": "en"})["need"] == 0)
+    check("moves projects and films from the old place", len(old) == 4 and not any((CLONE / name).exists() for name in old)
+          and (FOLDER / "Finished videos" / "Folder test.mp4").is_file())
     changed = git("-C", FOLDER, "status", "--porcelain")
     check("leaves the files from GitHub as they are", not changed.strip(), changed)
     close_editor()

@@ -1,153 +1,33 @@
-# Video editor
+# Creative apps
 
-A video editor that runs on one computer and opens in the browser. Cutting, color, sound, silence removal, transcription, and export run locally and use no Claude tokens. The chat sends Claude text from the transcript, not the video, and Claude answers with a short list of edits to apply or discard.
+Apps that run on one's own computer and keep everything there. Each app has its own folder. The shared name is still to be chosen, and nothing in the code depends on the name of this repository.
 
-## Set up once, on Windows
-
-1. Get the folder. With Git (https://git-scm.com/downloads/win):
-
-   ```
-   git clone https://github.com/jqln-vc/video-editor.git
-   ```
-
-   The repository is private, so Git opens a browser window to sign in to GitHub the first time.
-2. Open the new `video-editor` folder and double-click `start.bat`.
-
-The first start takes a few minutes and shows its progress in a window. It downloads Python, FFmpeg, and the packages into this folder only. Nothing is installed on the computer, and no administrator password is needed.
-
-Speech to text and Claude Code are downloaded into the folder when they are first used, after a question. For the chat, press "Set up Claude" and sign in with the Pro account in the browser.
-
-## Every day
-
-| File | What it does |
-| --- | --- |
-| `start.bat` | Opens the editor in its own window |
-| `update.bat` | Gets the newest version, then opens the editor. Close the editor first |
-
-Closing the window ends the editor, after a running export. The project saves itself.
-
-## What is where, and how to remove it
-
-| Folder | Content |
-| --- | --- |
-| `data` | The project, previews, speech models, Claude Code with its sign-in, and `log.txt` for finding problems |
-| `Finished videos` | Exported films and thumbnails |
-| `tools`, `.venv` | Python, FFmpeg, and packages |
-
-Git ignores all of these, so an update does not touch them. **To remove the editor, close it and delete the folder.** That also deletes the project and the finished videos, so first copy the videos you want to keep. Recordings are only read where they are, and are never deleted.
-
-Three things are outside the folder, because they belong to other programs: Git itself with its GitHub sign-in, Claude Code if it was already installed on the computer (then the editor uses that one), and Windows' own lists of recently opened files. The folder can be moved or renamed while the editor is closed.
-
-## Changes by the person's own Claude
-
-In the Claude tab, "Change the editor itself" lets their Claude change a copy of the editor. The copy is opened in a hidden window and must export a small film before it can be used. Every version stays in a list, and the files from GitHub are never touched, so `update.bat` keeps working. After an update, Claude can repeat the changes on the new version. Claude gets no tool that runs programs, and only sees that copy.
-
-## Opening recordings
-
-"Add video" opens the Windows file window. The recording stays where it is and is not copied, so do not delete or move it while a project uses it. If it was moved, click its card to find it again. A dropped file is looked up by name, size, and date in the usual folders, and is copied only when it is not found.
-
-Cutting can start at once. The waveform and thumbnails appear while you work. If the browser cannot play the format, the editor makes a light copy in the background and shows still pictures until it is ready. Exports always use the original.
-
-## Exporting
-
-| Choice | File | For |
+| Folder | App | State |
 | --- | --- | --- |
-| Video | MP4, H.264, AAC | YouTube and TikTok, which both recommend it |
-| Smaller video | MP4, H.265, AAC | Keeping or sending. Older devices may not play it |
-| For another editor | MOV, ProRes 422 HQ | More work in another program. Very large |
-| Only the sound | MP3 | Podcasts and voice messages |
+| [`video`](video/README.md) | Video editor | In use |
+| [`vector`](vector/README.md) | Vector drawing, in the manner of Illustrator | Planned |
+| [`image`](image/README.md) | Image editor, in the manner of Photoshop | Planned |
 
-The size is that of the first recording, or smaller: 4K, 1440p, 1080p, or 720p. Shorts are always 1080 x 1920. The frame rate is that of the first recording, 60 at most. Sources: https://support.google.com/youtube/answer/1722171 and https://developers.tiktok.com/doc/content-posting-api-media-requirements
+## Start, on Windows
 
-Recordings with HDR, such as those from recent iPhones, are exported in ordinary BT.709 color, with white at 203 cd/m2 as in ITU-R BT.2408. If the browser plays the original, it does its own conversion, so bright parts can look a little different from the export. Interlaced recordings, uneven frame rates, and pixels that are not square are corrected too.
+1. Copy the address under "Code" on this repository's GitHub page, then get the folder with Git (https://git-scm.com/downloads/win):
 
-## Graphics card
+   ```
+   git clone ADDRESS
+   ```
 
-`data/log.txt` says what is used, for example "Previews and exports use the NVIDIA graphics card. Transcription uses the processor." Export and previews need only a current graphics driver, and fall back to the processor if the card fails.
+2. Open the new folder and double-click `start.bat`. It opens the video editor, the only app so far.
 
-Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the editor offers them together with the speech model, before the first transcription.
+`update.bat` gets the newest version of all apps, then opens the video editor. The same two files inside `video` do the same.
 
-## Shortcuts, the same as in CapCut where both exist
+## Coming from an older copy, with the editor at the top
 
-| Key | Action |
-| --- | --- |
-| Space | Play or pause |
-| Ctrl+B | Split at the playhead |
-| Q, W | Delete left or right of the playhead |
-| Delete | Delete the selected clip, time range, or words |
-| Left, Right | One frame; with Shift, one second |
-| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
-| Ctrl+plus, Ctrl+minus | Zoom the timeline |
-| Ctrl+I, Ctrl+E | Add a video, export |
+Close the editor, run `git pull`, then open `start.bat`. It moves `data`, `Finished videos`, and the downloaded programs into `video` once, and never replaces anything that is already there. If the old `update.bat` was used instead of `git pull`, it may end with an error because it looks for the editor in the old place. Open `start.bat` after it.
 
-CapCut's list: https://www.capcut.com/resource/capcut-desktop-tutorial
+## Removing
 
-## Putting things over the video
+Deleting the whole folder removes all apps with their projects and finished videos, so copy what should be kept first. Deleting only `video` removes the video editor, but the next update may stop or bring its files back, because Git counts them as missing.
 
-"Add" above the timeline holds text, pictures, free stock from Pexels, a second video, and captions. Drag an item on the preview to place it and drag its corner to resize it. On the timeline, drag it to move it in time and drag its edges to change its length. An item stays with the moment of the recording it was put on, also after cuts.
+## Renaming the repository
 
-Captions are in the "Looks" tab and use the transcript. A second language is translated on this computer. It needs a one-time download of about 210 MB for each direction (quickmt, CC BY 4.0, https://huggingface.co/quickmt), and Ukrainian to Portuguese goes through English, so it needs two.
-
-Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in `data/settings.json`.
-
-## Looks around the speaker
-
-The "Looks" tab can put a title behind the speaker, leave color only on them, cut them out of paper, draw around them, or let colored bands move with the voice. Click one to put it at the playhead, then change its color and words under "Adjust". A small clip is prepared for the preview; the export draws the same look in full size. The first use downloads about 16 MB (Google's selfie multiclass model, Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter). Everything runs on this computer.
-
-## Movement and sound
-
-"Add" also holds zooms and music. A zoom looks for the speaker's face and moves toward it; drag the ring on the preview to choose another point. "Gentle zooms" covers the whole film: the picture changes a little at each cut, which hides the jump, and drifts slowly in long shots. Music gets quieter just before someone speaks and comes back slowly after.
-
-"Cleaner voice" under "Adjust" uses FFmpeg's `arnndn` filter with a model for speech over recording noise (`assets/voice.rnnn`, the model "somnolent-hogwash" from https://github.com/GregorR/rnnoise-models, which its author states is not subject to copyright). It works in the export, and a button plays a sample.
-
-## Experiments
-
-- **Living photos**: "Bring it to life" on an added picture. Near parts move more than far ones. The first use downloads about 95 MB (Depth Anything V2 Small, Apache 2.0, https://github.com/DepthAnything/Depth-Anything-V2).
-- **Drawing** ("Add"): Claude answers once with a short list of shapes. The page paints and moves them, so using a drawing again costs no tokens.
-- **New music** ("Add", "Music"): made on this computer by ACE-Step 1.5 (MIT, https://github.com/ace-step/ACE-Step-1.5). It is a separate program and needs a graphics card. Start it with `start_api_server.bat` and keep it open. The editor only talks to `127.0.0.1:8001`; `EDITOR_ACE_STEP` changes the address.
-
-## Shorts
-
-Drag along the time ruler or select words in the transcript, then press "Make short". The short opens as a small vertical video with captions, and every tool works on it. "Full video" goes back. The frame holds still while the speaker sits and follows when they walk. "Position" moves it by hand, and "App buttons" shows what TikTok covers. The "Shorts" tab exports several at once, at 1080 x 1920. None of this uses tokens.
-
-"Find shorts" lets Claude choose up to ten moments and write their titles. The editor first picks about 20 likely passages by itself: strong openings, lively speech, few fillers. Claude gets those in full and only the opening words of the rest. For a 52-minute Ukrainian transcript that came to about 8,000 tokens, against 17,000 for every word (both estimated). "Read every word" sends it all. The answer is kept in the project, and long pauses are cut from each short.
-
-A vertical frame keeps about a third of the picture's width, so a 4K recording gives a sharp short and a 1080p recording a softer one.
-
-Finding the speaker uses MediaPipe and its face detector (Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector), kept in `assets/`.
-
-## Thumbnails
-
-Press "Thumbnail". The editor looks at up to 96 moments, scores open eyes, expression, and sharpness, and offers nine. Three designs are ready: the person over a soft background, over a color shape, or the whole picture. Type a few words, or pick one of the texts that came with "Find shorts". Pictures are saved at 3840 x 2160, or 2160 x 3840 for shorts, the sizes [YouTube recommends](https://support.google.com/youtube/answer/72431). "Save three versions" writes one of each design. All of it runs on this computer and uses no tokens. Cutting out the person downloads one 16 MB file the first time, after asking.
-
-## Transcription
-
-The first transcription offers to download a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
-
-## Files
-
-| File | Purpose |
-| --- | --- |
-| `server.py` | Serves the page and saves the project, on this computer only |
-| `engine.py` | FFmpeg and Whisper work |
-| `overlays.py` | Draws captions, text, pictures, drawings, a second video, and zooms into an export, and mixes music |
-| `looks.py` | Finds the speaker and draws the looks around them |
-| `faces.py`, `shorts.py` | Finding the speaker's face, for zooms and the vertical frame |
-| `thumbs.py`, `person.py` | Good moments for a thumbnail, and cutting out the person |
-| `living.py`, `music.py` | Living photos, and the connection to ACE-Step |
-| `stock.py`, `translate.py` | Pexels search, translation on this computer |
-| `models.py` | Extra downloads for single features. The editor always asks first |
-| `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
-| `extras.py` | Speech models and NVIDIA libraries, downloaded when first needed |
-| `start.bat`, `first_run.py` | Prepare everything inside the folder |
-| `desktop.py`, `picker.py` | The editor's window and its file window on Windows |
-| `tweak.py`, `web/tweak.js` | Changes by the person's own Claude, and the way back |
-| `MAP.md` | Where things are, for Claude |
-| `web/` | The page |
-| `tests/` | Checks for the engine and the local server. Run `python -m unittest discover tests`. `try_folder.py` uses the editor on Windows, from clone to deletion |
-
-## Before handing it to someone else
-
-The chat starts the installed Claude Code with that person's own sign-in. The editor never reads or stores the sign-in. Anthropic's terms do not clearly settle whether an app with its own chat may work this way, so ask Anthropic first: https://code.claude.com/docs/en/legal-and-compliance
-
-Fonts: Comfortaa and Nunito, SIL Open Font License, texts in `web/fonts/`. `EditorText.ttf` and the two `EditorRound` files are fixed weights made from them, renamed as the license asks.
+GitHub forwards the old address to the new one, also for `git pull`, as long as no new repository takes the old name: https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository. To change the address in an existing copy: `git remote set-url origin ADDRESS`.
