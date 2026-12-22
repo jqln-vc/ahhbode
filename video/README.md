@@ -15,8 +15,13 @@ Speech to text and Claude Code are downloaded into the folder when they are firs
 
 | File | What it does |
 | --- | --- |
-| `start.bat` | Opens the editor in its own window |
-| `update.bat` | Gets the newest version, then opens the editor. Close the editor first |
+| `Ahhbode Video` | Gets the newest version, then opens the editor in its own window. The first start makes this shortcut in the folder that was cloned |
+| `start.bat` | The first start, and the first start after the folder was moved |
+| `update.bat` | The same as the shortcut, in a window that says why an update did not work |
+
+To keep the editor in the taskbar, open it, right-click its icon in the taskbar, and choose "Pin to taskbar". For the Start menu, right-click the shortcut and choose "Pin to Start". Windows lets only the person do this, not a program: https://learn.microsoft.com/windows/win32/shell/taskbar-extensions
+
+The shortcut waits at most eight seconds for GitHub. Without internet or a GitHub sign-in it opens the version that is there. If the editor is already open, it brings no update.
 
 Closing the window ends the editor, after a running export. The project saves itself.
 
@@ -32,7 +37,7 @@ Git ignores all of these, so an update does not touch them. **To remove the edit
 
 The [README of the repository](../README.md) says what happens when only `video` is deleted.
 
-Three things are outside the folder, because they belong to other programs: Git itself with its GitHub sign-in, Claude Code if it was already installed on the computer (then the editor uses that one), and Windows' own lists of recently opened files. The folder can be moved or renamed while the editor is closed.
+Three things are outside the folder, because they belong to other programs: Git itself with its GitHub sign-in, Claude Code if it was already installed on the computer (then the editor uses that one), and Windows' own lists of recently opened files. A pin in the taskbar or Start menu belongs to Windows too, so unpin it after deleting the folder. The folder can be moved or renamed while the editor is closed. Then open `start.bat` once, which repairs the shortcut, and pin the editor again.
 
 ## Changes by the person's own Claude
 
@@ -77,7 +82,7 @@ Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the
 
 ## Themes
 
-The half-filled circle at the top opens the themes. Choose light or dark, one tone or a color for each panel and tool, one of twelve background colors, and one of eight patterns, "Plain" included. The choice is kept on this computer. The area around the preview stays neutral grey in every theme, so it does not change how the colors of a video look.
+The half-filled circle at the top opens the themes. Choose light or dark, one tone or a color for each panel and tool, one of twelve background colors or any other, and one of eight patterns, "Plain" included. The main buttons, and the tabs and switches, can have any color too. The letters on them turn dark or light by themselves, and panels tone down a very bright background color, so that text stays readable. The choice is kept on this computer. The area around the preview stays neutral grey in every theme, so it does not change how the colors of a video look.
 
 ## Shortcuts, the same as in CapCut where both exist
 
@@ -163,6 +168,7 @@ The first transcription offers to download a Whisper model. English and Portugue
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
 | `extras.py` | Speech models and NVIDIA libraries, downloaded when first needed |
 | `start.bat`, `first_run.py` | Prepare everything inside the folder |
+| `shortcut.py` | The shortcut, and the editor's own icon in the taskbar |
 | `desktop.py`, `picker.py` | The editor's window and its file window on Windows |
 | `tweak.py`, `web/tweak.js` | Changes by the person's own Claude, and the way back |
 | `MAP.md` | Where things are, for Claude |

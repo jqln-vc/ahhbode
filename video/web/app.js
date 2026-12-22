@@ -18,9 +18,9 @@ let undoStack = [], redoStack = [], proposal = null, caps = {}, spent = { calls:
 
 /* ---------- server ---------- */
 async function api(path, body) {
-  const res = await fetch("/api/" + path, body ? { method: "POST", body: JSON.stringify(body) } : {});
+  const res = await fetch("/api/" + path, body ? { method: "POST", body: JSON.stringify(body) } : {}).catch(() => { throw new Error("The editor does not answer. Keep this window open and open the editor again."); });
   const data = await res.json();
-  if (data.need) { await agree(data.need); return api(path, body); }
+  if (Array.isArray(data.need)) { await agree(data.need); return api(path, body); }
   if (!res.ok) throw new Error(data.error || "Something went wrong.");
   return data;
 }
@@ -54,10 +54,11 @@ function saveNow() {
   clearTimeout(saveTimer); saveTimer = 0;
   return saves = saves.then(async () => {
     try { projectId = (await api("project", projectNow())).id; if (!saveTimer) showSaved("Saved"); return true; }
-    catch { showSaved("Not saved"); toast("The project could not be saved. Is the editor still open?"); return false; }
+    catch (e) { showSaved("Not saved"); toast(`The project could not be saved. ${e.message}`); return false; }
   });
 }
 /* Closing the window right after a change must not lose it. */
+addEventListener("beforeunload", e => { if ($("saved").classList.contains("bad")) e.preventDefault(); });
 addEventListener("pagehide", () => { if (saveTimer) navigator.sendBeacon("/api/project", JSON.stringify(projectNow())); });
 
 /* ---------- timeline model: pure functions on lists of segments ---------- */
@@ -112,7 +113,7 @@ function drawListen() {
   $("mute").querySelector("use").setAttribute("href", off ? "#i-mute" : "#i-sound"); $("mute").setAttribute("aria-pressed", off); $("mute").title = off ? "Sound on (M)" : "Mute while you watch (M)"; $("mute").setAttribute("aria-label", off ? "Sound on" : "Mute");
 }
 /** The filled part of a slider's track. */
-const filled = share => `linear-gradient(90deg,var(--terracotta) ${share * 100}%,var(--rail) ${share * 100}%)`;
+const filled = share => `linear-gradient(90deg,var(--button) ${share * 100}%,var(--rail) ${share * 100}%)`;
 /** Same matrix as `color_matrix` in engine.py, so preview and export match. */
 function colorMatrix(c) {
   const t = c.temperature / 100, n = c.tint / 100, g = [1 + .25 * t, 1 - .15 * n, 1 - .25 * t];

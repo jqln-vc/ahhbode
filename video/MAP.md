@@ -5,7 +5,7 @@ Read this first, then only the parts you need: search for a name, and read aroun
 | Wish | Files |
 | --- | --- |
 | Sizes, spacing, fonts | `web/style.css`, variables at the top |
-| Theme picker: background colors, patterns, light and dark | `web/themes.js`, and "themes" in `web/style.css` |
+| Theme picker: background, patterns, button colors, light and dark | `web/themes.js`, and "themes" in `web/style.css` |
 | Buttons, tabs, panels | `web/index.html` |
 | Timeline, preview, clips, transcript, chat, keyboard | `web/app.js` |
 | Text, pictures, captions, zooms, music on the video | `web/layers.js`, `web/story.js` (preview) and `overlays.py` (export) |
@@ -24,4 +24,4 @@ Read this first, then only the parts you need: search for a name, and read aroun
 - `listen` is how loud the person listens. `volume` of a clip or layer is the sound of the film.
 - Recordings are only read, never changed, moved, or copied. Saved projects from before the change must still open.
 - Interface text: short, plain sentences.
-- Leave `desktop.py`, `first_run.py`, `tweak.py`, `web/tweak.js`, and the end of `index.html` alone. They are the way back when a change goes wrong.
+- Leave `desktop.py`, `first_run.py`, `shortcut.py`, `tweak.py`, `web/tweak.js`, and the end of `index.html` alone. They are the way back when a change goes wrong.

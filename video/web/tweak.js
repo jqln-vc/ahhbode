@@ -5,10 +5,12 @@ const tellServer = error => fetch("/api/tweak", { method: "POST", body: JSON.str
 addEventListener("error", e => { if (e.message && !broken) { broken = `${e.message} (${(e.filename || "").split("/").pop()}:${e.lineno})`; tellServer(broken); } });
 addEventListener("unhandledrejection", e => { if (!broken) { broken = String(e.reason?.stack || e.reason); tellServer(broken); } });
 
+/** Say it at once, because a half-loaded editor may not be able to save. */
+const incomplete = () => dialog("A part of the editor did not open", `Please close this window and get the newest version before you edit. Your saved projects are not touched.\n\n${broken}`, null, choice("discard", "Close", () => $("dialog").close()));
 /** The page has opened. The first moments count too, because pictures and layers are still being drawn. */
 async function opened(error) {
-  if (error) { broken ||= String(error.stack || error); return tellServer(broken); }
-  await new Promise(r => setTimeout(r, 1200)); if (broken) return;
+  if (error) { broken ||= String(error.stack || error); await tellServer(broken); return incomplete(); }
+  await new Promise(r => setTimeout(r, 1200)); if (broken) return incomplete();
   await tellServer("");
   const now = await api("tweak", {}); if (!now.on) return;
   const button = el("button", { className: "text", id: "tweak", textContent: "Change the editor itself", title: "Your Claude can change how this program looks and works" });
