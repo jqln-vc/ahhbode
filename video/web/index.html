@@ -45,7 +45,7 @@
       <button data-layout="script" title="Edit the video by editing its words"><svg viewBox="0 0 24 24"><path d="M4 6h8M4 10h8M4 14h8M4 18h5M15 6h5v7h-5z"/></svg>Script</button>
       <button data-layout="focus" title="A large preview and one panel"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM16 5v14"/></svg>Focus</button>
     </div>
-    <button class="icon" id="theme" title="Light or dark" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
+    <button class="icon" id="theme" title="Theme: colors, patterns, light or dark" aria-label="Theme" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
     <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
     <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
     <button class="primary" id="export" title="Export (Ctrl+E)">Export</button>
@@ -163,11 +163,13 @@
 
 <div id="toast" role="status"></div>
 <div id="menu" role="menu" hidden></div>
+<div id="themes" role="dialog" aria-label="Theme" hidden></div>
 <input type="file" id="asset" hidden>
 <dialog id="dialog"><h2 id="dTitle"></h2><p id="dText"></p><div class="bar"><i id="dBar"></i></div><div class="row" id="dRow"></div></dialog>
 <dialog id="sheet"></dialog>
 <dialog id="thumbs" aria-label="Thumbnail"></dialog>
 <script src="tweak.js"></script>
+<script src="themes.js"></script>
 <script src="app.js"></script>
 <script src="layers.js"></script>
 <script src="looks.js"></script>

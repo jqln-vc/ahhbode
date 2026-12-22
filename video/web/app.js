@@ -730,7 +730,7 @@ function layout(name) {
 }
 function theme(name) { document.documentElement.dataset.theme = name; localStorage.theme = name; drawRuler(); }
 document.querySelector(".layouts").onclick = e => { const b = e.target.closest("button"); if (b) layout(b.dataset.layout); };
-$("theme").onclick = () => theme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+$("theme").onclick = openThemes;
 
 /* ---------- tabs and start ---------- */
 for (const bar of document.querySelectorAll(".tabs")) bar.onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; for (const t of bar.children) { t.setAttribute("aria-selected", t === b); $(t.dataset.tab).hidden = t !== b; } if (b.dataset.tab === "looks") drawLooks(); if (b.dataset.tab === "shorts") drawShorts(); if (b.dataset.tab === "ask" && e.isTrusted) $("prompt").focus(); };

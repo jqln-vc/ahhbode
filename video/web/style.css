@@ -231,6 +231,44 @@ textarea:focus-visible{outline:0}
 /* ---------- drawings ---------- */
 .chip.is-drawing{background:#3f6b6a}.sketch canvas{display:block;width:84px;height:84px;margin:6px auto 0}#sheet h3{margin:16px 0 8px}
 
+/* ---------- themes ----------
+   themes.js sets --c, the color of the wall. Panels, text, and lines are mixed from it here. A color block sets its own --c. */
+:root{--c:#2f5f9e;--wall:var(--wallDark);--wall2:color-mix(in srgb,var(--wallDark),#000 12%);--mark:rgba(255,255,255,.085)}
+[data-theme=light]{--wall:var(--wallLight);--wall2:color-mix(in srgb,var(--wallLight),#000 7%);--mark:rgba(255,255,255,.17)}
+[data-theme=light]:is([data-wall=white],[data-wall=mist],[data-wall=blush],[data-wall=sage],[data-wall=clay]){--mark:color-mix(in srgb,var(--c) 17%,transparent)}
+:root,.glass,header{--ink:#fbf7f2;--quiet:color-mix(in srgb,var(--c) 14%,#d6d8de);--body:color-mix(in srgb,var(--c) 24%,#15171d);--panel:var(--body);--bar:color-mix(in srgb,var(--body),#fff 7%);--dialog:var(--body);--note:var(--bar);--line:rgba(255,255,255,.15);--edge:rgba(255,255,255,.24);--glassbar:var(--well);--well:rgba(0,0,0,.27);--card:rgba(0,0,0,.2);--soft:rgba(255,255,255,.1);--stripe:transparent}
+[data-theme=light],[data-theme=light] :is(.glass,header){--ink:color-mix(in srgb,var(--c) 32%,#14161c);--quiet:color-mix(in srgb,var(--c) 20%,#444852);--body:color-mix(in srgb,var(--c) 5%,#fff);--line:color-mix(in srgb,var(--c) 24%,transparent);--edge:rgba(255,255,255,.9);--well:color-mix(in srgb,var(--c) 13%,transparent);--card:rgba(255,255,255,.6);--soft:color-mix(in srgb,var(--c) 10%,transparent);--accent:#8c3819}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--mark)}
+:is(:root,.patterns i)[data-pattern=lines]{--shape:repeating-linear-gradient(90deg,#000 0 1px,transparent 1px 14px)}
+:is(:root,.patterns i)[data-pattern=dots]{--shape:radial-gradient(circle,#000 1.6px,transparent 2.1px) 0 0/20px 20px}
+:is(:root,.patterns i)[data-pattern=grid]{--shape:linear-gradient(#000 1px,transparent 1px) 0 0/34px 34px,linear-gradient(90deg,#000 1px,transparent 1px) 0 0/34px 34px}
+:is(:root,.patterns i)[data-pattern=waves]{--shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='24'%3E%3Cpath d='M0 12C13 2 27 2 40 12S67 22 80 12' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E")}
+:is(:root,.patterns i)[data-pattern=arches]{--shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cg fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M4 56V28a24 24 0 0 1 48 0v28M14 56V28a14 14 0 0 1 28 0v28M24 56V28a4 4 0 0 1 8 0v28'/%3E%3C/g%3E%3C/svg%3E")}
+:is(:root,.patterns i)[data-pattern=curve]{--shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 860' preserveAspectRatio='none'%3E%3Cpath d='M930 0C860 170 1130 250 1010 430S470 560 380 690S300 820 250 860H1440V0Z'/%3E%3C/svg%3E") 0 0/100% 100%}
+body::before,.patterns i::before{-webkit-mask:var(--shape,linear-gradient(transparent,transparent));mask:var(--shape,linear-gradient(transparent,transparent))}
+:root:is([data-pattern=plain],[data-pattern=stitch]) body::before{display:none}
+#room{display:none}[data-pattern=stitch] #room{display:block;background:linear-gradient(165deg,var(--wall),var(--wall2))}
+[data-pattern=stitch]:is([data-wall=burgundy],[data-wall=blush]){--hide1:#2f4f7a;--hide2:#1d3557}
+header{padding:7px 12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 22px var(--shade);color:var(--ink)}
+header .icon{color:inherit}header .icon:not(:disabled):hover{background:var(--soft)}
+/* color blocks: every panel and every tool has a color of its own */
+[data-panels=blocks]{& header{--c:#6d6a72}& #left{--c:#66733f}& #right{--c:#8c2540}& .timeline{--c:#1d3557}& header{--accent:#ffd0ba}& .glass{--accent:#ffd0ba;--body:color-mix(in srgb,var(--c) 62%,#0d0f14);--quiet:color-mix(in srgb,var(--c) 12%,#e3e4e8)}& header{--body:#232326}}
+[data-theme=light][data-panels=blocks] .glass{--body:color-mix(in srgb,var(--c) 27%,#fff);--quiet:color-mix(in srgb,var(--c) 25%,#30333b);--accent:#6f2a10}
+[data-theme=light][data-panels=blocks]{& header{--accent:#8c3819;--body:#fdfcfa}& #left{--c:#75893a}& .timeline{--c:#2f5f9e}}
+[data-panels=blocks] .tools .tool{color:#fff;background:var(--k);border:1px solid rgba(255,255,255,.2)}[data-panels=blocks] .tools .tool:not(:disabled):hover{filter:brightness(1.15)}
+[data-panels=blocks] .tools{--k:#1d3557;& #more,& #add2{--k:#66733f}& #split,& #cutLeft,& #cutRight,& #playRange{--k:#2f4f7a}& #cut,& #cutOut,& #unpick{--k:#8c2540}& #hush,& #keepOnly{--k:#4a2f23}& #short{--k:#b5573a}& #poster{--k:#8a5a2b}}
+/* the picker */
+#themes{position:fixed;z-index:20;top:66px;right:20px;width:330px;max-height:calc(100vh - 84px);overflow:auto;padding:6px 18px 18px;border-radius:22px;background:var(--dialog);border:1px solid var(--line);box-shadow:0 18px 46px var(--shade)}
+#themes button{font-size:12.5px;font-weight:700}.modes,.panels{display:grid;grid-template-columns:1fr 1fr;gap:8px}.modes button,.panels button,.patterns button{padding:8px;border-radius:14px;border:1px solid var(--line);background:var(--soft)}
+.walls{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.walls button{height:34px;border-radius:12px;border:1px solid var(--line)}
+.patterns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#themes .patterns button{padding:5px 3px 6px;font-size:11px;line-height:1.2}
+.patterns i{position:relative;display:block;height:40px;margin-bottom:5px;border-radius:10px;overflow:hidden;background:var(--wall)}.patterns i::before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--mark),#fff 12%)}
+[data-theme=light]:is([data-wall=white],[data-wall=mist],[data-wall=blush],[data-wall=sage],[data-wall=clay]) .patterns i::before{background:color-mix(in srgb,var(--c) 45%,transparent)}
+.patterns i[data-pattern=stitch]{background:linear-gradient(115deg,var(--wall) 48%,#fbf7f2 48% 51%,var(--hide1) 51%)}.patterns i:is([data-pattern=plain],[data-pattern=stitch])::before{display:none}
+#themes [aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.panels i{display:grid;grid-template:20px 13px/1fr 1.6fr 1fr;gap:3px;margin-bottom:6px}.panels u{border-radius:4px;background:color-mix(in srgb,var(--c) 45%,#9a9a9a)}.panels u:last-child{grid-column:1/-1}.panels u:nth-child(2){background:#333334}
+.panels .blocks u:nth-child(1){background:#66733f}.panels .blocks u:nth-child(3){background:#8c2540}.panels .blocks u:last-child{background:#2f4f7a}
+
 /* ---------- shorts ---------- */
 #frame.tall #base :is(video,#still){object-fit:cover}
 #shortBar{display:flex;align-items:center;gap:10px;margin:-4px 0 10px}#shortBar .text{display:flex;align-items:center;gap:4px;white-space:nowrap}#shortBar svg{width:16px;height:16px}
