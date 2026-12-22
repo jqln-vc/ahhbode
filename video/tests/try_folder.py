@@ -240,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
         (folder / "server.py").write_text(code)
         shutil.copyfile(FOLDER / "web/icon.ico", folder / "icon.ico")
     (CLONE / "trial/requirements.txt").write_text("six\n")
+    tests = subprocess.run([FOLDER / "tools/python/python.exe", CLONE / "shared/tests/test_parts.py"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    check("getting the parts notices a standstill", tests.returncode == 0, tests.stderr[-3000:] if tests.returncode else "")
     (CLONE / "half").mkdir()
     (CLONE / "half/app.json").write_text("{")
     said = choose("broken", 60)
