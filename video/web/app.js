@@ -18,9 +18,9 @@ let undoStack = [], redoStack = [], proposal = null, caps = {}, spent = { calls:
 
 /* ---------- server ---------- */
 async function api(path, body) {
-  const res = await fetch("/api/" + path, body ? { method: "POST", body: JSON.stringify(body) } : {});
+  const res = await fetch("/api/" + path, body ? { method: "POST", body: JSON.stringify(body) } : {}).catch(() => { throw new Error("The editor does not answer. Keep this window open and open the editor again."); });
   const data = await res.json();
-  if (data.need) { await agree(data.need); return api(path, body); }
+  if (Array.isArray(data.need)) { await agree(data.need); return api(path, body); }
   if (!res.ok) throw new Error(data.error || "Something went wrong.");
   return data;
 }
@@ -54,10 +54,11 @@ function saveNow() {
   clearTimeout(saveTimer); saveTimer = 0;
   return saves = saves.then(async () => {
     try { projectId = (await api("project", projectNow())).id; if (!saveTimer) showSaved("Saved"); return true; }
-    catch { showSaved("Not saved"); toast("The project could not be saved. Is the editor still open?"); return false; }
+    catch (e) { showSaved("Not saved"); toast(`The project could not be saved. ${e.message}`); return false; }
   });
 }
 /* Closing the window right after a change must not lose it. */
+addEventListener("beforeunload", e => { if ($("saved").classList.contains("bad")) e.preventDefault(); });
 addEventListener("pagehide", () => { if (saveTimer) navigator.sendBeacon("/api/project", JSON.stringify(projectNow())); });
 
 /* ---------- timeline model: pure functions on lists of segments ---------- */
