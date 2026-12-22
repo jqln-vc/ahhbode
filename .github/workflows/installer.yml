@@ -1,25 +1,43 @@
+# Builds the Windows installer and tries it on a clean Windows machine.
+# To make one: Actions, "installer", "Run workflow". The file is under "Artifacts" on the finished run.
 name: installer
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, for example 2.1.0
+        default: 2.1.0
+  pull_request:
+    paths: [packaging/**, .github/workflows/installer.yml, desktop.py, extras.py, picker.py, claude_link.py, requirements.txt]
   push:
     branches: [claude/project-thread-cju1h9]
-  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: windows-2025
+    timeout-minutes: 40
     steps:
-      - shell: bash
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python packaging/build.py "${{ inputs.version || '2.1.0' }}"
+      - name: Run the checks with the packaged Python and FFmpeg
+        shell: pwsh
         run: |
-          curl -sL https://claude.ai/install.ps1; echo; echo =====
-          curl -s https://www.python.org/ftp/python/3.13.17/windows-3.13.17.json | python -c "
-          import json,sys
-          for v in json.load(sys.stdin)['versions']:
-            if 'embed' in v['id']: print(v['id'],v['url'],v['hash'])"
-          curl -s https://huggingface.co/api/models/Systran/faster-whisper-small/tree/main
-          echo; curl -s https://huggingface.co/api/models/mobiuslabsgmbh/faster-whisper-large-v3-turbo/tree/main; echo
-          curl -s https://huggingface.co/api/models/mobiuslabsgmbh/faster-whisper-large-v3-turbo | head -c 300; echo
-          curl -s https://huggingface.co/api/models/Systran/faster-whisper-small | head -c 300; echo
-          curl -s https://api.github.com/repos/GyanD/codexffmpeg/releases/latest | python -c "
-          import json,sys
-          d=json.load(sys.stdin);print(d['tag_name'])
-          for a in d['assets']: print(a['name'],a['size'],a.get('digest'),a['browser_download_url'])"
-          curl -s https://downloads.claude.ai/claude-code-releases/latest
+          $env:PATH = "$pwd\build\app\ffmpeg;$env:PATH"
+          build\app\python\python.exe tests\test_editor.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoEditorSetup
+          path: dist/VideoEditorSetup.exe
+          compression-level: 0
+      - run: pip install --quiet pillow
+      - name: Install and use it
+        run: python -X utf8 packaging/try_installer.py dist/VideoEditorSetup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: build/pictures

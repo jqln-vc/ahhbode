@@ -1,0 +1,170 @@
+"""Uses the finished installer on a Windows machine the way a person would, and checks the result.
+
+    python packaging/try_installer.py dist/VideoEditorSetup.exe
+
+It installs, opens the editor, exports a film, gets speech to text and Claude Code, closes the window,
+updates over the old version, and uninstalls. Pictures are saved in build/pictures. Run it only on a spare machine.
+"""
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+LOCAL = Path(os.environ["LOCALAPPDATA"])
+APP, HOME = LOCAL / "Programs" / "Video editor", LOCAL / "VideoEditor"
+PICTURES = Path(__file__).resolve().parent.parent / "build" / "pictures"
+URL = "http://127.0.0.1:8420/api/"
+SHORTCUT = Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Start Menu\Programs\Video editor.lnk"
+
+
+def check(name, good, detail=""):
+    print("ok  " if good else "FAIL", name, detail, flush=True)
+    if not good:
+        log = HOME / "log.txt"
+        print(log.read_text(encoding="utf-8")[-3000:] if log.exists() else "no log")
+        sys.exit(1)
+
+
+def api(path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    with urllib.request.urlopen(urllib.request.Request(URL + path, data=data), timeout=120) as answer:
+        return json.load(answer)
+
+
+def follow(job, limit):
+    began, seen = time.time(), set()
+    while job["state"] == "running" and time.time() - began < limit:
+        time.sleep(0.5)
+        job = api("job/" + job["id"])
+        seen.add(round(job["progress"], 2))
+    return job, len(seen), round(time.time() - began)
+
+
+def until(test, limit):
+    end = time.time() + limit
+    while time.time() < end:
+        try:
+            if test():
+                return True
+        except OSError:
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def picture(name):
+    from PIL import ImageGrab
+    PICTURES.mkdir(parents=True, exist_ok=True)
+    ImageGrab.grab().save(PICTURES / f"{name}.png")
+
+
+def windows():
+    """Titles and classes of all visible windows."""
+    found, user = [], ctypes.windll.user32
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def each(handle, _):
+        if user.IsWindowVisible(ctypes.c_void_p(handle)):
+            title, kind = ctypes.create_unicode_buffer(300), ctypes.create_unicode_buffer(300)
+            user.GetWindowTextW(ctypes.c_void_p(handle), title, 300)
+            user.GetClassNameW(ctypes.c_void_p(handle), kind, 300)
+            found.append((handle, title.value, kind.value))
+        return True
+    user.EnumWindows(each, 0)
+    return found
+
+
+def editor_windows():
+    return [w for w in windows() if w[1].startswith("Video editor") and w[2] == "Chrome_WidgetWin_1"]
+
+
+def close_editor():
+    for handle, *_ in editor_windows():
+        ctypes.windll.user32.PostMessageW(ctypes.c_void_p(handle), 0x10, 0, 0)
+
+
+def install(setup, *more):
+    began = time.time()
+    code = subprocess.run([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", *more]).returncode
+    return code, round(time.time() - began)
+
+
+def main(setup):
+    print("installer size", round(os.path.getsize(setup) / 1e6), "MB")
+    code, took = install(setup)
+    check("installs without administrator rights", code == 0 and SHORTCUT.exists(), f"{took} s")
+
+    # An ordinary computer has none of the build machine's tools.
+    os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+    consoles = {w[0] for w in windows() if "Console" in w[2]}
+    began = time.time()
+    os.startfile(SHORTCUT)
+    check("opens in its own window", until(editor_windows, 60), f"{time.time() - began:.1f} s")
+    state = api("state")
+    check("finds the speech program inside the package", state["whisper"])
+    time.sleep(4)
+    picture("1-first-start")
+    os.startfile(SHORTCUT)
+    time.sleep(6)
+    check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
+
+    ffmpeg, film = APP / "ffmpeg" / "ffmpeg.exe", Path.home() / "Videos" / "Проба ação.mp4"
+    film.parent.mkdir(exist_ok=True)
+    speech = Path.home() / "speech.wav"
+    subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Speech;"
+                    "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+                    f"$s.SetOutputToWaveFile('{speech}');$s.Speak('The garden behind the house is full of red flowers.');$s.Dispose()"], check=True)
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25", "-i", speech, "-shortest",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", film], check=True)
+    facts = film.stat()
+    media = api("find", {"name": film.name, "size": facts.st_size, "modified": facts.st_mtime * 1000})["media"]
+    check("opens a film with Ukrainian and Portuguese letters", len(media) == 1)
+    clip = {"m": media[0]["id"], "in": 0.5, "out": 2.5, "color": {"contrast": 20}, "volume": 100}
+    job, _, took = follow(api("export", {"name": "Installer test", "segments": [clip]}), 120)
+    check("exports to the Videos folder", job["state"] == "done" and Path(job["result"]["path"]).is_file(), str(job.get("result") or job.get("error")))
+    stray = [w for w in windows() if "Console" in w[2] and w[0] not in consoles]
+    check("shows no terminal window", not stray, str(stray))
+
+    need = api("speech", {"language": "en"})["need"]
+    check("knows that speech to text is missing", need > 4e8, str(need))
+    job, steps, took = follow(api("speech", {"language": "en", "get": True}), 600)
+    check("gets speech to text with progress", job["state"] == "done" and steps > 3, f"{took} s, {steps} steps {job.get('error', '')}")
+    check("speech to text is ready", api("speech", {"language": "en"})["need"] == 0)
+    job, _, took = follow(api("transcribe", {"media": media[0]["id"], "language": "en"}), 300)
+    words = " ".join(w[2] for line in (job.get("result") or {}).get("transcript", []) for w in line["words"])
+    check("transcribes", "garden" in words.lower(), f"{took} s: {words} {job.get('error', '')}")
+
+    check("sees that Claude Code is missing", api("claude", {}) == {"installed": False, "signed_in": False})
+    job, steps, took = follow(api("claude", {"do": "install"}), 600)
+    check("gets Claude Code from Anthropic", job["state"] == "done", f"{took} s, {steps} steps {job.get('error', '')}")
+    check("sees Claude Code, not signed in", api("claude", {}) == {"installed": True, "signed_in": False})
+    before = {w[0] for w in windows()}
+    api("claude", {"do": "login"})
+    time.sleep(12)
+    print("     windows after sign-in button:", [w[1:] for w in windows() if w[0] not in before])
+    picture("2-sign-in")
+    api("claude", {"do": "cancel"})
+
+    api("project", {"name": "Kept", "segs": []})
+    close_editor()
+    mutex = lambda: ctypes.windll.kernel32.OpenMutexW(0x100000, False, "VideoEditorIsOpen")
+    check("ends when its window is closed", until(lambda: not mutex(), 30))
+    code, took = install(setup)
+    check("updates over the old version", code == 0, f"{took} s")
+    os.startfile(SHORTCUT)
+    check("keeps projects and speech after an update", until(editor_windows, 60) and api("state")["project"]["name"] == "Kept"
+          and api("speech", {"language": "en"})["need"] == 0)
+    close_editor()
+    until(lambda: not mutex(), 30)
+    subprocess.run([APP / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES"])
+    check("uninstalls and keeps projects", until(lambda: not (APP / "editor").exists() and not SHORTCUT.exists(), 60)
+          and (HOME / "data" / "project.json").exists() and film.exists())
+    print("log:\n" + (HOME / "log.txt").read_text(encoding="utf-8")[-1500:])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

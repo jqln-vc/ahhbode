@@ -270,7 +270,24 @@ function drawWords() {
   find.oninput = () => { const q = find.value.trim().toLowerCase(); rows.forEach((p, i) => p.hidden = !!q && !list[i].text.toLowerCase().includes(q)); };
   $("words").replaceChildren(el("div", { className: "hintbar" }, "Select words and press Delete to cut them from the video.", find), ...rows);
 }
+/** A long step with a bar in the window. The person can close it only when it has finished. */
+async function longStep(title, text, job) { dialog(title, text, 0); await follow(job, p => $("dBar").style.width = p * 100 + "%"); $("dialog").close(); }
+const choice = (name, text, run) => el("button", { className: name, textContent: text, onclick: run });
+/** Resolves to true or false. Escape counts as no. */
+function confirmStep(title, text, yes) {
+  return new Promise(done => { const end = v => { $("dialog").onclose = null; $("dialog").close(); done(v); };
+    dialog(title, text, null, choice("discard", "Not now", () => end(false)), choice("primary", yes, () => end(true))); $("dialog").onclose = () => done(false); });
+}
+/** Speech to text is too large for the installer, so it is downloaded once, after asking. */
+async function speechReady(language) {
+  const { need } = await api("speech", { language }); if (!need) return true;
+  const size = need > 1e9 ? `${(need / 1e9).toFixed(1)} GB` : `${Math.round(need / 1e6)} MB`;
+  if (!await confirmStep("Get speech to text", `This downloads ${size}, once for this language. After that it works without internet, and your recordings never leave this computer.`, "Download")) return false;
+  try { await longStep("Getting speech to text", "You can keep this window open and do something else. If it stops, it continues where it was.", await api("speech", { language, get: true })); return true; }
+  catch (e) { dialog("The download did not finish", e.message, null, choice("discard", "Close", () => $("dialog").close())); return false; }
+}
 async function transcribe(ids, button, language) {
+  try { if (!await speechReady(language)) return; } catch (e) { return toast(e.message); }
   button.disabled = true; button.textContent = "Listening";
   try { for (const id of ids) media[id].transcript = (await follow(await api("transcribe", { media: id, language }), p => button.textContent = p ? `Listening ${Math.round(p * 100)}%` : "Listening")).transcript; }
   catch (e) { toast(e.message); }
@@ -571,8 +588,9 @@ async function submit(ask) {
     if (built.empty) { wait.remove(); return void say("No repeated takes were found.", false, "No tokens used"); }
     const answer = await api("chat", { text: built.text, shots: seeFrames() ? shots() : null }); wait.remove();
     if (answer.error) {
-      const help = { limit: "\nEverything except Claude still works: trimming, color, sound, transcript cuts, and export.", login: "\nOpen a terminal, run claude, and sign in. Then try again.", missing: "\nThe editor still works without it." }[answer.kind] || "";
-      return void say(answer.error + help);
+      const help = { limit: "\nEverything except Claude still works: trimming, color, sound, transcript cuts, and export.", missing: "\nThe editor still works without it." }[answer.kind] || "";
+      const n = say(answer.kind === "login" ? "Claude needs you to sign in." : answer.error + help); if (["login", "missing"].includes(answer.kind)) offerClaude(n);
+      return;
     }
     const u = answer.usage; spent.calls++; spent.tokens += u.input + u.cached + u.output;
     const note = `${(u.input + u.cached).toLocaleString("en")} tokens in, ${u.output.toLocaleString("en")} out`;
@@ -582,6 +600,27 @@ async function submit(ask) {
   finally { busy = false; meter(); }
 }
 $("form").onsubmit = e => { e.preventDefault(); submit($("prompt").value.trim()); };
+/** Connect the person's own Claude account with two buttons and no terminal. */
+function offerClaude(n) { n.append(el("div", { className: "row" }, el("button", { className: "accept", textContent: "Set up Claude", onclick: setUpClaude }))); $("log").scrollTop = 1e6; }
+async function setUpClaude() {
+  const close = choice("discard", "Close", () => $("dialog").close());
+  try {
+    let state = await api("claude", {});
+    if (!state.installed) {
+      if (!await confirmStep("Get Claude Code", "The chat uses Claude Code, a program made by Anthropic. This downloads it from Anthropic and installs it for you. Anthropic's terms apply.", "Download and install")) return;
+      await longStep("Getting Claude Code", "This can take a few minutes.", await api("claude", { do: "install" })); state = await api("claude", {});
+    }
+    if (!state.signed_in) {
+      if (!await confirmStep("Sign in to Claude", "Your browser opens Anthropic's page. Sign in there with your Claude account. The editor never sees your password.", "Open the sign-in page")) return;
+      await api("claude", { do: "login" }); let waiting = true;
+      dialog("Waiting for your sign-in", "Finish in the browser, then come back here. This window notices by itself.", null, choice("discard", "Cancel", () => $("dialog").close())); $("dialog").onclose = () => waiting = false;
+      for (const end = Date.now() + 6e5; waiting && !state.signed_in && Date.now() < end;) { await new Promise(r => setTimeout(r, 2500)); state = await api("claude", {}); }
+      $("dialog").onclose = null;
+      if (!state.signed_in) { await api("claude", { do: "cancel" }); if (waiting) dialog("The sign-in did not finish", "Nothing was changed. You can try again from the chat.", null, close); return; }
+    }
+    caps.claude = true; dialog("Claude is ready", "Describe the edit you want in the chat.", null, close);
+  } catch (e) { dialog("Claude could not be set up", e.message, null, close); }
+}
 /** Check Claude's operations. Anything unknown or out of range is ignored. */
 function read(ops, list) {
   const spans = [], look = {}, autos = [], steps = [], byId = new Map(list.map(l => [l.id, l]));
@@ -637,6 +676,6 @@ theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches
   caps = await api("state"); await document.fonts.ready;
   for (const m of caps.media) await enlist(m);
   if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); }
-  say(caps.claude ? "Tell me what to change. Simple edits happen on your computer. I ask Claude only when judgment is needed, and nothing changes until you apply it." : "Claude Code is not installed here, so I can only do simple edits. The rest of the editor works normally.");
+  const hello = say(caps.claude ? "Tell me what to change. Simple edits happen on your computer. I ask Claude only when judgment is needed, and nothing changes until you apply it." : "Simple edits work now. For edits that need judgment, connect your Claude account. The rest of the editor works without it."); if (!caps.claude) offerClaude(hello);
   drawBin(); layout(localStorage.layout || "classic"); seek(0);
 })().catch(e => toast(e.message));
