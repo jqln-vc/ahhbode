@@ -6,14 +6,17 @@ Works on photos and pictures with layers, and opens Photoshop files. Everything 
 
 The window is arranged as in Photoshop: menus, options bar, tools on the left, tabs for open pictures, panels on the right. Tools, commands, and shortcuts have the names and keys you know. Icons and logo are our own. Window > Workspace also has "Cards", with the same places and round panels. Colors, light or dark, and icon size are in Edit > Preferences > Interface (Ctrl+K).
 
-- **Tools:** Move, Marquee, Lasso, Magic Wand, Crop, Eyedropper, Brush, Clone Stamp, Eraser, Gradient, Blur and Sharpen, Dodge and Burn, Type, shapes, Hand, Zoom. Related tools share one button: hold it or right-click it.
+- **Tools:** Move, Marquee, Lasso, Magic Wand, Crop, Eyedropper, Brush, Clone Stamp, Eraser, Gradient, Blur and Sharpen, Dodge and Burn, Pen, Type, Path Selection, shapes, Hand, Zoom. Related tools share one button: hold it or right-click it.
 - **Adjustment layers:** Brightness/Contrast, Hue/Saturation, Selective Color, Curves, Levels, Color Balance, and more. Image > Adjustments changes the pixels themselves.
 - **Layers:** groups, masks, blend modes, opacity, clipping masks, merging, and Layer Style with shadow, glow, stroke, and color.
+- **Paths:** Pen, Freeform Pen, Add and Delete Anchor Point, Convert Point, Path Selection, Direct Selection, and the Paths panel. A path can become a selection, a filled area, a stroke, a shape, or a vector mask. Copy a path here and paste it in Ahhbode Vector, or the other way.
+- **Brushes:** ready ones, Brush Settings (F5) with shape, spacing, scattering, and transfer, own brushes from a selection (Edit > Define Brush Preset), and Photoshop's brush files (.abr).
+- **Smart Filters:** Filter > Convert for Smart Filters keeps the layer as it is. Each filter stands under the layer: double-click changes it, the eye hides it, and painting on the filter mask limits it.
 - **Free Transform** (Ctrl+T), History, and Color and Swatches panels.
-- **Filters:** Gaussian Blur, Unsharp Mask, Add Noise. Shadows/Highlights is under Image > Adjustments.
+- **Filters:** Gaussian, Box, and Motion Blur, Unsharp Mask, Add Noise, High Pass. Shadows/Highlights is under Image > Adjustments.
 - **Color mode:** RGB, CMYK with a preview of the print, grayscale, under Image > Mode.
 
-Help > Keyboard Shortcuts lists all keys. Not there: 3D, video, actions, smart filters, channels and paths panels, the pen tool, healing tools, and everything that needs Adobe's servers.
+Help > Keyboard Shortcuts lists all keys. Not there: 3D, video, actions, the channels panel, healing tools, and everything that needs Adobe's servers.
 
 ## Saving
 
@@ -26,7 +29,7 @@ Help > Keyboard Shortcuts lists all keys. Not there: 3D, video, actions, smart f
 
 | File | Opens with | Saves with |
 | --- | --- | --- |
-| PSD, PSB | Layers, groups, masks, blend modes, text, shapes, adjustment layers, effects, placed files | The same, in RGB, CMYK, or grayscale, with 8 bits per color. Parts of a CMYK file that were not changed keep their exact inks |
+| PSD, PSB | Layers, groups, masks, blend modes, text, shapes, paths, adjustment layers, effects, smart objects and their filters | The same, in RGB, CMYK, or grayscale, with 8 bits per color. Parts of a CMYK file that were not changed keep their exact inks |
 | PDF | One page as pixels, with its own layers apart when it has some | One page of pixels in RGB, CMYK with its profile, or grayscale. Layers stay apart where a PDF can show them the same way |
 | AI | One artboard as pixels, through the PDF inside the file | Not possible. Only Adobe knows that format. Use PSD or PDF, or Ahhbode Vector for lines and points |
 | PNG, JPEG, WebP, GIF, BMP, AVIF, SVG | One layer | PNG, JPEG, and WebP, in RGB or gray |
@@ -35,6 +38,9 @@ Limits:
 
 - Bevel, satin, and pattern effects and color lookup layers stay in a Photoshop file but are not shown.
 - Brightness, vibrance, color balance, and shadows and highlights come close to Photoshop, but their numbers are not the same.
+- Photoshop's own filter masks are not read, and Photoshop does not use a filter mask made here. This app finds its own masks again. Smart filters that this app does not know are named in a message when the file opens.
+- Texture, dual brush, color dynamics, and bristle tips of a Photoshop brush are not drawn. Such a brush paints in a simpler way.
+- The content of a smart object cannot be edited in a tab of its own yet. Layer > Smart Objects > Convert to Layers brings it back.
 - Text keeps the style of every letter: font, size, leading, kerning, tracking, scale, baseline shift, caps, and lines. Photoshop asks to update a text layer that was changed here. A manual kerning belongs to the letter before the gap. Optical kerning, hyphens at the end of lines, and warped text are not redrawn here. The file keeps them, and Photoshop shows them.
 - Lab, multichannel, and duotone files are refused, with a message about what to do.
 - An AI file saved without "Create PDF Compatible File" is refused. Adobe about this option: https://helpx.adobe.com/illustrator/using/saving-artwork.html
