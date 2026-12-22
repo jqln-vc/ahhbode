@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ahhbode Vector</title>
+<link rel="icon" href="icon.ico">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/></symbol>
+    <symbol id="i-apps" viewBox="0 0 24 24"><rect x="4.500" y="4.500" width="6" height="6" rx="2"/><rect x="13.500" y="4.500" width="6" height="6" rx="2"/><rect x="4.500" y="13.500" width="6" height="6" rx="2"/><rect x="13.500" y="13.500" width="6" height="6" rx="2"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.500a7.500 7.500 0 0 1 0 15z" fill="currentColor"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M6 4v15l4-4 2.500 5.500 2.500-1.200L12.500 14H18z" fill="currentColor"/></symbol>
+    <symbol id="i-points" viewBox="0 0 24 24"><path d="M6 4v15l4-4 2.500 5.500 2.500-1.200L12.500 14H18z"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 3l4.500 9-2.500 6h-4l-2.500-6zM12 3v9M9.500 21h5"/><circle cx="12" cy="13" r="1.400"/></symbol>
+    <symbol id="i-free" viewBox="0 0 24 24"><path d="M4 18c2-6 5-3 5 0s4 1 5-3 1-9 4-9 2 4-1 6"/></symbol>
+    <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19 19 5"/></symbol>
+    <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4.500" y="6" width="15" height="12" rx="1"/></symbol>
+    <symbol id="i-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6.500"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.400 5.200 5.600.700-4.100 3.900 1 5.600L12 16.700l-4.900 2.700 1-5.600L4 9.900l5.600-.700z"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9.500 19h5"/></symbol>
+    <symbol id="i-gradient" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/><path d="M12 6v12M15 6v12M18 6.500v11" /></symbol>
+    <symbol id="i-dropper" viewBox="0 0 24 24"><path d="m13 7 4 4M4.500 19.500l1-3.500 8.500-8.500 2.500 2.500L8 18.500zM15 5.500a2.100 2.100 0 0 1 3.500 3.500L17 10.500 13.500 7z"/></symbol>
+    <symbol id="i-page" viewBox="0 0 24 24"><path d="M7 3.500v17M17 3.500v17M3.500 7h17M3.500 17h17"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V6.500a1.500 1.500 0 0 1 3 0V11M11 10.500v-5a1.500 1.500 0 0 1 3 0V11M14 10.500v-3a1.500 1.500 0 0 1 3 0V14c0 4-2 6.500-5.500 6.500-3 0-4.300-1.500-5.500-4L4.500 13.500A1.500 1.500 0 0 1 7 12l1 1.500"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5M8 10.500h5M10.500 8v5"/></symbol>
+    <symbol id="i-picture" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.600"/><path d="m5 17 5-4 3 2.500 3-3.500 4 4"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8 4.500-8 4.500-8-4.500zM4 12.500l8 4.500 8-4.500M4 16l8 4.500 8-4.500"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12c4-7 14-7 18 0-4 7-14 7-18 0z"/><circle cx="12" cy="12" r="2.500"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 12c4-7 14-7 18 0M5 5l14 14"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="8.500" rx="2"/><path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="8.500" rx="2" opacity=".45"/><path d="M8.500 11V8a3.500 3.500 0 0 1 6.500-1.800" opacity=".45"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 17V8a2 2 0 0 1 2-2h9M15 3l3 3-3 3M4 14l3 3 3-3"/></symbol>
+    <symbol id="i-al-left" viewBox="0 0 24 24"><path d="M4 4v16M8 7h11v3H8zM8 14h6v3H8z"/></symbol>
+    <symbol id="i-al-center" viewBox="0 0 24 24"><path d="M12 4v3M12 10v4M12 17v3M6 7h12v3H6zM9 14h6v3H9z"/></symbol>
+    <symbol id="i-al-right" viewBox="0 0 24 24"><path d="M20 4v16M5 7h11v3H5zM10 14h6v3h-6z"/></symbol>
+    <symbol id="i-al-top" viewBox="0 0 24 24"><path d="M4 4h16M7 8v11h3V8zM14 8v6h3V8z"/></symbol>
+    <symbol id="i-al-middle" viewBox="0 0 24 24"><path d="M4 12h3M10 12h4M17 12h3M7 6v12h3V6zM14 9v6h3V9z"/></symbol>
+    <symbol id="i-al-bottom" viewBox="0 0 24 24"><path d="M4 20h16M7 5v11h3V5zM14 10v6h3v-6z"/></symbol>
+    <symbol id="i-spread-x" viewBox="0 0 24 24"><path d="M4 5v14M20 5v14M10 8h4v8h-4z"/></symbol>
+    <symbol id="i-spread-y" viewBox="0 0 24 24"><path d="M5 4h14M5 20h14M8 10v4h8v-4z"/></symbol>
+    <symbol id="i-flip-x" viewBox="0 0 24 24"><path d="M12 4v16M9 7v10H4zM15 7v10h5z"/></symbol>
+    <symbol id="i-flip-y" viewBox="0 0 24 24"><path d="M4 12h16M7 9h10V4zM7 15h10v5z"/></symbol>
+    <symbol id="i-front" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1.500" fill="currentColor"/><path d="M5 15V5h10"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><rect x="5" y="5" width="11" height="11" rx="1.500"/><path d="M19 9v10H9" stroke-width="2.600"/></symbol>
+    <symbol id="i-unite" viewBox="0 0 24 24"><path d="M5 5h9v5h5v9h-9v-5H5z" fill="currentColor"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 5h9v5h-4v4H5z" fill="currentColor"/><path d="M14 10h5v9h-9v-5" stroke-dasharray="2 2.500"/></symbol>
+    <symbol id="i-intersect" viewBox="0 0 24 24"><path d="M5 5h9v9H5zM10 10h9v9h-9z"/><path d="M10 10h4v4h-4z" fill="currentColor"/></symbol>
+    <symbol id="i-exclude" viewBox="0 0 24 24"><path d="M5 5h9v5h-4v4H5zM14 10h5v9h-9v-5h4z" fill="currentColor"/></symbol>
+    <symbol id="i-text-left" viewBox="0 0 24 24"><path d="M5 6h14M5 10h9M5 14h14M5 18h9"/></symbol>
+    <symbol id="i-text-center" viewBox="0 0 24 24"><path d="M5 6h14M8 10h8M5 14h14M8 18h8"/></symbol>
+    <symbol id="i-text-right" viewBox="0 0 24 24"><path d="M5 6h14M10 10h9M5 14h14M10 18h9"/></symbol>
+    <symbol id="i-text-justify" viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h14M5 18h14"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+</defs></svg>
+
+<header>
+  <div class="brand"><button class="seal" id="home" title="All apps" aria-label="All apps"></button>
+    <button class="pill" id="openStart" title="New, open, and earlier drawings"><svg><use href="#i-folder"/></svg>Drawings</button>
+    <input id="name" value="Untitled" aria-label="Name of the drawing" spellcheck="false" maxlength="80">
+    <button class="saved" id="saved" title="Everything saves itself in the app (Ctrl+S saves a file)"><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button></div>
+  <div class="row">
+    <select id="modes" title="Kind of color. For a print shop choose CMYK or grayscale." aria-label="Kind of color"><option value="rgb">RGB, for screens</option><option value="cmyk">CMYK, for print</option><option value="grey">Grayscale</option></select>
+    <button class="icon" id="icons" title="Icons: with words, small, or words only" aria-label="Change the icons"><svg><use href="#i-apps"/></svg></button>
+    <button class="icon" id="theme" title="Theme: colors, light or dark" aria-label="Theme" aria-haspopup="true" aria-expanded="false"><svg><use href="#i-theme"/></svg></button>
+    <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
+    <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
+    <button class="primary" id="export" title="Save a PDF, AI, SVG, or picture (Ctrl+S)">Save as</button>
+  </div>
+</header>
+
+<main>
+  <nav id="left" class="glass" aria-label="Tools">
+    <button type="button" data-tool="select" class="toolbtn" title="Select (V)" aria-label="Select (V)"><svg><use href="#i-select"/></svg><span>Select</span></button>
+    <button type="button" data-tool="points" class="toolbtn" title="Points: change the form (A)" aria-label="Points: change the form (A)"><svg><use href="#i-points"/></svg><span>Points</span></button>
+    <hr>
+    <button type="button" data-tool="pen" class="toolbtn" title="Pen: lines and curves with points (P)" aria-label="Pen: lines and curves with points (P)"><svg><use href="#i-pen"/></svg><span>Pen</span></button>
+    <button type="button" data-tool="free" class="toolbtn" title="Freehand (N)" aria-label="Freehand (N)"><svg><use href="#i-free"/></svg><span>Freehand</span></button>
+    <button type="button" data-tool="line" class="toolbtn" title="Line (\)" aria-label="Line (\)"><svg><use href="#i-line"/></svg><span>Line</span></button>
+    <hr>
+    <button type="button" data-tool="rect" class="toolbtn" title="Rectangle (M)" aria-label="Rectangle (M)"><svg><use href="#i-rect"/></svg><span>Rectangle</span></button>
+    <button type="button" data-tool="ellipse" class="toolbtn" title="Ellipse (L)" aria-label="Ellipse (L)"><svg><use href="#i-ellipse"/></svg><span>Ellipse</span></button>
+    <button type="button" data-tool="star" class="toolbtn" title="Polygon and star" aria-label="Polygon and star"><svg><use href="#i-star"/></svg><span>Star</span></button>
+    <hr>
+    <button type="button" data-tool="text" class="toolbtn" title="Text (T)" aria-label="Text (T)"><svg><use href="#i-text"/></svg><span>Text</span></button>
+    <button type="button" id="placePicture" class="toolbtn" title="Place a picture" aria-label="Place a picture"><svg><use href="#i-picture"/></svg><span>Picture</span></button>
+    <hr>
+    <button type="button" data-tool="gradient" class="toolbtn" title="Place a gradient (G)" aria-label="Place a gradient (G)"><svg><use href="#i-gradient"/></svg><span>Gradient</span></button>
+    <button type="button" data-tool="dropper" class="toolbtn" title="Take over a look (I)" aria-label="Take over a look (I)"><svg><use href="#i-dropper"/></svg><span>Take look</span></button>
+    <button type="button" data-tool="page" class="toolbtn" title="Pages: move and stretch (Shift+O)" aria-label="Pages: move and stretch (Shift+O)"><svg><use href="#i-page"/></svg><span>Pages</span></button>
+    <button type="button" data-tool="hand" class="toolbtn" title="Move the view (H, or hold Space)" aria-label="Move the view (H, or hold Space)"><svg><use href="#i-hand"/></svg><span>Move view</span></button>
+    <button type="button" data-tool="zoom" class="toolbtn" title="Zoom (Z, Alt for smaller)" aria-label="Zoom (Z, Alt for smaller)"><svg><use href="#i-zoom"/></svg><span>Zoom</span></button>
+  </nav>
+  <div id="middle"><div id="bar" class="glass" role="toolbar" aria-label="For what is selected"></div>
+  <section id="stage" aria-label="Drawing">
+    <svg id="canvas" data-tool="select" role="application" aria-label="Drawing area"><defs id="defs"></defs>
+      <g id="world"><g id="boards"></g><g id="art"></g><g id="lines"></g></g><g id="over"></g></svg>
+    <textarea id="typing" hidden aria-label="Words of the text" spellcheck="false" placeholder="Write here. Esc when you are done."></textarea>
+  </section></div>
+  <aside id="right" class="glass side">
+    <div class="tabs" id="tabs" role="tablist"><button role="tab" data-tab="look">Properties</button><button role="tab" data-tab="page">Page</button></div>
+    <div class="pane" id="pane"></div>
+    <section id="layers" aria-label="Layers"></section>
+  </aside>
+</main>
+
+<footer class="glass timeline">
+  <div id="pageList" class="row"></div><button class="icon" id="addPage" title="Add a page" aria-label="Add a page"><svg><use href="#i-plus"/></svg></button>
+  <div class="row end"><button class="icon" id="fit" title="Show all pages (Ctrl+0)" aria-label="Show all pages"><svg><use href="#i-fit"/></svg></button><button class="small" id="zoom" title="Show at real size (Ctrl+1)">100%</button></div>
+</footer>
+
+<div id="themes" hidden role="dialog" aria-label="Theme"></div>
+<div id="fonts" class="popup" hidden></div>
+<div id="menu" class="popup" hidden role="menu"></div>
+<div id="note" role="status" hidden></div>
+<section id="start" hidden aria-label="Start"></section>
+<dialog id="saving"></dialog>
+<dialog id="asking"></dialog>
+<input type="file" id="files" hidden accept=".pdf,.ai,.psd,.psb,.svg,.png,.jpg,.jpeg,.webp,.tif,.tiff,.bmp,.gif" multiple>
+<script src="core.js"></script>
+<script src="themes.js"></script>
+<script src="color.js"></script>
+<script src="view.js"></script>
+<script src="tools.js"></script>
+<script src="actions.js"></script>
+<script src="panels.js"></script>
+<script src="files.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
