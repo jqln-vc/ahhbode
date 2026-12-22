@@ -94,7 +94,7 @@ main{display:grid;grid-template-columns:270px minmax(0,1fr) 316px;gap:14px;min-h
 .stage{display:flex;flex-direction:column;min-width:0;min-height:0;color:#f3f1ef;background:linear-gradient(180deg,#333334,#232324);border:1px solid rgba(255,255,255,.14);border-radius:var(--r);box-shadow:0 14px 32px var(--shade),inset 0 1px 0 rgba(255,255,255,.14);padding:14px 14px 0;--accent:#f4b294;--soft:rgba(255,255,255,.1)}
 .screen{position:relative;flex:1;min-height:0;border-radius:15px;overflow:hidden;background:#141414}
 .screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;visibility:hidden}.screen video.on{visibility:visible}
-#videoA{filter:url(#lookA)}#videoB{filter:url(#lookB)}.screen.raw video{filter:none}
+.screen.raw #lookVideo{display:none}#videoA{filter:url(#lookA)}#videoB{filter:url(#lookB)}.screen.raw video{filter:none}
 .welcome{position:absolute;inset:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#c3bfbc}
 .welcome b{font-size:20px;font-weight:300;color:var(--white)}
 .ring{width:84px;height:84px;margin-bottom:14px;border-radius:50%;display:grid;place-items:center}.ring svg{width:26px;height:26px}
@@ -217,6 +217,19 @@ textarea:focus-visible{outline:0}
 .tile{border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--card);font-size:12px;text-align:left}.tile:hover{border-color:var(--accent)}.tile i{display:block;height:84px;background:#141214 left center/cover}.tile span{display:block;padding:6px 10px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .find{align-items:center;padding:8px 10px}.find input{flex:1;min-width:0;background:none;border:0;outline:0;padding:5px 8px}.find .primary{padding:8px 20px}
 #more{border:1px solid var(--line)}[data-layout=focus] #add2{display:flex}
+
+/* ---------- looks around the speaker ---------- */
+#lookVideo{visibility:visible}.screen #lookVideo[hidden]{display:none}
+#lookNote{position:absolute;z-index:91;left:12px;top:12px;padding:5px 13px;border-radius:99px;font-size:12px;font-weight:700;color:#fff;background:rgba(18,30,52,.82);pointer-events:none}
+.layer.made canvas{opacity:0}.chip.is-look{background:var(--blue)}.style svg{display:block;stroke:none;width:100%;height:58px;margin-bottom:6px}
+
+/* ---------- zooms and music ---------- */
+.layer.aim{width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 2px rgba(20,14,20,.55),inset 0 0 0 2px rgba(20,14,20,.4)}
+.layer.aim::after{content:"";position:absolute;inset:18px;border-radius:50%;background:var(--terracotta);border:1px solid #fff}.layer.aim.on{outline:0}.layer.aim .grip{display:none!important}
+.chip.is-zoom{background:#8a5a2b}#hear{justify-self:start;padding-left:0}
+
+/* ---------- drawings ---------- */
+.chip.is-drawing{background:#3f6b6a}.sketch canvas{display:block;width:84px;height:84px;margin:6px auto 0}#sheet h3{margin:16px 0 8px}
 
 /* ---------- shorts ---------- */
 #frame.tall #base :is(video,#still){object-fit:cover}

@@ -8,7 +8,7 @@ on:
         description: Version number, for example 2.1.0
         default: 2.1.0
   pull_request:
-    paths: [packaging/**, .github/workflows/installer.yml, desktop.py, extras.py, picker.py, claude_link.py, server.py, engine.py, requirements.txt]
+    paths: ["*.py", assets/**, web/**, packaging/**, tests/**, requirements.txt, .github/workflows/installer.yml]
 permissions:
   contents: read
 jobs:

@@ -27,20 +27,15 @@ GPU_PARTS = [
 ]
 
 
-def secure():
+def connect(url, headers=None, timeout=60):
+    """Open an address with the certificates of the computer. Every download goes through here."""
     try:
         import truststore  # the certificates Windows itself uses, also on a new computer
-        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     except ImportError:
-        return ssl.create_default_context()
-
-
-def open_url(url, start=0):
-    headers = {"User-Agent": "video-editor"}
-    if start:
-        headers["Range"] = f"bytes={start}-"
+        context = ssl.create_default_context()
     try:
-        return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60, context=secure())
+        return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "video-editor", **(headers or {})}), timeout=timeout, context=context)
     except urllib.error.HTTPError:
         raise
     except OSError as error:
@@ -49,7 +44,7 @@ def open_url(url, start=0):
 
 
 def read(url):
-    with open_url(url) as answer:
+    with connect(url) as answer:
         return answer.read().decode("utf-8")
 
 
@@ -59,7 +54,7 @@ def download(url, out, sha256=None, report=lambda done: None):
     out.parent.mkdir(parents=True, exist_ok=True)
     have = part.stat().st_size if part.exists() else 0
     try:
-        answer = open_url(url, have)
+        answer = connect(url, {"Range": f"bytes={have}-"} if have else None)
     except urllib.error.HTTPError as error:
         if error.code != 416:  # 416: everything is already here
             raise RuntimeError(f"The download service answered with error {error.code}. Please try again later.")

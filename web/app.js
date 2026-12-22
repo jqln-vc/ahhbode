@@ -167,6 +167,7 @@ function draw() {
   $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length;
   for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "compare", "balance", "level", "reset", "more", "short"]) $(id).disabled = !segs.length;
   drawRuler(); drawRange(); drawMarks(); drawPanel(); if (!$("looks").hidden && !gesture) drawLooks(); drawWords(); drawHead(); drawContext(); drawShorts();
+  prepareLooks();
 }
 /** Only the visible part is drawn, so an hour with hundreds of cuts stays smooth. */
 function drawStrip() {
@@ -599,7 +600,7 @@ const tokensOf = (t, rules) => { const wide = (t.match(/[^\x00-\x7f]/g) || []).l
 const estimate = ask => tokensOf(buildText(ask).text, 3400) + (seeFrames() ? 700 : 0);
 /** Count what a request used, and say it. */
 function used(u) { spent.calls++; spent.tokens += u.input + u.cached + u.output; return `${(u.input + u.cached).toLocaleString("en")} tokens in, ${u.output.toLocaleString("en")} out`; }
-const HELP = { limit: "\nEverything except Claude still works: trimming, color, sound, transcript cuts, and export.", login: "\nOpen Ask Claude to sign in.", missing: "\nOpen Ask Claude to set it up. The editor still works without it." };
+const HELP = { limit: "\nEverything except Claude still works: trimming, color, sound, transcript cuts, and export.", missing: "\nThe editor still works without it." };
 function say(text, mine, note) { const n = el("div", { className: "msg" + (mine ? " me" : "") }, text); if (note) n.append(el("small", { textContent: note })); $("log").append(n); $("log").scrollTop = 1e6; return n; }
 function drawContext() {
   const keep = seeFrames(), box = el("input", { type: "checkbox", id: "frames", checked: keep }); box.onchange = meter;
@@ -622,7 +623,7 @@ async function submit(ask) {
     if (built.empty) { wait.remove(); return void say("No repeated takes were found.", false, "No tokens used"); }
     const answer = await api("chat", { text: built.text, shots: seeFrames() ? shots() : null }); wait.remove();
     if (answer.error) {
-      const n = say(answer.kind === "login" ? "Claude needs you to sign in." : answer.error + (answer.kind === "limit" ? HELP.limit : "")); if (["login", "missing"].includes(answer.kind)) offerClaude(n);
+      const n = say(answer.kind === "login" ? "Claude needs you to sign in." : answer.error + (HELP[answer.kind] || "")); if (["login", "missing"].includes(answer.kind)) offerClaude(n);
       return;
     }
     const note = used(answer.usage);
@@ -650,7 +651,7 @@ async function setUpClaude() {
       $("dialog").onclose = null;
       if (!state.signed_in) { await api("claude", { do: "cancel" }); if (waiting) dialog("The sign-in did not finish", "Nothing was changed. You can try again from the chat.", null, close); return; }
     }
-    caps.claude = true; dialog("Claude is ready", "Describe the edit you want in the chat.", null, close);
+    caps.claude = true; drawShorts(); dialog("Claude is ready", "Describe the edit you want in the chat.", null, close);
   } catch (e) { dialog("Claude could not be set up", e.message, null, close); }
 }
 /** Check Claude's operations. Anything unknown or out of range is ignored. */

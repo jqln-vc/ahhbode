@@ -1,6 +1,6 @@
 faster-whisper>=1.2,<2
+sentencepiece>=0.2,<1
+mediapipe>=1.5,<2
 truststore>=0.10
 # faster-whisper 1.2 cannot open sound with av 19
 av<19
-sentencepiece>=0.2,<1
-mediapipe>=1.5,<2

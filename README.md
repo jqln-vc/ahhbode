@@ -63,6 +63,23 @@ Captions are in the "Looks" tab and use the transcript. A second language is tra
 
 Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in `data/settings.json`.
 
+## Looks around the speaker
+
+The "Looks" tab can put a title behind the speaker, leave color only on them, cut them out of paper, or draw around them. Click one to put it at the playhead, then change its color and words under "Adjust". A small clip is prepared for the preview; the export draws the same look in full size. The first use downloads about 16 MB (Google's selfie multiclass model, Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter). Everything runs on this computer.
+
+## Movement and sound
+
+"Add" also holds zooms and music. A zoom looks for the speaker's face and moves toward it; drag the ring on the preview to choose another point. "Gentle zooms" covers the whole film: the picture changes a little at each cut, which hides the jump, and drifts slowly in long shots. Music gets quieter just before someone speaks and comes back slowly after.
+
+"Cleaner voice" under "Adjust" uses FFmpeg's `arnndn` filter with a model for speech over recording noise (`assets/voice.rnnn`, the model "somnolent-hogwash" from https://github.com/GregorR/rnnoise-models, which its author states is not subject to copyright). It works in the export, and a button plays a sample.
+
+## Experiments
+
+- **Voice ribbon** ("Looks"): colored bands behind the speaker that move with the voice.
+- **Living photos**: "Bring it to life" on an added picture. Near parts move more than far ones. The first use downloads about 95 MB (Depth Anything V2 Small, Apache 2.0, https://github.com/DepthAnything/Depth-Anything-V2).
+- **Drawing** ("Add"): Claude answers once with a short list of shapes. The page paints and moves them, so using a drawing again costs no tokens.
+- **New music** ("Add", "Music"): made on this computer by ACE-Step 1.5 (MIT, https://github.com/ace-step/ACE-Step-1.5). It is a separate program and needs a graphics card. Start it with `start_api_server.bat` and keep it open. The editor only talks to `127.0.0.1:8001`; `EDITOR_ACE_STEP` changes the address.
+
 ## Shorts
 
 Drag along the time ruler or select words in the transcript, then press "Make short". The short opens as a small vertical video with captions, and every tool works on it. "Full video" goes back. The frame holds still while the speaker sits and follows when they walk. "Position" moves it by hand, and "App buttons" shows what TikTok covers. The "Shorts" tab exports several at once, at 1080 x 1920. None of this uses tokens.
@@ -88,8 +105,10 @@ The first transcription offers to download a Whisper model. English and Portugue
 | `server.py` | Serves the page and saves the project, on this computer only |
 | `engine.py` | FFmpeg and Whisper work |
 | `overlays.py` | Draws captions, text, pictures, and a second video into an export |
-| `faces.py`, `shorts.py` | Finding the speaker's face, and the vertical frame |
+| `looks.py` | Finds the speaker and draws the looks around them |
+| `faces.py`, `shorts.py` | Finding the speaker's face, for zooms and the vertical frame |
 | `thumbs.py`, `person.py` | Good moments for a thumbnail, and cutting out the person |
+| `living.py`, `music.py` | Living photos, and the connection to ACE-Step |
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
 | `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |

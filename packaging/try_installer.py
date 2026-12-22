@@ -163,6 +163,31 @@ def main(file):
     print("log:\n" + (HOME / "log.txt").read_text(encoding="utf-8")[-1500:])
 
 
+def extras_on_film(film, clip):
+    """Layers, looks, movement, shorts, and thumbnails with the packaged Python and FFmpeg."""
+    from io import BytesIO
+    from PIL import Image
+    page = BytesIO()
+    Image.new("RGBA", (320, 90), (181, 87, 58, 255)).save(page, "PNG")
+    with urllib.request.urlopen(urllib.request.Request(URL + "asset?name=label.png", data=page.getvalue(), method="PUT"), timeout=60) as answer:
+        label = json.load(answer)["asset"]
+    job, steps, took = follow(api("models", {"names": ["person"]}), 300)
+    check("gets the part that finds people", job["state"] == "done", f"{took} s, {steps} steps {job.get('error', '')}")
+    look = {"kind": "look", "style": "natural", "color": "#b5573a", "m": film, "s": 0.5, "asset": label, "x": 0.5, "y": 0.3, "wide": 0.5, "high": 0.2}
+    job, _, took = follow(api("look", {"media": film, "from": 0.5, "to": 1.5, "look": look}), 200)
+    check("prepares a look around the speaker", job["state"] == "done", f"{took} s {job.get('error', '')}")
+    check("looks for a face", "face" in api("face", {"media": film, "at": 0.5}))
+    layers = [{"kind": "picture", "asset": label, "from": 0, "to": 1, "box": [0.3, 0.7, 0.4, 0.2, 0], "move": "fade"},
+              dict(look, **{"from": 1, "to": 2}), {"kind": "zoom", "from": 0, "to": 1, "k0": 1, "k1": 1.2, "x": 0.5, "y": 0.4}]
+    for name, more in (("Layers test", {}), ("Short test", {"tall": True})):
+        job, _, took = follow(api("export", {"name": name, "segments": [dict(clip, denoise=True)], "layers": layers, **more}), 200)
+        check(f"exports: {name}", job["state"] == "done" and Path(job["result"]["path"]).is_file(), f"{took} s {job.get('error', '')}")
+    job, _, took = follow(api("moments", {"segments": [clip]}), 200)
+    check("looks for thumbnail moments", job["state"] == "done", f"{took} s {job.get('error', '')}")
+    job, _, took = follow(api("still", {"media": film, "at": 1, "cut": True}), 200)
+    check("cuts a person out of a still", job["state"] == "done", f"{took} s {job.get('error', '')}")
+
+
 def use(open_it, program):
     # An ordinary computer has none of the build machine's tools.
     os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
@@ -193,6 +218,7 @@ def use(open_it, program):
     clip = {"m": media[0]["id"], "in": 0.5, "out": 2.5, "color": {"contrast": 20}, "volume": 100}
     job, _, took = follow(api("export", {"name": "Installer test", "segments": [clip]}), 120)
     check("exports to the Videos folder", job["state"] == "done" and Path(job["result"]["path"]).is_file(), str(job.get("result") or job.get("error")))
+    extras_on_film(media[0]["id"], clip)
     stray = [w for w in windows() if "Console" in w[2] and w[0] not in consoles]
     check("shows no terminal window", not stray, str(stray))
 

@@ -5,6 +5,8 @@ places are fractions of the frame, and times are seconds of the finished video.
 """
 import re
 import shutil
+import sys
+from array import array
 from pathlib import Path
 
 import engine
@@ -120,7 +122,7 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
     fps, end = float(rate), start + frames / float(rate)
     clocked = f"setpts=N/({rate})/TB+{start:.6f}/TB"
     inputs, graph, last = [], [f"[0:v]{base},{clocked}[v0]"], "v0"
-    active = [x for x in layers if x["from"] < end - 0.5 / fps and x["to"] > start + 0.5 / fps]
+    active = [x for x in layers if x["kind"] in ("video", "picture", "frames") and x["from"] < end - 0.5 / fps and x["to"] > start + 0.5 / fps]
     count = 1
 
     def box(b):
@@ -142,9 +144,14 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
 
     for n, layer in enumerate(active):
         speaker = layer.get("speaker")
-        if layer["kind"] == "video":
-            begin = max(start, layer["from"])
-            inputs.extend(["-ss", f"{layer['src'] + begin - layer['from']:.4f}", "-t", f"{end - begin + 0.5:.4f}", "-i", layer["source"]])
+        begin = max(start, layer["from"])
+        if layer["kind"] == "frames":  # a drawing that moves: transparent pictures in one file, 25 a second
+            inputs.extend(["-f", "image2pipe", "-framerate", "25", "-c:v", "png", "-i", layer["source"]])
+            chain = (f"[{count}:v]trim=start={begin - layer['from']:.4f},setpts=PTS-STARTPTS,fps={rate},scale=out_color_matrix=bt709:out_range=tv,"
+                     f"setpts=N/({rate})/TB+{begin:.6f}/TB,")
+        elif layer["kind"] == "video":
+            inputs.extend(["-stream_loop", "-1"] if layer.get("loop") else [])
+            inputs.extend(["-ss", f"{(layer['src'] + begin - layer['from']) % (layer.get('loop') or 1e9):.4f}", "-t", f"{end - begin + 0.5:.4f}", "-i", layer["source"]])
             clock_in = f"setpts=N/({rate})/TB+{begin:.6f}/TB"
             chain = (f"[{count}:v]fps={rate},scale=in_color_matrix={layer['matrix']}:out_color_matrix=bt709:out_range=tv,{clock_in},")
         else:
@@ -177,16 +184,52 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
     return inputs, ";".join(graph)
 
 
-def mix(layers):
-    """Sound of the videos on top, joined with the main sound. Returns (inputs, graph) or None."""
+def zoom(layers, start, fps):
+    """A filter that moves closer to a point, or nothing. `zoomed` in web/story.js does the same for the preview.
+
+    Only `perspective` moves by parts of a pixel, so slow zooms do not tremble.
+    """
+    now = [x for x in layers if x["kind"] == "zoom" and x["from"] <= start + 0.4 / fps < x["to"]]
+    if not now:
+        return ""
+    x = max(now, key=lambda x: x["from"])
+    p = f"clip((on/{fps:.6f}+{start - x['from']:.5f})/{x['to'] - x['from']:.5f},0,1)"
+    k = f"({x['k0']:.4f}+{x['k1'] - x['k0']:.4f}*{p}*{p}*(3-2*{p}))"
+    left, top = f"{x['x']:.4f}*W*(1-1/{k})", f"{x['y']:.4f}*H*(1-1/{k})"
+    return (f",perspective=x0='{left}':y0='{top}':x1='{left}+W/{k}':y1='{top}':x2='{left}':y2='{top}+H/{k}':"
+            f"x3='{left}+W/{k}':y3='{top}+H/{k}':eval=frame:interpolation=cubic")
+
+
+def write_gain(gain, out):
+    """Loudness over time, 20 values a second, as a sound that music is multiplied with."""
+    fine = 50  # 1000 samples a second
+    points = array("h", (round(32767 * (a + (b - a) * i / fine)) for a, b in zip(gain, gain[1:] + gain[-1:]) for i in range(fine)))
+    if sys.byteorder == "big":
+        points.byteswap()
+    Path(out).write_bytes(points.tobytes())
+
+
+def mix(layers, work):
+    """Music and the sound of videos on top, joined with the main sound. Returns (inputs, graph) or None."""
     heard = [x for x in layers if x["kind"] == "video" and x.get("volume") and x.get("audio")]
-    if not heard:
+    music = [x for x in layers if x["kind"] == "music"]
+    if not heard and not music:
         return None
     inputs, graph = [], []
     for n, layer in enumerate(heard, 2):  # inputs 0 and 1 are the finished picture and the main sound
         inputs.extend(["-ss", f"{layer['src']:.4f}", "-t", f"{layer['to'] - layer['from']:.4f}", "-i", layer["source"]])
         graph.append(f"[{n}:a:0]aresample=48000,aformat=channel_layouts=stereo,volume={layer['volume'] / 100:.3f},"
                      f"afade=t=in:d=0.02,adelay={round(layer['from'] * 1000)}:all=1[a{n}]")
-    names = "".join(f"[a{n}]" for n in range(2, 2 + len(heard)))
-    graph.append(f"[1:a]{names}amix=inputs={len(heard) + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=0[sound]")
+    count = len(heard)
+    for i, layer in enumerate(music):
+        n, m, seconds = 2 + count, 2 + len(heard) + 2 * i, layer["to"] - layer["from"]
+        write_gain(layer["gain"], work / f"gain{i}.raw")
+        inputs.extend(["-stream_loop", "-1", "-ss", f"{layer['src']:.4f}", "-t", f"{seconds:.4f}", "-i", layer["source"],
+                       "-f", "s16le", "-ar", "1000", "-ac", "1", "-i", f"gain{i}.raw"])
+        shape = "aresample=48000,aformat=sample_fmts=fltp"
+        graph.append(f"[{m}:a:0]{shape}:channel_layouts=stereo,volume={layer['volume'] / 100:.3f}[t{i}];[{m + 1}:a]{shape},pan=stereo|c0=c0|c1=c0[g{i}]")
+        graph.append(f"[t{i}][g{i}]amultiply,adelay={round(layer['from'] * 1000)}:all=1[a{n}]")
+        count += 1
+    names = "".join(f"[a{n}]" for n in range(2, 2 + count))
+    graph.append(f"[1:a]{names}amix=inputs={count + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=0[sound]")
     return inputs, ";".join(graph)
