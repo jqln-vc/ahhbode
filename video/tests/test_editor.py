@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -446,6 +447,15 @@ class LocalServer(unittest.TestCase):
         self.assertEqual(picker.split("C:\\\0one.mp4\0two.mov\0\0"), ["C:\\one.mp4", "C:\\two.mov"])
         self.assertEqual(picker.split("\0\0"), [])
 
+
+
+class Page(unittest.TestCase):
+    def test_no_name_is_used_by_two_scripts(self):
+        """The scripts share one global scope, so a second script with the same name would not run at all."""
+        web, owner = Path(server.__file__).parent / "web", {}
+        for name in re.findall(r'<script src="([^"]+)"', (web / "index.html").read_text(encoding="utf-8")):
+            for word in re.findall(r"^(?:async )?(?:const|let|class|function\*?) (\w+)", (web / name).read_text(encoding="utf-8"), re.M):
+                self.assertIn(owner.setdefault(word, name), (name,), word)
 
 
 class OwnVersions(unittest.TestCase):

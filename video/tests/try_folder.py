@@ -232,11 +232,6 @@ def use():
     time.sleep(6)
     check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
     marks = taskbar_facts()
-    from PIL import ImageGrab  # temporary: the taskbar as text, to look at it from the log
-    import base64, io
-    shot, raw = ImageGrab.grab(), io.BytesIO()
-    shot.crop((0, shot.height - 60, shot.width, shot.height)).save(raw, "PNG")
-    print("TASKBAR", base64.b64encode(raw.getvalue()).decode())
     check("its windows belong to the shortcut in the taskbar", all(m["id"] == facts["id"] and m["id"].startswith("Ahhbode.Video.") and m["name"] == "Ahhbode Video"
           and str(FOLDER) in m["command"] and str(FOLDER) in m["icon"] for m in marks), str(marks))
 
