@@ -741,6 +741,9 @@ class Stream:
         fill = (self.pattern_gradient(s.fill_pattern) if s.fill_pattern else s.fill) if mode in (0, 2) else None
         node = {"id": self.r.new_id(), "type": "text", "text": run["text"].rstrip() or run["text"], "size": round(size, 3), "m": tidy(run["m"], 5), "fill": fill, "stroke": s.stroke if mode in (1, 2) else None,
                 "d": to_svg(local), "box": tidy([0, -size * .8, run["width"] * size, size * .22]), "opacity": 1}
+        gaps = sorted(q - p - font.width(code) for (code, p), (_, q) in zip(run["pieces"], run["pieces"][1:]))
+        if gaps and .002 < abs(gaps[len(gaps) // 2]) < .8:  # stays when the words change
+            node["tracking"] = round(gaps[len(gaps) // 2] * 1000)
         if font.embedded:
             hexes, last, end = [], None, 0.0
             wide = 4 if font.wide else 2
@@ -753,7 +756,7 @@ class Stream:
             node["font"] = {"name": clean(font.name), "inside": self.r.font_key(font)}
             node["codes"] = hexes
         else:
-            import fonts
+            from text import fonts
             info = fonts.LIST[font.system]
             node["font"] = {"name": f"{info['family']} {info['style']}", "key": font.system}
             if not font.exact:

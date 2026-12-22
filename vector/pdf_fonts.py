@@ -12,7 +12,7 @@ from fontTools.encodings.StandardEncoding import StandardEncoding
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
-import fonts
+from text import fonts
 from shapes import Pen
 
 
@@ -207,13 +207,13 @@ class PdfFont:
             return self.widths[code] / 1000
         if not self.widths and self.system:
             glyph = self._system_glyph(code)
-            font, _, em = fonts.load(self.system)
-            return font["hmtx"][glyph][0] / em if glyph else .5
+            face = fonts.face(self.system)
+            return face.font["hmtx"][glyph][0] / face.em if glyph else .5
         return self.missing / 1000
 
     def _system_glyph(self, code):
         letters = self.unicode(code)
-        return (fonts.load(self.system)[0].getBestCmap() or {}).get(ord(letters[0])) if letters else None
+        return fonts.face(self.system).cmap.get(ord(letters[0])) if letters else None
 
     def _glyph(self, code):
         if self.system:
@@ -251,8 +251,8 @@ class PdfFont:
             if glyph is None:
                 self.cache[code] = []
             elif self.system:
-                em = fonts.load(self.system)[2]
-                self.cache[code] = [{"closed": p["closed"], "p": [[v / em for v in a] for a in p["p"]]} for p in fonts.outline(self.system, glyph)]
+                face = fonts.face(self.system)
+                self.cache[code] = face.outline(face.font.getGlyphID(glyph))
             else:
                 pen = Pen((1 / self.em, 0, 0, 1 / self.em, 0, 0))
                 try:

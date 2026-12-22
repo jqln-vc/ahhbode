@@ -5,6 +5,10 @@ Comfortaa and Nunito fonts, SIL Open Font License 1.1. Texts are in web/fonts.
 Print profile "ISO Coated v2 300% (basICColor)" by basICColor GmbH, zlib license, and the reader for Photoshop
   files, ag-psd, MIT License, both in ../shared/files.
 
+Word division patterns in ../shared/text/hyphens, from the project hyph-utf8, https://www.hyphenation.org/tex. The full notices stand at
+  the top of each file. Ukrainian: Maksym Polyakov, 1998 to 2001. English: Gerard D.C. Kuiken, 1990 to 2005. Portuguese: Pedro J.
+  de Rezende, J. Joao Dias Almeida and others.
+
 Downloaded into the app's folder at the first start, from https://pypi.org:
   pikepdf, Mozilla Public License 2.0, with qpdf, Apache License 2.0
   pypdfium2, Apache License 2.0 or BSD 3-Clause, with PDFium, BSD 3-Clause
@@ -12,12 +16,19 @@ Downloaded into the app's folder at the first start, from https://pypi.org:
   uharfbuzz, Apache License 2.0, with HarfBuzz, MIT License
   skia-pathops, BSD 3-Clause, with parts of Skia, BSD 3-Clause
   Pillow, MIT-CMU License, with Little CMS, MIT License
-  vtracer, MIT License (also offered under Apache License 2.0)
+  NumPy and SciPy, BSD 3-Clause, with OpenBLAS, BSD 3-Clause, and parts of the GCC runtime library, GPL 3.0 with the
+    GCC Runtime Library Exception
   lxml, BSD 3-Clause
   zstandard, BSD 3-Clause, with Zstandard, BSD 3-Clause
 
 What newer versions of Illustrator write into their files is described in the notes of the npm package "ai-file" by Lucas
   Goncalves, MIT License. ai_native.py follows these notes. No code was taken from it.
 
-The smoothing of freehand lines follows Philip J. Schneider, "An Algorithm for Automatically Fitting Digitized
+Image Trace is written for this app and follows published methods: Nobuyuki Otsu, 1979 (dark and light), T. Y. Zhang and
+  C. Y. Suen, 1984 (lines along the middle), Kaiming He, Jian Sun and Xiaoou Tang, 2010 (quiet areas in photographs).
+
+Dividing words follows Franklin M. Liang, "Word Hy-phen-a-tion by Com-put-er", 1983. Choosing the lines of a paragraph follows
+  Donald E. Knuth and Michael F. Plass, "Breaking Paragraphs into Lines", 1981.
+
+The smoothing of freehand lines and of traced edges follows Philip J. Schneider, "An Algorithm for Automatically Fitting Digitized
   Curves", Graphics Gems, 1990.

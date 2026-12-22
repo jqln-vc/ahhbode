@@ -1,8 +1,7 @@
-"""Combining shapes, and turning pictures into shapes."""
+"""Combining shapes, outlines of lines, and SVG paths."""
 import re
 
 import pathops
-from PIL import Image
 
 from shapes import Pen
 
@@ -85,55 +84,3 @@ def any_path(d):
     pen = Pen()
     parse_path(d, pen)
     return pen.parts
-
-
-def straighten(part):
-    """Curves that are really straight lines become straight lines, and points in the middle of a line go."""
-    p, off = part["p"], lambda a, b, q: abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / (((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** .5 or 1)
-    for a, b in zip(p, p[1:] + p[:1]):
-        if off(a, b, a[4:6]) < .05 and off(a, b, b[2:4]) < .05:
-            a[4:6], b[2:4] = a[:2], b[:2]
-    corner = lambda q: q[2:4] == q[:2] == q[4:6]
-    kept = [q for i, q in enumerate(p) if not (corner(q) and p[i - 1][4:6] == p[i - 1][:2] and p[(i + 1) % len(p)][2:4] == p[(i + 1) % len(p)][:2] and off(p[i - 1], p[(i + 1) % len(p)], q) < .02)]
-    return {"closed": True, "p": kept if len(kept) > 2 else p}
-
-
-def trace(path, colors=8, detail=50, smooth=True):
-    """[{shape, fill}] in points of a picture of the size it has. One color gives a black and white drawing."""
-    import vtracer
-    with Image.open(path) as picture:
-        rgba = picture.convert("RGBA")
-    limit = 1600
-    if max(rgba.size) > limit:
-        rgba.thumbnail((limit, limit), Image.LANCZOS)
-    flat = Image.new("RGBA", rgba.size, "white")
-    flat.alpha_composite(rgba)
-    flat = flat.convert("RGB")
-    if colors <= 1:
-        grey = flat.convert("L")
-        # The line between dark and light lies where it separates the two groups best (Otsu, 1979).
-        counts = grey.histogram()
-        total, everything = sum(counts), sum(i * c for i, c in enumerate(counts))
-        best, cut, dark, dark_sum = -1, 128, 0, 0
-        for i, c in enumerate(counts):
-            dark, dark_sum = dark + c, dark_sum + i * c
-            if 0 < dark < total:
-                spread = dark * (total - dark) * (dark_sum / dark - (everything - dark_sum) / (total - dark)) ** 2
-                if spread > best:
-                    best, cut = spread, i
-        flat = grey.point(lambda v: 0 if v <= cut else 255).convert("RGB")
-    else:
-        flat = flat.quantize(colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert("RGB")
-    speck = max(1, round((100 - detail) / 100 * 14))
-    settings = vtracer.Config(mode="spline" if smooth else "polygon", filter_speckle=speck, color_precision=8, layer_difference=0, path_precision=2, optimize=0)
-    text = vtracer.convert_pixels(flat.convert("RGBA").tobytes(), *flat.size, settings)
-    out = []
-    for tag in re.findall(r"<path[^>]*>", text):
-        d, fill = re.search(r'\bd="([^"]*)"', tag)[1], re.search(r'fill="(#[0-9A-Fa-f]{6})"', tag)[1].lower()
-        move = re.search(r'translate\((-?[\d.]+)[ ,]+(-?[\d.]+)\)', tag)
-        shape = [straighten(p) for p in from_svg_path(d, *(float(v) for v in move.groups()) if move else (0, 0))]
-        if colors <= 1 and fill != "#000000" and not out:
-            continue  # the paper
-        if shape:
-            out.append({"shape": shape, "fill": fill})
-    return out, rgba.size
