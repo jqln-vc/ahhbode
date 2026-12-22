@@ -26,7 +26,7 @@ Without step 4 everything except the chat works.
 
 The editor opens at http://127.0.0.1:8420. Closing the terminal window stops it. Close it before updating.
 
-The project, previews, and exports are kept in `data/`, which Git ignores, so an update does not touch them. To keep work from an earlier zip version, close the editor and move that version's `data` folder here before the first start.
+The project, previews, and exports are kept in `data/`, which Git ignores, so an update does not touch them.
 
 ## Opening recordings
 
@@ -65,7 +65,7 @@ Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in 
 
 ## Looks around the speaker
 
-The "Looks" tab can put a title behind the speaker, leave color only on them, cut them out of paper, or draw around them. Click one to put it at the playhead, then change its color and words under "Adjust". A small clip is prepared for the preview; the export draws the same look in full size. The first use downloads about 16 MB (Google's selfie multiclass model, Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter). Everything runs on this computer.
+The "Looks" tab can put a title behind the speaker, leave color only on them, cut them out of paper, draw around them, or let colored bands move with the voice. Click one to put it at the playhead, then change its color and words under "Adjust". A small clip is prepared for the preview; the export draws the same look in full size. The first use downloads about 16 MB (Google's selfie multiclass model, Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter). Everything runs on this computer.
 
 ## Movement and sound
 
@@ -75,7 +75,6 @@ The "Looks" tab can put a title behind the speaker, leave color only on them, cu
 
 ## Experiments
 
-- **Voice ribbon** ("Looks"): colored bands behind the speaker that move with the voice.
 - **Living photos**: "Bring it to life" on an added picture. Near parts move more than far ones. The first use downloads about 95 MB (Depth Anything V2 Small, Apache 2.0, https://github.com/DepthAnything/Depth-Anything-V2).
 - **Drawing** ("Add"): Claude answers once with a short list of shapes. The page paints and moves them, so using a drawing again costs no tokens.
 - **New music** ("Add", "Music"): made on this computer by ACE-Step 1.5 (MIT, https://github.com/ace-step/ACE-Step-1.5). It is a separate program and needs a graphics card. Start it with `start_api_server.bat` and keep it open. The editor only talks to `127.0.0.1:8001`; `EDITOR_ACE_STEP` changes the address.
@@ -104,13 +103,13 @@ The first transcription offers to download a Whisper model. English and Portugue
 | --- | --- |
 | `server.py` | Serves the page and saves the project, on this computer only |
 | `engine.py` | FFmpeg and Whisper work |
-| `overlays.py` | Draws captions, text, pictures, and a second video into an export |
+| `overlays.py` | Draws captions, text, pictures, drawings, a second video, and zooms into an export, and mixes music |
 | `looks.py` | Finds the speaker and draws the looks around them |
 | `faces.py`, `shorts.py` | Finding the speaker's face, for zooms and the vertical frame |
 | `thumbs.py`, `person.py` | Good moments for a thumbnail, and cutting out the person |
 | `living.py`, `music.py` | Living photos, and the connection to ACE-Step |
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
-| `models.py` | Extra downloads. The editor always asks first |
+| `models.py` | Extra downloads for single features. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
 | `extras.py` | Speech models and NVIDIA libraries, downloaded when first needed |
 | `desktop.py`, `picker.py` | The installed Windows program: its window and its file window |
