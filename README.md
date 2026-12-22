@@ -38,7 +38,7 @@ Cutting can start at once. The waveform and thumbnails appear while you work. If
 
 The terminal window says what is used, for example "Previews and exports use the NVIDIA graphics card. Transcription uses the processor." Export and previews need only a current graphics driver, and fall back to the processor if the card fails.
 
-Transcription on an NVIDIA card also needs two NVIDIA libraries. faster-whisper points to this archive for Windows: https://github.com/Purfview/whisper-standalone-win/releases/tag/libs. Take the CUDA 12 version with cuDNN 9, create a folder named `gpu` beside `server.py`, and put the `.dll` files in it.
+Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the editor offers them together with the speech model, before the first transcription.
 
 ## Shortcuts, the same as in CapCut where both exist
 
@@ -82,7 +82,7 @@ The "Looks" tab can put a title behind the speaker, leave color only on them, cu
 
 ## Transcription
 
-The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
+The first transcription offers to download a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
 
 ## Files
 
@@ -97,9 +97,25 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
 | `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
+| `extras.py` | Speech models and NVIDIA libraries, downloaded when first needed |
+| `desktop.py`, `picker.py` | The installed Windows program: its window and its file window |
+| `packaging/` | Builds and tries the installer |
 | `web/` | The page |
 | `tests/` | Checks for the engine and the local server. Run `python -m unittest discover tests` |
 | `data/` | Thumbnails, light previews, the project, and exports. Created on first use |
+
+## The installer, for someone who should never see a terminal
+
+`VideoEditorSetup.exe` contains Python, FFmpeg, and the editor. It needs no administrator password, adds an icon to the desktop and the Start menu, and opens the editor in its own window without a terminal. Two large parts are fetched only when they are first used, after a question and with a progress bar: speech to text, and Claude Code with its sign-in in the browser. On a computer with an NVIDIA card, the speech download includes NVIDIA's libraries, so nothing has to be copied by hand.
+
+To make one: on GitHub open Actions, `installer`, Run workflow, and enter a version number. The finished run has the file under Artifacts. The same run installs it on a clean Windows machine and uses it. A newer installer updates an older one and keeps projects and downloads.
+
+| Kept in | What |
+| --- | --- |
+| `%LOCALAPPDATA%\VideoEditor` | The project, previews, speech models, and `log.txt` for finding problems |
+| `Videos\Video editor` | Exported videos |
+
+The installer has no code signature, so Windows shows "Windows protected your PC" when it was downloaded from the internet. Microsoft Store distribution avoids this: https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation
 
 ## Before handing it to someone else
 

@@ -6,12 +6,19 @@ example an API key) can replace `ask` without touching the editor.
 The unmodified Claude Code program that the person installed and signed in to
 is started once per request. This file never reads or stores credentials.
 """
+import atexit
 import base64
 import json
 import os
+import platform
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
+from pathlib import Path
+
+import extras
 
 MODEL = os.environ.get("EDITOR_CLAUDE_MODEL", "sonnet")
 EFFORT = os.environ.get("EDITOR_CLAUDE_EFFORT", "low")
@@ -50,8 +57,65 @@ class ClaudeError(Exception):
         self.kind = kind
 
 
+def program():
+    """Claude Code, also when it was installed a moment ago and the search path does not list it yet."""
+    own = Path.home() / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
+    return shutil.which("claude") or (str(own) if own.is_file() else None)
+
+
 def available():
-    return shutil.which("claude") is not None
+    return program() is not None
+
+
+def status():
+    """What the page needs to offer the next step. Reads only whether there is a sign-in, never the sign-in itself."""
+    if not available():
+        return {"installed": False, "signed_in": False}
+    try:
+        run = subprocess.run([program(), "auth", "status"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        signed_in = bool(json.loads(run.stdout).get("loggedIn"))
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        signed_in = False
+    return {"installed": True, "signed_in": signed_in}
+
+
+RELEASES = "https://downloads.claude.ai/claude-code-releases"
+
+
+def install(report):
+    """The same steps as Anthropic's own Windows installer (https://claude.ai/install.ps1), without a terminal:
+    get the current version from Anthropic, check it, and let it install itself. The program is not changed."""
+    if sys.platform != "win32":
+        raise ClaudeError("missing", "Install Claude Code from https://code.claude.com/docs/en/setup")
+    kind = "win32-arm64" if platform.machine().upper() == "ARM64" else "win32-x64"
+    version = extras.read(f"{RELEASES}/latest").strip()
+    if not re.fullmatch(r"\d+\.\d+\.\d+(-\S+)?", version):
+        raise ClaudeError("failed", "Anthropic's download service did not answer as expected. Please try again later.")
+    facts = json.loads(extras.read(f"{RELEASES}/{version}/manifest.json"))["platforms"][kind]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        setup = extras.download(f"{RELEASES}/{version}/{kind}/claude.exe", Path(folder) / "claude.exe", facts["checksum"],
+                                lambda done: report(min(0.95, 0.95 * done / facts.get("size", 250_000_000))))
+        run = subprocess.run([str(setup), "install", "latest"], capture_output=True, text=True, encoding="utf-8", timeout=600)
+    if not available():
+        raise ClaudeError("failed", "Claude Code could not be installed. " + (run.stderr or run.stdout or "").strip()[-200:])
+
+
+LOGIN = []
+
+
+def login():
+    """Start Claude Code's own sign-in. It opens Anthropic's page in the browser and keeps the result to itself."""
+    cancel_login()
+    LOGIN.append(subprocess.Popen([program(), "auth", "login", "--claudeai"], stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+
+
+def cancel_login():
+    while LOGIN:
+        LOGIN.pop().kill()
+
+
+atexit.register(cancel_login)
 
 
 def _command(system_file):
@@ -59,7 +123,7 @@ def _command(system_file):
     # editor does not need and which cost thousands of tokens per session.
     # --bare is not used: it ignores the subscription sign-in.
     return [
-        shutil.which("claude"), "-p",
+        program(), "-p",
         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         "--tools", "", "--strict-mcp-config", "--setting-sources", "",
         "--disable-slash-commands", "--no-session-persistence",

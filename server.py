@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import claude_link
 import engine
+import extras
 import faces
 import living
 import looks
@@ -28,15 +29,17 @@ import stock
 import translate
 
 ROOT = Path(__file__).resolve().parent
-WEB, DATA = ROOT / "web", ROOT / "data"
+WEB, DATA = ROOT / "web", extras.DATA
+EXPORTS = Path(os.environ.get("EDITOR_EXPORTS") or DATA / "exports")
 PORT = 8420
 models.FOLDER = DATA / "models"
 looks.CACHE = DATA / "cache"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".woff2": "font/woff2", ".jpg": "image/jpeg", ".json": "application/json", ".mp4": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm",
-         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp",
+         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp",
          ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac"}
 LOCK, PREVIEWS, DIALOG = threading.Lock(), threading.Semaphore(1), threading.Lock()
+SHOW = [lambda: {"ok": False}]  # desktop.py adds a way to open one more window
 JOBS, WORK = {}, {}  # WORK: background steps per recording, {id: {step: {"progress", "left"}}}
 VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts")
 PICTURES = (".png", ".jpg", ".jpeg", ".webp")
@@ -171,10 +174,6 @@ def add_recording(name, path=None, copied=None):
 PICKER = """
 import json, sys, tkinter
 from tkinter import filedialog
-try:
-    import ctypes; ctypes.windll.shcore.SetProcessDpiAwareness(1)
-except Exception:
-    pass
 root = tkinter.Tk(); root.withdraw(); root.attributes("-topmost", True)
 kinds = [("Videos", " ".join("*" + k for k in sys.argv[1:])), ("All files", "*.*")]
 print(json.dumps(filedialog.askopenfilenames(parent=root, title="Choose recordings", filetypes=kinds) or []))
@@ -185,8 +184,9 @@ def pick(body):
     """Open the system's own file window. The page never sends a path, so it cannot open other files."""
     if not DIALOG.acquire(blocking=False):
         raise RuntimeError("The file window is already open. It may be behind this one.")
+    code = [str(ROOT / "picker.py")] if sys.platform == "win32" else ["-c", PICKER]
     try:
-        done = subprocess.run([sys.executable, "-c", PICKER, *VIDEOS], capture_output=True, text=True)
+        done = subprocess.run([sys.executable, *code, *VIDEOS], capture_output=True, text=True)
     finally:
         DIALOG.release()
     if done.returncode:
@@ -464,11 +464,11 @@ def export_job(body):
     name = (re.sub(r"[^\w\- ]", "", body.get("name", "")).strip() or "video") + ".mp4"
 
     def work(progress):
-        (DATA / "exports").mkdir(parents=True, exist_ok=True)
+        EXPORTS.mkdir(parents=True, exist_ok=True)
         media = {k: dict(v, source=source_of(v)) for k, v in MEDIA.items()}
         with tempfile.TemporaryDirectory(dir=DATA) as folder:
-            engine.export(segments, media, Path(folder), DATA / "exports" / name, progress, layers, captions)
-        return {"name": name, "path": str(DATA / "exports" / name)}
+            engine.export(segments, media, Path(folder), EXPORTS / name, progress, layers, captions)
+        return {"name": name, "path": str(EXPORTS / name)}
     return dict(start_job(work), device=engine.CARDS[engine.encoder()])
 
 
@@ -499,6 +499,25 @@ def transcribe_job(body):
         save_meta(item)
         return {"transcript": item["transcript"], "language": item["language"]}
     return start_job(work)
+
+
+def speech(body):
+    """What transcription in this language still has to download, and the download itself."""
+    model = engine.whisper_model(body.get("language"))
+    if not body.get("get"):
+        return {"need": extras.speech_needs(model)}
+    return start_job(lambda progress: extras.get_speech(model, progress))
+
+
+def claude_setup(body):
+    """Steps the person starts with a button: get Claude Code from Anthropic, then sign in on Anthropic's page."""
+    if body.get("do") == "install":
+        return start_job(claude_link.install)
+    if body.get("do") == "login":
+        claude_link.login()
+    if body.get("do") == "cancel":
+        claude_link.cancel_login()
+    return claude_link.status()
 
 
 def chat(body):
@@ -623,7 +642,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/stock":
             return self.reply({"key": bool(settings().get("pexels"))})
         if path.startswith("/exports/"):
-            return self.send_file(DATA / "exports", path[9:], download=True)
+            return self.send_file(EXPORTS, path[9:], download=True)
         self.send_file(WEB, path.lstrip("/") or "index.html")
 
     def receive(self, path):
@@ -684,7 +703,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face, "/api/living": living_job, "/api/music": music_job, "/api/draw": draw}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face, "/api/living": living_job, "/api/music": music_job, "/api/draw": draw,
+                      "/api/speech": speech, "/api/claude": claude_setup, "/api/show": lambda body: SHOW[-1]()}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:
@@ -700,10 +720,14 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"error": str(error)}, 400)
 
 
-def main():
-    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        sys.exit("FFmpeg is needed. Windows: winget install Gyan.FFmpeg   Mac: brew install ffmpeg")
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+class Server(ThreadingHTTPServer):
+    # On Windows, "reuse" would let two programs share the port without an error.
+    allow_reuse_address = sys.platform != "win32"
+
+
+def start(port=PORT):
+    """Open the port and pick up unfinished background work. The caller then runs `serve_forever`."""
+    server = Server(("127.0.0.1", port), Handler)
 
     def look():  # before it is needed, and visible in this window
         print(f"Previews and exports use the {engine.CARDS[engine.encoder()]}. "
@@ -713,6 +737,13 @@ def main():
         start_steps(item)
     for old in (DATA / "assets").glob("t*.*"):
         old.unlink(missing_ok=True)
+    return server
+
+
+def main():
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        sys.exit("FFmpeg is needed. Windows: winget install Gyan.FFmpeg   Mac: brew install ffmpeg")
+    server = start()
     url = f"http://127.0.0.1:{PORT}/"
     print(f"Editor ready at {url}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv:

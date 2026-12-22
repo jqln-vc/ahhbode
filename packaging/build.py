@@ -1,0 +1,68 @@
+"""Builds the Windows installer. GitHub runs this on a Windows machine: see .github/workflows/installer.yml
+
+    python packaging/build.py 2.1.0
+
+Every downloaded piece has a fixed version and checksum. The result is dist/VideoEditorSetup.exe.
+"""
+import hashlib
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK, APP = ROOT / "build", ROOT / "build" / "app"
+PYTHON = ("https://www.python.org/ftp/python/3.13.17/python-3.13.17-embeddable-amd64.zip",
+          "0ba1ee4bfcbdc3a559d27e2e9ce76d04a7839947a23f46375872c755c0d463b8")
+FFMPEG = ("https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+          "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd")
+INNO = Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe")
+NOT_NEEDED = ("tests/", "packaging/", ".github/", ".git", "CLAUDE.md", "README.md", "requirements.txt")
+
+
+def fetch(piece):
+    url, sha256 = piece
+    out = WORK / url.rsplit("/", 1)[1]
+    if not out.exists():
+        urllib.request.urlretrieve(url, out)
+    found = hashlib.sha256(out.read_bytes()).hexdigest()
+    if found != sha256:
+        sys.exit(f"{out.name} does not match its checksum: {found}")
+    return out
+
+
+def main(version):
+    shutil.rmtree(APP, ignore_errors=True)
+    for folder in ("python", "editor", "ffmpeg", "licenses"):
+        (APP / folder).mkdir(parents=True)
+
+    zipfile.ZipFile(fetch(PYTHON)).extractall(APP / "python")
+    # This file is Python's whole search path, so nothing else on the computer can interfere.
+    next((APP / "python").glob("python3*._pth")).write_text("python313.zip\n.\nLib\\site-packages\n..\\editor\nimport site\n")
+    packages = APP / "python" / "Lib" / "site-packages"
+    subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--only-binary=:all:", "--platform", "win_amd64",
+                    "--python-version", "3.13", "--implementation", "cp", "--target", packages, "-r", ROOT / "requirements.txt"], check=True)
+
+    with zipfile.ZipFile(fetch(FFMPEG)) as pack:
+        for entry in pack.namelist():
+            name = entry.rsplit("/", 1)[-1]
+            if name in ("ffmpeg.exe", "ffprobe.exe"):
+                (APP / "ffmpeg" / name).write_bytes(pack.read(entry))
+            elif name.upper().startswith(("LICENSE", "README")):
+                (APP / "licenses" / f"ffmpeg-{name}").write_bytes(pack.read(entry))
+    shutil.copy(APP / "python" / "LICENSE.txt", APP / "licenses" / "python-LICENSE.txt")
+    shutil.copy(ROOT / "packaging" / "THIRD_PARTY.txt", APP / "licenses")
+
+    listed = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    for name in listed:
+        if not name.startswith(NOT_NEEDED) and not name.endswith(".bat"):
+            (APP / "editor" / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, APP / "editor" / name)
+    subprocess.run([APP / "python" / "python.exe", "-m", "compileall", "-q", APP / "editor", packages], check=False)
+    subprocess.run([INNO, "/Qp", f"/DVersion={version}", ROOT / "packaging" / "installer.iss"], check=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

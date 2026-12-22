@@ -1,4 +1,5 @@
 """Checks for the engine and the local server. Run: python -m unittest discover tests"""
+import hashlib
 import importlib.util
 import json
 import os
@@ -16,8 +17,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("EDITOR_ENCODER", "libx264")
 import engine
+import extras
 import looks
 import overlays
+import picker
 import server
 
 RATE, FRAMES, W, H = 25, 1700, 384, 64
@@ -175,6 +178,24 @@ class LocalServer(unittest.TestCase):
         self.assertEqual(self.status("/api/state", Origin="http://example.test"), 403)
         self.assertEqual(self.status("/..%2fserver.py"), 404)
         self.assertEqual(self.status("/media/..%2f..%2fserver.py"), 404)
+
+    def test_an_interrupted_download_continues_and_is_checked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page = (server.WEB / "app.js").read_bytes()
+            out, url = Path(folder) / "app.js", f"http://127.0.0.1:{self.server.server_address[1]}/app.js"
+            (Path(folder) / "app.js.part").write_bytes(page[:1000])
+            seen = []
+            extras.download(url, out, hashlib.sha256(page).hexdigest(), seen.append)
+            self.assertEqual(out.read_bytes(), page)
+            self.assertEqual(seen[-1], len(page))
+            with self.assertRaises(RuntimeError):
+                extras.download(url, Path(folder) / "wrong", "0" * 64)
+            self.assertEqual([p.name for p in Path(folder).iterdir()], ["app.js"])
+
+    def test_file_window_answers(self):
+        self.assertEqual(picker.split("C:\\a b\\one.mp4\0\0\0"), ["C:\\a b\\one.mp4"])
+        self.assertEqual(picker.split("C:\\\0one.mp4\0two.mov\0\0"), ["C:\\one.mp4", "C:\\two.mov"])
+        self.assertEqual(picker.split("\0\0"), [])
 
 
 if __name__ == "__main__":

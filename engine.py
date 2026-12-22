@@ -13,6 +13,7 @@ from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 
+import extras
 
 # Encoders in order of preference: settings for the light preview, then for the export.
 ENCODERS = {
@@ -227,6 +228,11 @@ def contact_sheet(shots, out):
     return Path(out).read_bytes()
 
 
+def whisper_model(language):
+    """The model for a language. See `transcribe` for the reason."""
+    return os.environ.get("EDITOR_WHISPER_MODEL") or ("small" if language in ("en", "pt") else "turbo")
+
+
 def transcribe(source, duration, language, progress):
     """Speech to timed words, on this computer.
 
@@ -235,11 +241,11 @@ def transcribe(source, duration, language, progress):
     Ukrainian and automatic detection use the larger turbo model.
     """
     from faster_whisper import WhisperModel
-    name = os.environ.get("EDITOR_WHISPER_MODEL") or ("small" if language in ("en", "pt") else "turbo")
+    name = whisper_model(language)
 
     def attempt(device):
         lines = []
-        model = WhisperModel(name, device=device, compute_type="auto")
+        model = WhisperModel(extras.model_path(name) or name, device=device, compute_type="auto")
         options = {"language": language or None, "word_timestamps": True, "vad_filter": True}
         if device == "cuda":  # several passages at once
             from faster_whisper import BatchedInferencePipeline
@@ -269,10 +275,10 @@ def whisper_card():
         names = ("libcublas.so.12", "libcudnn.so.9")
         if sys.platform == "win32":
             names = ("cublas64_12.dll", "cudnn64_9.dll")
-            extra = Path(__file__).resolve().parent / "gpu"
-            if extra.is_dir():
-                os.add_dll_directory(str(extra))
-                os.environ["PATH"] = f"{extra}{os.pathsep}{os.environ['PATH']}"
+            for extra in (extras.ROOT / "gpu", extras.GPU):
+                if extra.is_dir():
+                    os.add_dll_directory(str(extra))
+                    os.environ["PATH"] = f"{extra}{os.pathsep}{os.environ['PATH']}"
         for library in names:
             ctypes.CDLL(library)
         return True
