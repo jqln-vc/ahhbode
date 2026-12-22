@@ -114,7 +114,7 @@ def move_text(layer, axis):
     return {"slide": f"-0.06*W*{away}", "rise": f"0.05*H*{away}"}[layer["move"]] if (layer["move"], axis) in (("slide", "x"), ("rise", "y")) else "0"
 
 
-def draw(work, name, base, layers, captions, start, frames, rate, width, height):
+def draw(work, name, base, layers, captions, start, frames, rate, width, height, pixels="yuv420p"):
     """Inputs and a filter graph that put the layers over `base`, a filter chain ending at the main picture.
 
     Returns (inputs, graph). The graph's result is labelled [out]. Every clock inside it runs in finished-video seconds.
@@ -151,9 +151,11 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
                      f"setpts=N/({rate})/TB+{begin:.6f}/TB,")
         elif layer["kind"] == "video":
             inputs.extend(["-stream_loop", "-1"] if layer.get("loop") else [])
-            inputs.extend(["-ss", f"{(layer['src'] + begin - layer['from']) % (layer.get('loop') or 1e9):.4f}", "-t", f"{end - begin + 0.5:.4f}", "-i", layer["source"]])
+            where, first = engine.reading(layer, layer["source"], (layer["src"] + begin - layer["from"]) % (layer.get("loop") or 1e9), end - begin + 0.5)
+            inputs.extend(where)
             clock_in = f"setpts=N/({rate})/TB+{begin:.6f}/TB"
-            chain = (f"[{count}:v]fps={rate},scale=in_color_matrix={layer['matrix']}:out_color_matrix=bt709:out_range=tv,{clock_in},")
+            chain = (f"[{count}:v]{first}fps={rate}:start_time=0,{engine.ordinary(layer, box(layer["box"])[2:])}scale=in_color_matrix={layer['matrix']}:out_color_matrix=bt709:out_range=tv,"
+                     f"{engine.VIDEO},{engine.TAGS},{clock_in},")
         else:
             inputs.extend(["-loop", "1", "-framerate", str(rate), "-i", layer["source"]])
             chain = f"[{count}:v]scale=out_color_matrix=bt709:out_range=tv,{clocked},"
@@ -180,7 +182,7 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
         if not fonts.exists():
             shutil.copytree(FONTS, fonts, ignore=lambda _, names: [x for x in names if not x.endswith(".ttf")], dirs_exist_ok=True)
         text = f"subtitles={name}.ass:fontsdir=fonts"
-    graph.append(f"[{last}]{text},setpts=N/({rate})/TB,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[out]")
+    graph.append(f"[{last}]{text},setpts=N/({rate})/TB,scale=out_color_matrix=bt709:out_range=tv,format={pixels},{engine.TAGS}[out]")
     return inputs, ";".join(graph)
 
 
@@ -217,8 +219,9 @@ def mix(layers, work):
         return None
     inputs, graph = [], []
     for n, layer in enumerate(heard, 2):  # inputs 0 and 1 are the finished picture and the main sound
-        inputs.extend(["-ss", f"{layer['src']:.4f}", "-t", f"{layer['to'] - layer['from']:.4f}", "-i", layer["source"]])
-        graph.append(f"[{n}:a:0]aresample=48000,aformat=channel_layouts=stereo,volume={layer['volume'] / 100:.3f},"
+        where, first = engine.reading(layer, layer["source"], layer["src"], layer["to"] - layer["from"], sound=True)
+        inputs.extend(where)
+        graph.append(f"[{n}:a:0]{first}{engine.STEADY},aresample=48000,aformat=channel_layouts=stereo,volume={layer['volume'] / 100:.3f},"
                      f"afade=t=in:d=0.02,adelay={round(layer['from'] * 1000)}:all=1[a{n}]")
     count = len(heard)
     for i, layer in enumerate(music):
@@ -227,7 +230,7 @@ def mix(layers, work):
         inputs.extend(["-stream_loop", "-1", "-ss", f"{layer['src']:.4f}", "-t", f"{seconds:.4f}", "-i", layer["source"],
                        "-f", "s16le", "-ar", "1000", "-ac", "1", "-i", f"gain{i}.raw"])
         shape = "aresample=48000,aformat=sample_fmts=fltp"
-        graph.append(f"[{m}:a:0]{shape}:channel_layouts=stereo,volume={layer['volume'] / 100:.3f}[t{i}];[{m + 1}:a]{shape},pan=stereo|c0=c0|c1=c0[g{i}]")
+        graph.append(f"[{m}:a:0]asetpts=N/SR/TB,{shape}:channel_layouts=stereo,volume={layer['volume'] / 100:.3f}[t{i}];[{m + 1}:a]{shape},pan=stereo|c0=c0|c1=c0[g{i}]")
         graph.append(f"[t{i}][g{i}]amultiply,adelay={round(layer['from'] * 1000)}:all=1[a{n}]")
         count += 1
     names = "".join(f"[a{n}]" for n in range(2, 2 + count))

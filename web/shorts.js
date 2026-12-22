@@ -210,8 +210,9 @@ function dropShort(x) {
 }
 /** Export the chosen shorts one after another. Each is shown for a moment, because captions are measured on its own timeline. */
 async function exportShorts(list) {
+  pause(); const want = await askExport(); if (!want) return;
   const back = short; closeShort(true); const items = [];
-  try { for (const x of list) { openShort(x); items.push({ name: `${$("name").value} ${shorts.indexOf(x) + 1} ${x.title}`, segments: segs.map(s => ({ ...s, crop: pathOf(x, s) || [] })), tall: true, ...await layersForExport() }); } }
+  try { for (const x of list) { openShort(x); items.push({ name: `${$("name").value} ${shorts.indexOf(x) + 1} ${x.title}`, segments: segs.map(s => ({ ...s, crop: pathOf(x, s) || [] })), tall: true, ...want, ...await layersForExport() }); } }
   finally { closeShort(!!back); if (back) openShort(back); }
   await exportAll(items);
 }

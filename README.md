@@ -34,6 +34,19 @@ The project, previews, and exports are kept in `data/`, which Git ignores, so an
 
 Cutting can start at once. The waveform and thumbnails appear while you work. If the browser cannot play the format, the editor makes a light copy in the background and shows still pictures until it is ready. Exports always use the original.
 
+## Exporting
+
+| Choice | File | For |
+| --- | --- | --- |
+| Video | MP4, H.264, AAC | YouTube and TikTok, which both recommend it |
+| Smaller video | MP4, H.265, AAC | Keeping or sending. Older devices may not play it |
+| For another editor | MOV, ProRes 422 HQ | More work in another program. Very large |
+| Only the sound | MP3 | Podcasts and voice messages |
+
+The size is that of the first recording, or smaller: 4K, 1440p, 1080p, or 720p. Shorts are always 1080 x 1920. The frame rate is that of the first recording, 60 at most. Sources: https://support.google.com/youtube/answer/1722171 and https://developers.tiktok.com/doc/content-posting-api-media-requirements
+
+Recordings with HDR (iPhones record it by default) are exported in ordinary BT.709 color, with white at 203 cd/m2 as in ITU-R BT.2408. If the browser plays the original, it does its own conversion, so bright parts can look a little different from the export. Interlaced recordings, uneven frame rates, and pixels that are not square are corrected too.
+
 ## Graphics card
 
 The terminal window says what is used, for example "Previews and exports use the NVIDIA graphics card. Transcription uses the processor." Export and previews need only a current graphics driver, and fall back to the processor if the card fails.

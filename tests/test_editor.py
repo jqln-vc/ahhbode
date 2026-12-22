@@ -61,11 +61,11 @@ class Editor(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
-    def export(self, *parts, layers=(), captions=None):
+    def export(self, *parts, layers=(), captions=None, info=None):
         segments = [{"m": "a", "in": a, "out": b, "color": {}, "volume": 100} for a, b in parts]
         with tempfile.TemporaryDirectory(dir=self.folder) as work:
             out = Path(work) / "out.mp4"
-            engine.export(segments, {"a": self.info}, Path(work), out, lambda p: None, layers, captions)
+            engine.export(segments, {"a": info or self.info}, Path(work), out, lambda p: None, layers, captions)
             data = json.loads(engine.run(["ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of", "json", out]))
             return frame_numbers(out), [float(s["duration"]) for s in data["streams"]]
 
@@ -78,6 +78,16 @@ class Editor(unittest.TestCase):
     def test_cuts_join_at_the_right_frames(self):
         numbers, _ = self.export((2, 3), (10, 11))
         self.assertEqual(numbers, [*range(50, 75), *range(250, 275)])
+
+    def test_camera_and_mkv_files_keep_every_frame(self):
+        for name in ("camera.mts", "screen.mkv"):  # their sound begins a little before the picture
+            path = self.folder / name
+            engine.run(["ffmpeg", "-v", "error", "-y", "-i", self.video, "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-c:a", "aac", path])
+            numbers, _ = self.export((2, 3), (10, 11), info=dict(engine.probe(path), source=str(path)))
+            self.assertEqual(len(numbers), 50)
+            for part, first in ((numbers[:25], 50), (numbers[25:], 250)):
+                self.assertEqual(part, list(range(part[0], part[0] + 25)))
+                self.assertAlmostEqual(part[0], first, delta=1)
 
     def test_layers_keep_every_frame_and_show_only_in_their_time(self):
         picture = self.folder / "white.png"
@@ -147,6 +157,86 @@ class Editor(unittest.TestCase):
     def test_neutral_color_changes_nothing(self):
         matrix = engine.color_matrix({})
         self.assertEqual([[round(v, 6) for v in row] for row in matrix], [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]])
+
+
+def patches(path, extra, *codec):
+    """Two seconds with a red, a green, a blue, and a grey corner, and a beep at one second."""
+    parts = "".join(f"drawbox={x}:{y}:160:120:{c}:fill," for x, y, c in ((0, 0, "0xc82828"), (160, 0, "0x28a03c"), (0, 120, "0x283cb4"), (160, 120, "0x808080")))
+    engine.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x240:r=25:d=2,format=gbrp", "-f", "lavfi", "-i",
+                "sine=r=48000:d=2,volume='between(t,1,1.1)':eval=frame", "-vf", parts + extra, *codec, "-c:a", "aac", path])
+
+
+class Formats(unittest.TestCase):
+    """Unusual recordings must come out as common video with the same colors, shape, and timing."""
+    COLORS = [(200, 40, 40), (40, 160, 60), (40, 60, 180), (128, 128, 128)]
+    X264 = ("-c:v", "libx264", "-preset", "ultrafast")
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.folder = Path(self.temp.name)
+
+    def export(self, path, **options):
+        item = dict(engine.probe(path), source=str(path), id="a")
+        out = self.folder / "out.mov"
+        with tempfile.TemporaryDirectory(dir=self.folder) as work:
+            engine.export([{"m": "a", "in": 0.4, "out": 1.6, "color": {}, "volume": 100}], {"a": item}, Path(work), out, lambda p: None, **options)
+        return item, out
+
+    def check(self, path, size, near=10, **options):
+        item, out = self.export(path, **options)
+        w, h = size
+        raw = engine.run(["ffmpeg", "-v", "error", "-i", out, "-vf", "scale=in_color_matrix=bt709", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        self.assertEqual(len(raw), w * h * 3 * 30)
+        for (x, y), color in zip(((1, 1), (3, 1), (1, 3), (3, 3)), self.COLORS):
+            at = (10 * h * w + h * y // 4 * w + w * x // 4) * 3
+            for got, wanted in zip(raw[at:at + 3], color):
+                self.assertAlmostEqual(got, wanted, delta=near)
+        sound = array("h", engine.run(["ffmpeg", "-v", "error", "-i", out, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]))
+        self.assertAlmostEqual(next(i for i, v in enumerate(sound) if abs(v) > 1500) / 8000, 0.6, delta=0.035)
+        return item
+
+    def test_colors_of_older_and_full_range_recordings(self):
+        for matrix, space, span in (("bt601", "smpte170m", "tv"), ("bt709", "bt709", "pc")):
+            path = self.folder / f"{matrix}{span}.mp4"
+            patches(path, f"scale=out_color_matrix={matrix}:out_range={span},format=yuv{'j' if span == 'pc' else ''}420p,setparams=range={span}:colorspace={space}", *self.X264)
+            self.check(path, (320, 240))
+
+    def test_hdr_becomes_ordinary_color(self):
+        path = self.folder / "hdr.mov"
+        patches(path, "scale=out_color_matrix=bt709:out_range=tv,format=yuv444p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"
+                "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=2020:t=smpte2084:m=2020_ncl:r=tv:npl=203,format=yuv420p10le",
+                "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc")
+        self.assertEqual(self.check(path, (320, 240), near=20)["hdr"], "pq")
+        self.check(path, (160, 120), near=20, scaled=(160, 120))
+
+    def test_camera_files_and_pixels_that_are_not_square(self):
+        path = self.folder / "camera.mts"
+        patches(path, "scale=240:240:out_color_matrix=bt709:out_range=tv,setsar=4/3,format=yuv420p,setparams=colorspace=bt709", *self.X264, "-g", "12")
+        self.assertTrue(self.check(path, (320, 240))["stream"])
+
+    def test_every_kind_of_file(self):
+        path = self.folder / "plain.mp4"
+        patches(path, "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709", *self.X264)
+        for kind, codecs in {"mp4": ["h264", "aac"], "small": ["hevc", "aac"], "edit": ["prores", "pcm_s16le"]}.items():
+            self.check(path, (320, 240), kind=kind)
+            found = json.loads(engine.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "json", self.folder / "out.mov"]))
+            self.assertEqual([s["codec_name"] for s in found["streams"]], codecs)
+
+    def test_only_the_sound(self):
+        path = self.folder / "plain.mp4"
+        patches(path, "format=yuv420p", *self.X264)
+        item, out = dict(engine.probe(path), source=str(path)), self.folder / "out.mp3"
+        music = {"kind": "music", "source": path, "from": 0, "to": 1, "src": 0, "volume": 50, "gain": [1.0] * 20}
+        for layers in ((), [music]):
+            with tempfile.TemporaryDirectory(dir=self.folder) as work:
+                engine.export([{"m": "a", "in": 0, "out": 2, "color": {}, "volume": 100}], {"a": item}, Path(work), out, lambda p: None, layers, kind="sound")
+            self.assertAlmostEqual(engine.sound_length(out), 2, delta=0.1)
+
+    def test_uneven_and_very_high_frame_rates(self):
+        for average, base, wanted in (("30000/1001", "30000/1001", 30000 / 1001), ("107/5", "25/1", 25), ("2987/100", "90000/1", 30000 / 1001),
+                                      ("240/1", "240/1", 60), ("15/1", "15/1", 15), ("0/0", "0/0", 30)):
+            self.assertAlmostEqual(engine.steady_rate(average, base), wanted, places=3)
 
 
 class Shorts(unittest.TestCase):

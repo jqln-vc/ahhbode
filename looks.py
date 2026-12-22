@@ -41,8 +41,10 @@ def _read(item, source, first, count, size, matrix=True):
     import numpy
     (w, h), fps = size, item["fps"]
     colors = f":in_color_matrix={item['matrix']}:out_range=pc" if matrix else ""
-    job = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, (first - 0.1) / fps):.5f}", "-i", str(source), "-an", "-vf",
-                            f"fps={fps},scale={w}:{h}{colors}", "-frames:v", str(count), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    where, begin = engine.reading(item, str(source), max(0, (first - 0.1) / fps + item.get("late", 0)), count / fps + 1)
+    job = subprocess.Popen(["ffmpeg", "-v", "error", engine.COPY, *where, "-an", "-vf",
+                            f"{begin}fps={fps}:start_time=0,{engine.ordinary(item, size)}scale={w}:{h}{colors}", "-frames:v", str(count), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           stdout=subprocess.PIPE, cwd=engine.table_folder(item))
     try:
         last = numpy.zeros((h, w, 3), "uint8")
         for _ in range(count):
@@ -364,19 +366,19 @@ def preview(item, source, start, end, look, progress):
         a, b = map(int, kept.stem.split("-")[-2:])
         if a <= first and b >= last and len(kept.stem.split("-")) == 2:
             os.utime(folder)
-            return f"{folder.name}/{kept.name}", a / fps
+            return f"{folder.name}/{kept.name}", a / fps + item.get("late", 0)
     folder.mkdir(parents=True, exist_ok=True)
     k = min(1, 960 / max(item["width"], item["height"]))
     size = tuple(max(2, round(item[side] * k / 2) * 2) for side in ("width", "height"))
     out = render(item, source, first, last - first, spec, size, folder / f"{first}-{last}.mp4", progress, small=True)
     for old in sorted((CACHE / "looks").iterdir(), key=lambda f: f.stat().st_mtime)[:-KEEP]:
         shutil.rmtree(old, ignore_errors=True)
-    return f"{folder.name}/{out.name}", first / fps
+    return f"{folder.name}/{out.name}", first / fps + item.get("late", 0)
 
 
 def full(item, source, start, seconds, look, out):
     """The same look in full size for the export: a stand-in for the recording and the second it starts at."""
-    first = int(start * item["fps"] + 1e-6)
+    first = max(0, int((start - item.get("late", 0)) * item["fps"] + 1e-6))
     size = (item["width"] // 2 * 2, item["height"] // 2 * 2)
     render(item, source, first, int(seconds * item["fps"]) + 3, spec_for(item, look), size, out)
-    return dict(item, source=str(out), matrix="bt709"), first / item["fps"]
+    return dict(item, source=str(out), **engine.PLAIN), first / item["fps"] + item.get("late", 0)
