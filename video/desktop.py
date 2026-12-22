@@ -73,7 +73,7 @@ def browser():
 
 
 def message(text):
-    ctypes.windll.user32.MessageBoxW(None, text, "Video editor", 0x10)
+    ctypes.windll.user32.MessageBoxW(None, text, "Ahhbode Video", 0x10)
 
 
 def load_editor(folder):

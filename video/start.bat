@@ -2,7 +2,7 @@
 rem Opens the editor. The first start gets Python into this folder and then everything else, with a progress window.
 rem Nothing is installed on the computer. Deleting this folder removes the editor.
 cd /d "%~dp0"
-title Video editor
+title Ahhbode Video
 set "PYTHONHOME="
 set "PYTHONPATH="
 set "TOOLS=%SystemRoot%\System32"

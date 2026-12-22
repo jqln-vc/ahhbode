@@ -84,7 +84,7 @@ def windows():
 
 
 def editor_windows():
-    return [w for w in windows() if w[1].startswith("Video editor") and w[2] == "Chrome_WidgetWin_1"]
+    return [w for w in windows() if w[1].startswith("Ahhbode Video") and w[2] == "Chrome_WidgetWin_1"]
 
 
 def close_editor():
