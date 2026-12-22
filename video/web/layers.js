@@ -357,7 +357,8 @@ function closeMenu() { $("menu").hidden = true; $("more").setAttribute("aria-exp
 $("more").onclick = e => {
   e.stopPropagation(); if (!$("menu").hidden) return closeMenu();
   $("menu").replaceChildren(...MENU.map(([name, note, run]) => { const b = el("button", { onclick: () => { closeMenu(); run(); } }, name, el("small", { textContent: note })); b.setAttribute("role", "menuitem"); return b; }));
-  const r = $("more").getBoundingClientRect(); $("menu").style.cssText = `left:${r.left}px;bottom:${innerHeight - r.top + 8}px`; $("menu").hidden = false; $("more").setAttribute("aria-expanded", "true"); $("menu").firstChild.focus();
+  const r = $("more").getBoundingClientRect(), side = $("rail").contains($("more")); $("menu").hidden = false;
+  $("menu").style.cssText = side ? `left:${r.right + 14}px;top:${Math.max(10, Math.min(r.top, innerHeight - $("menu").offsetHeight - 10))}px` : `left:${r.left}px;bottom:${innerHeight - r.top + 8}px`; $("more").setAttribute("aria-expanded", "true"); $("menu").firstChild.focus();
 };
 addEventListener("pointerdown", e => { if (!$("menu").contains(e.target) && !$("more").contains(e.target)) closeMenu(); });
 $("menu").onkeydown = e => {

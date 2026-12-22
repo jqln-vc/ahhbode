@@ -240,7 +240,7 @@ function drawHead(follow) {
   if (!playing) drawHint();
 }
 function drawRange() {
-  $("range").hidden = !range; document.querySelector(".timeline").classList.toggle("picking", !!range); $("cut").disabled = !range && !selected && !picked;
+  $("range").hidden = !range; document.body.classList.toggle("picking", !!range); $("cut").disabled = !range && !selected && !picked;
   if (range) $("range").style.cssText = `left:${range[0] * pps + PAD}px;width:${(range[1] - range[0]) * pps}px`;
   drawHint();
 }
@@ -382,6 +382,7 @@ function set(key, value) { for (const s of targets()) if (key in NEUTRAL) s.colo
 $("colorSliders").append(...COLOR.map(([k, l, t]) => slider(k, l, -100, 100, t)));
 $("soundSliders").append(slider("volume", "Volume", 0, 200));
 function drawPanel() {
+  drawOptions();
   if (drawLayerPanel()) return;
   const s = targets()[0] || { color: NEUTRAL, volume: 100 }, i = segs.indexOf(s);
   $("scope").textContent = selected ? `Clip ${i + 1} of ${segs.length}` : "All clips. Select one to adjust it alone.";
@@ -515,6 +516,7 @@ addEventListener("keydown", e => {
   if (ctrl && key === "s") { e.preventDefault(); return $("saved").click(); }
   const press = ctrl && { b: "split", e: "export", i: "add2" }[key];
   if (press) { e.preventDefault(); return $(press).click(); }
+  if (ctrl && key === "\\") { e.preventDefault(); return $("bare").click(); }
   if (ctrl && "+=-".includes(key)) { e.preventDefault(); return zoomBy(key === "-" ? -10 : 10); }
   if (ctrl || e.altKey) return;
   if (key === " " && !e.target.matches("button, input:not([type=range])")) { e.preventDefault(); playing ? pause() : play(); }
@@ -815,13 +817,7 @@ $("chips").append(...[["Remove silence", "Remove silence"], ["Auto level", "Auto
 
 /* ---------- look ---------- */
 function openTab(name) { document.querySelector(`[data-tab=${name}]`).click(); }
-function layout(name) {
-  document.body.dataset.layout = name; localStorage.layout = name;
-  for (const b of document.querySelectorAll(".layouts button")) b.setAttribute("aria-pressed", b.dataset.layout === name);
-  if (name === "script") openTab("words"); else if (name === "classic") openTab("clips"); draw();
-}
 function theme(name) { document.documentElement.dataset.theme = name; localStorage.theme = name; drawRuler(); }
-document.querySelector(".layouts").onclick = e => { const b = e.target.closest("button"); if (b) layout(b.dataset.layout); };
 $("theme").onclick = openThemes;
 
 /* ---------- tabs and start ---------- */

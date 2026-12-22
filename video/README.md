@@ -72,6 +72,19 @@ Recordings with HDR, such as those from recent iPhones, are exported in ordinary
 
 Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the editor offers them together with the speech model, before the first transcription.
 
+## Layouts and icons
+
+The four buttons at the top arrange the same tools and panels in different ways. The choice is kept on this computer.
+
+| Layout | For |
+| --- | --- |
+| Classic | Clips at the left, preview in the middle, adjustments at the right, as in CapCut |
+| Script | Editing by reading: the transcript is a large page, with a smaller preview beside it |
+| Studio | As in Photoshop and Illustrator: tools in a strip at the left, options for what is selected on top, panels at the right |
+| Focus | A large preview with one panel |
+
+The button with two panes, or Ctrl+\, hides the panels and shows them again. The button next to it changes how buttons look: icons and words, small icons, or words only. The themes have the same choice. In Studio, the strip always shows icons. A tooltip names each one.
+
 ## Themes
 
 The half-filled circle at the top opens the themes. Choose light or dark, one tone or a color for each panel and tool, one of fourteen background colors or any other, and one of eight patterns, "Plain" included. The main buttons, and the tabs and switches, can have any color too. The letters on them turn dark or light by themselves, and panels tone down a very bright background color, so that text stays readable. The choice is kept on this computer. The area around the preview stays neutral grey in every theme, so it does not change how the colors of a video look.
@@ -90,6 +103,7 @@ The half-filled circle at the top opens the themes. Choose light or dark, one to
 | Left, Right | One frame; with Shift, one second |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+plus, Ctrl+minus | Zoom the timeline |
+| Ctrl+\ | Hide or show the panels |
 | Ctrl+I, Ctrl+E, Ctrl+S | Add a video, export, save now |
 
 CapCut's list: https://www.capcut.com/resource/capcut-desktop-tutorial

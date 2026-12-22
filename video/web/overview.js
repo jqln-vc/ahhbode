@@ -22,6 +22,6 @@ function drawOverview() {
     const from = t; t += len(s);
     const row = overviewRow("clip", media[s.m].name, [`Clip ${i + 1}, ${clock(from)} to ${clock(t)}`, changesOf(s)], undefined, () => { pause(); selected = s.id; picked = range = null; seek(from); draw(); openTab("adjust"); }); row.classList.toggle("on", s.id === selected); return row;
   });
-  $("overview").replaceChildren(el("h3", { textContent: "Over the video" }), ...(over.length ? over : [el("p", { className: "scope", textContent: "Nothing yet. \"Add\" above the timeline puts text, pictures, music, and more here." })]),
+  $("overview").replaceChildren(el("h3", { textContent: "Over the video" }), ...(over.length ? over : [el("p", { className: "scope", textContent: "Nothing yet. \"Add\" puts text, pictures, music, and more here." })]),
     el("h3", { textContent: "Video" }), ...clips, ...(segs.length > MANY ? [el("p", { className: "scope", textContent: `And ${segs.length - MANY} more clips on the timeline.` })] : []));
 }
