@@ -28,6 +28,8 @@ def needed(drawing):
     while stack:
         node = stack.pop()
         stack += node.get("children") or []
+        if node.get("trace"):
+            stack.append(node["trace"]["picture"])
         if node.get("src"):
             files.add(node["src"])
         if node.get("original") is not None or (node.get("font") or {}).get("inside"):

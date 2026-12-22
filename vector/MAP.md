@@ -14,9 +14,10 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 | `fonts.py` | Fonts of the computer, and how letters are placed |
 | `colors.py`, `color_mode.py` | Color spaces of PDF files, and RGB to CMYK or gray with the print profile |
 | `svg_write.py` | SVG |
+| `tracing.py` | Image Trace: scans, artwork, and photographs into shapes |
 | `regions.py` | Cutting areas: Pathfinder, Shape Builder, eraser, knife, blob brush, offset |
 | `own_data.py` | The whole drawing inside a saved PDF or AI, so that brushes stay brushes |
-| `shape_tools.py`, `shapes.py` | Uniting and cutting, tracing, outlines and matrices |
+| `shape_tools.py`, `shapes.py` | Uniting and cutting, outlines and matrices |
 
 ## Page (`web`)
 
@@ -26,6 +27,7 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 | `view.js` | Shows the drawing, the selection, and the points |
 | `tools.js` | One entry in `TOOLS` for each tool: `down`, `hover`, `twice` |
 | `paths.js` | Tools and commands that cut, join, and smooth paths |
+| `tracing.js` | Image Trace: the panel, and the group that remembers its picture and settings |
 | `brushes.js` | Brushes: how a path becomes a painted shape (`inkOf`), and the panel. `finished` gives the drawing for files |
 | `actions.js` | What happens to selected objects, and text |
 | `frame.js` | Everything around the drawing: menus with their keys (`MENUS`), tool strip (`TOOLBOX`), tabs of open drawings, workspaces (`SPACES`), docked panels, rulers, guides, status line |

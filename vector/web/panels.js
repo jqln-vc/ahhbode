@@ -46,7 +46,7 @@ addEventListener("pointerdown", () => { fingersDown = true; }, true); addEventLi
 
 /* ---- parts that several panels and the control bar use ---- */
 const leavesOf = nodes => nodes.flatMap(n => [...walk([n])]).filter(n => !n.children), chosenLeaves = () => leavesOf(picked()), painted = () => chosenLeaves().filter(n => n.type !== "image"), chosenTexts = () => chosenLeaves().filter(n => n.type === "text");
-const kindOf = nodes => !nodes.length ? "No Selection" : nodes.length > 1 ? "Mixed Objects" : { path: nodes[0].shape?.length > 1 ? "Compound Path" : nodes[0].rect ? "Rectangle" : "Path", text: "Type", image: "Image", group: nodes[0].clip ? "Clip Group" : "Group" }[nodes[0].type];
+const kindOf = nodes => !nodes.length ? "No Selection" : nodes.length > 1 ? "Mixed Objects" : { path: nodes[0].shape?.length > 1 ? "Compound Path" : nodes[0].rect ? "Rectangle" : "Path", text: "Type", image: "Image", group: nodes[0].trace ? "Image Tracing" : nodes[0].clip ? "Clip Group" : "Group" }[nodes[0].type];
 function propertiesPanel() {
   const nodes = picked(), leaves = leavesOf(nodes), texts = chosenTexts(), out = [el("p", { className: "kind", textContent: tool === "page" ? board().name : nodes.length ? kindOf(nodes) : tool === "select" || tool === "points" ? "No Selection" : TOOL_NAMES[tool] })];
   if (tool === "page") return [out[0], ...artboardRows()];
@@ -207,26 +207,10 @@ function openFonts(near2, use) {
 function closePopups() { $("fonts").hidden = $("menu").hidden = $("pop").hidden = true; popMake = null; document.querySelectorAll(".sub").forEach(n => n.remove()); if (menuOpen) { menuOpen = null; for (const b of $("menus").children) b.classList.remove("opened"); } }
 
 /* ---- pictures ---- */
-const traceSet = { colors: 6, detail: 50 };
-const PRESET_TRACE = { logo: ["6 Colors", 6, 50], bw: ["Black and White Logo", 1, 60], three: ["3 Colors", 3, 50], many: ["16 Colors", 16, 60], fine: ["High Detail", 32, 90] };
-function traceRows(n) {
-  const now = Object.keys(PRESET_TRACE).find(k => PRESET_TRACE[k][1] === traceSet.colors && PRESET_TRACE[k][2] === traceSet.detail) || "own", again2 = () => { panelsShown = ""; draw(); };
-  return [line(el("span", { className: "grow", textContent: "Preset" }), pickOne({ ...Object.fromEntries(Object.entries(PRESET_TRACE).map(([k, v]) => [k, v[0]])), own: "Custom" }, now, k => { if (PRESET_TRACE[k]) [, traceSet.colors, traceSet.detail] = PRESET_TRACE[k]; again2(); }, "Preset")), slider("Colors", traceSet.colors, 1, 32, v => { traceSet.colors = v; }), slider("Paths", traceSet.detail, 0, 100, v => { traceSet.detail = v; }, " %"),
-    line(wordButton("Trace", () => n ? traceIt(n) : note("Choose a picture first."))), hint("With 1 color it becomes a black drawing without background. Drawings and logos work better than photos.")];
-}
 function pictureRows(n) {
   const dpi = n.pixels ? Math.round(n.pixels / (n.w * Math.hypot(n.m[0], n.m[1]) / 72)) : 0;
-  return [head("Image"), ...(dpi ? [hint(dpi < 200 ? `${dpi} pixels per inch at this size. Print shops usually ask for 300.` : `${dpi} pixels per inch at this size.`)] : []), head("Image Trace"), ...traceRows(n)];
+  return [head("Image"), ...(dpi ? [hint(dpi < 200 ? `${dpi} pixels per inch at this size. Print shops usually ask for 300.` : `${dpi} pixels per inch at this size.`)] : []), head("Image Trace"), ...traceRows()];
 }
-const traceIt = attempt(async n => {
-  if (!n) return note("Choose a picture first.");
-  note("Finding the shapes.", true);
-  const r = await api("trace", { key, src: n.src, ...traceSet }), m = mul([n.w / r.w, 0, 0, n.h / r.h, 0, 0], n.m);
-  if (!r.shapes.length) return note("No shapes were found. Try more colors or more detail.");
-  const g = { id: newId(), type: "group", name: "Traced picture", opacity: 1, children: r.shapes.map(s => ({ id: newId(), type: "path", shape: moveShape(s.shape, m), fill: { rgb: s.fill }, stroke: null, opacity: 1 })) };
-  commit(withLayers(remap(doc.layers, x => x.id === n.id ? [{ ...x, visible: false }, g] : x))); choose([g.id]); note(`${r.shapes.length} shapes. The picture is still there, hidden below them.`);
-});
-
 /* ---- the control bar ---- */
 const HELP = { select: "Click an object to select it. Double-click goes into a group. Alt and drag makes a copy.", points: "Click a path to see its points. Double-click a line to add a point. Alt moves one handle alone.", pen: "Click for corners, drag for curves. Click the first point to close. Esc ends the path.", addpoint: "Click a selected path to add a point.", delpoint: "Click a point to take it away. The path stays closed.", convert: "Click a point for a corner. Drag it for a curve. Drag a handle to move it alone.",
   scissors: "Click a path to cut it there.", rotate: "Drag to rotate. Click first to set the center. Double-click the tool for an angle.", reflect: "Drag to turn the mirror line. Click first to set the center. Double-click the tool for an axis.", scale: "Drag to scale. Click first to set the center. Double-click the tool for percent.",
@@ -242,7 +226,8 @@ function barRow() {
   if ((tool === "points" || tool === "pen" || tool === "convert") && points.size) out.push(el("span", { textContent: "Convert:" }), wordButton("Corner", () => toggleSmooth("corner"), "Convert Selected Anchor Points to Corner"), wordButton("Smooth", () => toggleSmooth("smooth"), "Convert Selected Anchor Points to Smooth"), button("trash", "Remove Selected Anchor Points", () => removePoints(points)), wordButton("Join", joinEnds, "Close an open path, or connect the ends of two paths (Ctrl+J)"), gap());
   if (!nodes.length || painted().length) out.push(el("span", { textContent: "Fill:" }), well("fill", true), el("span", { textContent: "Stroke:" }), well("stroke", true), strokeWidth(), gap());
   if (texts.length && texts.length === leaves.length || tool === "text") out.push(...fontButtons(), sizeField(), ...paragraphRows()[0].childNodes, gap());
-  if (leaves.length === 1 && leaves[0].type === "image") out.push(wordButton("Image Trace", () => traceIt(leaves[0])), gap());
+  if (leaves.length === 1 && leaves[0].type === "image") out.push(wordButton("Image Trace", () => traceIt(leaves[0], { preset: "auto" })), gap());
+  if (tracedOne()?.trace) out.push(wordButton("Image Trace Panel", () => showPanel("trace")), wordButton("Expand", expandTrace), gap());
   if (nodes.length) out.push(opacityField(nodes), gap(), ...(nodes.length > 1 || tool === "select" ? [...alignRow().childNodes].slice(0, nodes.length > 2 ? 8 : 6) : []), gap(), ...barPlace());
   else out.push(wordButton("Document Setup", setupDialog, "Ctrl+Alt+P"));
   return out;
@@ -309,7 +294,7 @@ const DOCK = {
   properties: { title: "Properties", make: propertiesPanel }, layers: { title: "Layers", key: "F7", make: () => layerPanel() }, artboards: { title: "Artboards", make: artboardsPanel },
   color: { title: "Color", key: "F6", make: colorPanel }, swatches: { title: "Swatches", make: swatchesPanel }, gradient: { title: "Gradient", key: "Ctrl+F9", make: () => [el("div", { className: "colors" }, which2(), el("div", { className: "picker" }, ...gradientPanel()))] }, stroke: { title: "Stroke", key: "Ctrl+F10", make: strokePanel }, brushes: { title: "Brushes", key: "F5", make: () => brushesPanel() },
   align: { title: "Align", key: "Shift+F7", make: () => [alignRow(), hint("One object is aligned to its artboard, several to each other.")] }, pathfinder: { title: "Pathfinder", key: "Ctrl+Shift+F9", make: () => [head("Shape Modes"), pathfinderRow(), head("Pathfinders"), partingRow()] }, transform: { title: "Transform", key: "Shift+F8", make: () => sel.size ? placeRows(picked()) : [hint("Nothing is selected.")] },
-  character: { title: "Character", key: "Ctrl+T", make: characterRows }, paragraph: { title: "Paragraph", key: "Ctrl+Alt+T", make: paragraphRows }, trace: { title: "Image Trace", make: () => traceRows(chosenLeaves().find(n => n.type === "image")) },
+  character: { title: "Character", key: "Ctrl+T", make: characterRows }, paragraph: { title: "Paragraph", key: "Ctrl+Alt+T", make: paragraphRows }, trace: { title: "Image Trace", make: () => traceRows() },
 };
 /** Pages in one row, in their order, with what lies on them. Facing pages touch, the way an open booklet looks. */
 function inRow(next) {

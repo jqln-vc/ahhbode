@@ -103,7 +103,7 @@ function drawOver() {
   const out = [], nodes = picked();
   if (inside && find(inside)) { const b = boxOf(find(inside).node); if (b) out.push(outline(boxShape([b[0] - 6 / view.z, b[1] - 6 / view.z, b[2] + 6 / view.z, b[3] + 6 / view.z], ONE), "inside")); }
   if (guidesShown) (doc.guides || []).forEach(([way, v], i) => { const p = toScreen(v, v), at0 = way === "x" ? { x1: p[0], x2: p[0], y1: 0, y2: 9999 } : { x1: 0, x2: 9999, y1: p[1], y2: p[1] }; out.push(svg("line", { ...at0, class: "pulled" })); if (!guidesLocked && ["select", "points"].includes(tool)) out.push(svg("line", { ...at0, class: "pull " + way, "data-guide": i })); });
-  if (edges) for (const n of nodes) { const k = layerColor(n.id); for (const s of shapesIn(n).slice(0, 300)) { const o = outline(s, "picked"); o.style.stroke = k; out.push(o); } }
+  if (edges) for (const n of nodes) { const k = layerColor(n.id); for (const s of n.trace ? [] : shapesIn(n).slice(0, 300)) { const o = outline(s, "picked"); o.style.stroke = k; out.push(o); } }
   if (edges && (tool === "select" && nodes.length)) {
     const b = pickedBox();
     if (b && !boundingBox) {} else if (b) {

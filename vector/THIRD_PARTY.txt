@@ -12,12 +12,16 @@ Downloaded into the app's folder at the first start, from https://pypi.org:
   uharfbuzz, Apache License 2.0, with HarfBuzz, MIT License
   skia-pathops, BSD 3-Clause, with parts of Skia, BSD 3-Clause
   Pillow, MIT-CMU License, with Little CMS, MIT License
-  vtracer, MIT License (also offered under Apache License 2.0)
+  NumPy and SciPy, BSD 3-Clause, with OpenBLAS, BSD 3-Clause, and parts of the GCC runtime library, GPL 3.0 with the
+    GCC Runtime Library Exception
   lxml, BSD 3-Clause
   zstandard, BSD 3-Clause, with Zstandard, BSD 3-Clause
 
 What newer versions of Illustrator write into their files is described in the notes of the npm package "ai-file" by Lucas
   Goncalves, MIT License. ai_native.py follows these notes. No code was taken from it.
 
-The smoothing of freehand lines follows Philip J. Schneider, "An Algorithm for Automatically Fitting Digitized
+Image Trace is written for this app and follows published methods: Nobuyuki Otsu, 1979 (dark and light), T. Y. Zhang and
+  C. Y. Suen, 1984 (lines along the middle), Kaiming He, Jian Sun and Xiaoou Tang, 2010 (quiet areas in photographs).
+
+The smoothing of freehand lines and of traced edges follows Philip J. Schneider, "An Algorithm for Automatically Fitting Digitized
   Curves", Graphics Gems, 1990.

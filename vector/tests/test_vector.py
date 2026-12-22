@@ -200,6 +200,39 @@ class Drawings(unittest.TestCase):
         points = [a[:2] for p in server.offset({"shapes": two[:1], "distance": 5, "join": "miter", "miter": 4})["shapes"][0] for a in p["p"]]
         self.assertEqual((-5, 105), (min(x for x, _ in points), max(x for x, _ in points)))
 
+    def traced(self, picture_, **set_):
+        raw = io.BytesIO()
+        picture_.save(raw, "PNG")
+        return server.trace({"key": self.key, "src": server.add_picture(raw.getvalue(), self.key)["src"], "set": set_, "side": 900})
+
+    def test_trace_a_drawing_under_a_lamp(self):
+        import numpy as np
+        shot = Image.new("L", (900, 600), 255)
+        pen = ImageDraw.Draw(shot)
+        pen.ellipse((100, 100, 400, 400), outline=40, width=6)
+        pen.line((500, 150, 800, 450), fill=150, width=5)  # a faint line
+        light = np.linspace(250, 110, 900)[None, :, None] * [1, .95, .85]  # yellow light and a dark side
+        noise = np.random.default_rng(1).normal(0, 4, (600, 900, 1))
+        photo = Image.fromarray(np.clip(np.asarray(shot)[..., None] / 255 * light + noise, 0, 255).astype("uint8"))
+        out = self.traced(photo)
+        self.assertEqual(("ink", 1), (out["looks"], out["colors"]))
+        self.assertEqual(2, len(out["shapes"]), "the ring and the line, and nothing of the paper")
+        self.assertEqual([4, 4], sorted(len(p["p"]) for p in max(out["shapes"], key=lambda s: len(s["shape"]))["shape"]))  # two circles
+        lines = self.traced(photo, preset="lines")["shapes"]
+        self.assertEqual(2, len(lines))
+        self.assertTrue(all(3 < s["width"] < 8 for s in lines), lines)
+
+    def test_trace_artwork(self):
+        art = Image.new("RGB", (400, 300), "white")
+        pen = ImageDraw.Draw(art)
+        pen.rectangle((50, 50, 200, 200), fill="#1d3557")
+        pen.ellipse((150, 100, 300, 250), fill="#c98a4b")
+        out = self.traced(art)
+        self.assertEqual("flat", out["looks"])
+        self.assertEqual({"#ffffff", "#1d3557", "#c98a4b"}, {s["fill"] for s in out["shapes"]})
+        square = next(s for s in out["shapes"] if s["fill"] == "#1d3557")["shape"][0]["p"]
+        self.assertTrue(any(abs(a[0] - 50) < .6 and abs(a[1] - 50) < .6 for a in square), "a sharp corner in its place")
+
     def test_the_drawing_inside_a_saved_file(self):
         import pikepdf
         whole = self.everything()

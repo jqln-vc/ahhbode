@@ -95,7 +95,7 @@ const movePaint = (paint, m) => paint?.kind ? { ...paint, m: mul(paint.m, m) } :
 /** An object moved, stretched, or turned. Lines and dashes grow with it. */
 function moveNode(node, m) {
   const grow = scaleOf(m), out = { ...node };
-  if (node.children) { out.children = node.children.map(n => moveNode(n, m)); if (node.clip) out.clip = { ...node.clip, shape: moveShape(node.clip.shape, m) }; return out; }
+  if (node.children) { out.children = node.children.map(n => moveNode(n, m)); if (node.trace) out.trace = { ...node.trace, picture: moveNode(node.trace.picture, m) }; if (node.clip) out.clip = { ...node.clip, shape: moveShape(node.clip.shape, m) }; return out; }
   out.fill = movePaint(node.fill, m); out.stroke = movePaint(node.stroke, m);
   if (node.width && Math.abs(grow - 1) > 1e-6) { out.width = r3(node.width * grow); if (node.dash) out.dash = node.dash.map(v => r3(v * grow)); }
   if (node.type !== "path") out.m = mul(node.m, m);

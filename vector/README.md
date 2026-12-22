@@ -9,7 +9,7 @@ Open it from the start page of Ahhbode (the shortcut, or `start.bat` at the top)
 - **Draw:** pen with points and handles, freehand lines that become smooth, lines, rectangles, ellipses, polygons, and stars. Rotate, reflect, scale, cut paths open, and turn lines into shapes. A click with a shape tool asks for the exact size.
 - **Paint and cut:** Paintbrush with 14 brushes and your own, whose lines stay editable. Blob Brush, Eraser, Knife, Shape Builder, Smooth, Path Eraser, Curvature. The menu `Object > Path` joins, averages, offsets, simplifies, divides, and splits into a grid.
 - **Letters:** text written on the page itself, with any font of the computer, space between letters and lines, columns of text. "Create Outlines" makes every letter a shape whose points can be moved. Fonts are never made or exported.
-- **Pictures:** place PNG, JPG, WebP, and TIFF. "Image Trace" turns a picture into shapes.
+- **Pictures:** place PNG, JPG, WebP, and TIFF. "Image Trace" turns photographs, artwork, and scans or phone pictures of drawings into shapes. It evens out the light on the paper, and its settings can change until you choose "Expand".
 - **Shapes together:** Pathfinder, clipping masks, compound paths, groups, align, space evenly.
 - **Pages:** one or several, facing pages, margins, columns, bleed, rulers, and guides. The preset "Zine" has eight pages.
 - **Color:** RGB, CMYK, or grayscale. In CMYK, inks can be set exactly.

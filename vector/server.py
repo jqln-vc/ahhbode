@@ -211,7 +211,7 @@ def bring(data):
                 moved["font", key] = f"F{uuid.uuid4().hex[:8]}"
                 new.Root.AhhFonts[f"/{moved['font', key]}"] = new.copy_foreign(old.Root.AhhFonts[f"/{key}"])
             node["font"]["inside"] = moved["font", key]
-        for child in node.get("children", []):
+        for child in [*node.get("children", []), *([node["trace"]["picture"]] if node.get("trace") else [])]:
             carry(child)
 
     with LOCK:
@@ -417,13 +417,12 @@ def offset(data):
 
 
 def trace(data):
-    import shape_tools
+    import tracing
     where = folder(data["key"])
     path = (where / data["src"]).resolve()
     if path.parent != where.resolve():
         raise ValueError("This picture does not exist.")
-    found, size = shape_tools.trace(path, int(data.get("colors", 8)), int(data.get("detail", 50)), data.get("smooth", True))
-    return {"shapes": found, "w": size[0], "h": size[1]}
+    return tracing.trace(path, data.get("set"), min(int(data.get("side", 2000)), 3000))
 
 
 ASK = {"text": draw_text, "letters": letters, "fonts": font_list, "font": nearest_font, "keep": keep, "bring": bring, "drawings": drawings, "load": load, "remove": remove, "finish": finish, "combine": combine, "outline": outline, "faces": faces, "build": build, "pathfinder": pathfinder, "erase": erase, "knife": knife, "blob": blob, "offset": offset, "trace": trace}
