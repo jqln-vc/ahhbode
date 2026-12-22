@@ -13,7 +13,7 @@ import engine
 
 FONTS = Path(__file__).resolve().parent / "web" / "fonts"
 # libass sizes a font by its full line height, the page by its em. These come from the font file (1077 + 300 over 1000).
-LINE, DESCENT = 1.377, 0.3
+LINE = 1.377
 MOVE = 0.35  # seconds an entrance takes, the same as MOVE_TIME in web/layers.js
 
 

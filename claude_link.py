@@ -135,7 +135,8 @@ def login():
     """Start Claude Code's own sign-in. It opens Anthropic's page in the browser and keeps the result to itself."""
     cancel_login()
     LOGIN.append(subprocess.Popen([program(), "auth", "login", "--claudeai"], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=surroundings()))
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=surroundings(),
+                                  cwd=Path.home()))  # the browser it opens would otherwise hold on to the editor's folder
 
 
 def cancel_login():

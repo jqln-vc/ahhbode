@@ -140,7 +140,7 @@ def main():
 
     def show():
         windows.append(subprocess.Popen([program, f"--app={url}", f"--user-data-dir={HOME / 'window'}", "--no-first-run",
-                                         "--no-default-browser-check", "--disable-sync", "--start-maximized"]))
+                                         "--no-default-browser-check", "--disable-sync", "--start-maximized"], cwd=Path.home()))
         return {"ok": True}
 
     def serve():

@@ -148,7 +148,7 @@ def show(program, home):
     address, profile = home / "address.txt", home / "first-window"  # the editor's own window needs a profile nobody else holds
     address.write_text(url)
     window = subprocess.Popen([program, f"--app={url}", f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-                               "--disable-sync", "--window-size=620,420"])
+                               "--disable-sync", "--window-size=620,420"], cwd=Path.home())
     threading.Thread(target=prepare, args=(state,), daemon=True).start()
     while window.poll() is None and not state["done"]:
         time.sleep(0.3)

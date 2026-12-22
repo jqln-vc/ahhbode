@@ -263,7 +263,12 @@ def main():
     check("ends when its window is closed", until(lambda: not still_open(), 30))
     git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "A newer version")
     moved = FOLDER.with_name("video editor 2")
-    check("lets go of its folder", until(lambda: FOLDER.rename(moved), 30) or moved.exists())
+    free = until(lambda: FOLDER.rename(moved), 30)
+    if not free:
+        print(subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command",
+                              "Get-CimInstance Win32_Process | Sort-Object CreationDate | Select-Object -Last 25 | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }"],
+                             capture_output=True, text=True, errors="replace").stdout)
+    check("lets go of its folder", free)
     moved.rename(FOLDER)
     done = subprocess.run(["cmd", "/c", "update.bat"], cwd=FOLDER, env=dict(os.environ, PATH=GIT + ";" + os.environ["PATH"]), stdin=subprocess.DEVNULL)
     check("updates and opens", done.returncode == 0 and until(editor_windows, 60) and "A newer version" in git("-C", FOLDER, "log", "-1"))
