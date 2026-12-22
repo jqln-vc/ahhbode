@@ -66,8 +66,8 @@ function cutOf(x, pic) {
 }
 
 /* ---------- drawing ---------- */
-const mix = (a, b, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - share) + parseInt(b.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("");
-const paintOf = x => PAINTS[x.paint] || [mix(x.paint, "#0c1020", .78), mix(x.paint, "#0c1020", .5), x.paint, mix(x.paint, "#ffffff", .62)];
+const blend = (a, b, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - share) + parseInt(b.slice(i, i + 2), 16) * share).toString(16).padStart(2, "0")).join("");
+const paintOf = x => PAINTS[x.paint] || [blend(x.paint, "#0c1020", .78), blend(x.paint, "#0c1020", .5), x.paint, blend(x.paint, "#ffffff", .62)];
 /** Break the words into lines and find the largest letters that fit the box. */
 function fitWords(pen, t, wide, high, most) {
   const typed = (t.caps ? t.text.toLocaleUpperCase() : t.text).split("\n").map(r => r.trim()).filter(Boolean), [, weight, family, scale] = FONTS[t.font] || FONTS.round; if (!typed.length) return { lines: [], size: 0 };
@@ -83,7 +83,7 @@ function writeWords(pen, t, area, paint, W, H) {
   const align = area.align || t.align, at = l => align === "center" ? (wide - pen.measureText(l).width) / 2 : align === "right" ? wide - pen.measureText(l).width : 0;
   if (t.effect === "box") { pen.fillStyle = paint[2]; lines.forEach((l, i) => { const w = pen.measureText(l).width; pen.beginPath(); pen.roundRect(at(l) - size * .24, i * step - size * .02, w + size * .48, step * 1.03, size * .2); pen.fill(); }); }
   lines.forEach((l, i) => {
-    const last = t.last && lines.length > 1 && i === lines.length - 1, place = [l, at(l), (i + .54) * step]; pen.fillStyle = last ? (t.effect === "box" ? mix(paint[3], "#ffffff", .3) : paint[3]) : t.color;
+    const last = t.last && lines.length > 1 && i === lines.length - 1, place = [l, at(l), (i + .54) * step]; pen.fillStyle = last ? (t.effect === "box" ? blend(paint[3], "#ffffff", .3) : paint[3]) : t.color;
     if (t.effect === "outline") { pen.strokeStyle = parseInt(pen.fillStyle.slice(1, 3), 16) + parseInt(pen.fillStyle.slice(3, 5), 16) > 200 ? "#14141c" : "#fffaf3"; pen.lineWidth = size * .2; pen.strokeText(...place); }
     if (t.effect === "shadow") { pen.shadowColor = "rgba(8,8,18,.6)"; pen.shadowBlur = size * .22; pen.shadowOffsetY = size * .04; }
     pen.fillText(...place); pen.shadowColor = "transparent"; pen.shadowBlur = pen.shadowOffsetY = 0;
@@ -136,7 +136,7 @@ function drawThumbnail(canvas, x, pic) {
   } else if (x.design === "glow") { haze(.62); person(tall ? .64 : .95, tall ? .5 : side); } else if (x.design === "shape") {
     slope(paint[0], paint[1]); pen.fillStyle = paint[2]; pen.beginPath(); pen.arc(tall ? W / 2 : W * side, tall ? H * .7 : H * .56, Math.min(W, H) * (tall ? .5 : .48), 0, 7); pen.fill(); person(tall ? .64 : .95, tall ? .5 : side);
   } else if (x.design === "sticker") {
-    const cx = tall ? W / 2 : W * side, cy = tall ? H * .66 : H * .58, far = W + H; pen.fillStyle = paint[2]; pen.fillRect(0, 0, W, H); pen.fillStyle = mix(paint[2], paint[1], .45);
+    const cx = tall ? W / 2 : W * side, cy = tall ? H * .66 : H * .58, far = W + H; pen.fillStyle = paint[2]; pen.fillRect(0, 0, W, H); pen.fillStyle = blend(paint[2], paint[1], .45);
     for (let i = 0; i < 14; i++) { const a = i * Math.PI / 7 + .1; pen.beginPath(); pen.moveTo(cx, cy); pen.lineTo(cx + Math.cos(a) * far, cy + Math.sin(a) * far); pen.lineTo(cx + Math.cos(a + Math.PI / 14) * far, cy + Math.sin(a + Math.PI / 14) * far); pen.fill(); } person(tall ? .62 : .92, tall ? .5 : side);
   } else if (x.design === "behind") {
     const g = pen.createRadialGradient(W / 2, H * .55, 0, W / 2, H * .55, Math.max(W, H) * .62); g.addColorStop(0, paint[2]); g.addColorStop(1, paint[0]); pen.fillStyle = g; pen.fillRect(0, 0, W, H);

@@ -88,7 +88,7 @@ def status():
     state, used = load(), None
     if RESTART:
         used = entry(state)
-    return {"on": bool(RESTART), "run": SEEN["runs"], "use": state["use"], "notice": state["notice"],
+    return {"on": bool(RESTART), "run": SEEN["runs"], "page": SEEN["page"], "use": state["use"], "notice": state["notice"],
             "made": [{k: m[k] for k in ("id", "wishes", "said", "when")} for m in state["made"]],
             "newer": bool(used and used["base"] != digest(ROOT))}
 
