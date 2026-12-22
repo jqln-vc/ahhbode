@@ -3,3 +3,9 @@
 *.woff2 binary
 *.png binary
 *.jpg binary
+*.icc binary
+*.wasm binary
+*.bcmap binary
+*.pfb binary
+*.ttf binary
+shared/files/*/** -diff linguist-vendored

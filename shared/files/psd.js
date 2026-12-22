@@ -1,0 +1,198 @@
+/* Photoshop files (PSD and PSB) as a simple tree of layers, and back.
+
+   const file = await readPsd(bytes)      { width, height, dpi, mode, bits, layers, composite, angle, notes, keep }
+   const bytes = await writePsd(file)     Uint8Array
+
+   mode: "rgb", "cmyk", or "grey". Set it to choose what is written. Pictures are always sRGB on the screen. A print file keeps its
+   own color profile, and pixels that were not changed keep their exact inks.
+
+   Layers are listed from the bottom to the top. Each one has:
+     name, kind, x, y, canvas (or null), opacity and fill (0 to 1), blend (Photoshop's names), visible, clip, locked
+     mask      { canvas, x, y, outside, on, linked }: opaque where the layer shows. `outside`: whether it shows beyond the canvas.
+     children, open    of a group
+     text      { text, font, size, color, align, bold, italic, leading, tracking, matrix, runs }, sizes in pixels before `matrix`
+     paths     [{ open, operation, knots: [{ linked, points: [in x, in y, x, y, out x, out y] }] }] in pixels, with
+     paint     { type: "color", color } or a gradient or a pattern, and `line`, the stroke, both as ag-psd names them
+     effects, adjustment    as ag-psd names them
+     keep      everything else the file says about the layer. Written back as it was. Never change it.
+   kind: "pixels", "group", "text", "shape", "fill", "adjustment", or "smart". When the pixels of a text, shape, fill, or
+   smart layer were painted on, set its kind to "pixels", otherwise Photoshop would redraw it from the old description. */
+
+const MODES = { 0: "grey", 1: "grey", 4: "cmyk" }, NUMBERS = { grey: 1, rgb: 3, cmyk: 4 };
+let worker = null, count = 0;
+const waiting = new Map();
+
+function ask(task, value, move = []) {
+  if (!worker) {
+    worker = new Worker(new URL("psd-worker.js", import.meta.url));
+    worker.onmessage = ({ data: { id, result, error } }) => { const [done, fail] = waiting.get(id); waiting.delete(id); error ? fail(new Error(error)) : done(result); };
+    worker.onerror = event => { for (const [, fail] of waiting.values()) fail(new Error(event.message || "The file could not be processed.")); waiting.clear(); worker = null; };
+  }
+  return new Promise((done, fail) => { waiting.set(++count, [done, fail]); worker.postMessage({ id: count, task, value }, move); });
+}
+
+export function newCanvas(width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width)); canvas.height = Math.max(1, Math.round(height));
+  return canvas;
+}
+
+function toCanvas(picture) {
+  if (!picture || !picture.width || !picture.height) return null;
+  const canvas = newCanvas(picture.width, picture.height);
+  canvas.getContext("2d").putImageData(new ImageData(picture.data, picture.width, picture.height), 0, 0);
+  return canvas;
+}
+const pixels = canvas => { const { data, width, height } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height); return { data, width, height }; };
+
+/** Grey values become opacity, so a mask can be used and painted like any picture. */
+function maskIn(mask) {
+  if (!mask) return null;
+  const picture = mask.imageData, outside = (mask.defaultColor ?? 0) > 127;
+  if (picture) for (let i = 0, d = picture.data; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 0; }
+  return { canvas: toCanvas(picture), x: mask.left || 0, y: mask.top || 0, outside, on: !mask.disabled, linked: !mask.positionRelativeToLayer };
+}
+function maskOut(mask, keep, move) {
+  const { imageData, canvas, ...rest } = keep || {};
+  const out = { ...rest, left: Math.round(mask.x), top: Math.round(mask.y), right: Math.round(mask.x), bottom: Math.round(mask.y), defaultColor: mask.outside ? 255 : 0, disabled: !mask.on, positionRelativeToLayer: !mask.linked };
+  if (mask.canvas) {
+    const picture = pixels(mask.canvas), d = picture.data;
+    for (let i = 0; i < d.length; i += 4) { d[i] = d[i + 1] = d[i + 2] = d[i + 3]; d[i + 3] = 255; }
+    Object.assign(out, { imageData: picture, right: out.left + picture.width, bottom: out.top + picture.height });
+    move.push(d.buffer);
+  }
+  return out;
+}
+
+/** Any of Photoshop's ways to name a color, as [red, green, blue] from 0 to 255. */
+export function rgb(color) {
+  if (!color) return [0, 0, 0];
+  const cut = v => Math.max(0, Math.min(255, Math.round(v)));
+  if ("r" in color) return [color.r, color.g, color.b].map(cut);
+  if ("fr" in color) return [color.fr, color.fg, color.fb].map(v => cut(v * 255));
+  if ("c" in color) return [color.c, color.m, color.y].map(v => cut((255 - v) * (255 - color.k) / 255));
+  if ("l" in color) {
+    const y = (color.l * 100 + 16) / 116, back = t => t > 6 / 29 ? t ** 3 : 3 * (6 / 29) ** 2 * (t - 4 / 29);
+    const X = .9643 * back(y + color.a * 128 / 500), Y = back(y), Z = .8251 * back(y - color.b * 128 / 200); // D50, to sRGB
+    const gamma = v => cut(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
+    return [3.1339 * X - 1.6169 * Y - .4906 * Z, -.9788 * X + 1.9161 * Y + .0335 * Z, .0719 * X - .2290 * Y + 1.4052 * Z].map(gamma);
+  }
+  if ("h" in color) {
+    const h = color.h * 6 % 6, s = color.s, v = color.b, f = n => { const k = (n + h) % 6; return cut(255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))); };
+    return [f(5), f(3), f(1)];
+  }
+  if ("k" in color) return Array(3).fill(cut(255 - color.k));
+  return [0, 0, 0];
+}
+
+function textIn(text) {
+  const style = { ...text.style, ...text.styleRuns?.[0]?.style }, size = style.fontSize || 12;
+  return {
+    text: text.text.replace(/\r\n?|\u0003/g, "\n"), font: style.font?.name || "", size, color: rgb(style.fillColor),
+    align: (text.paragraphStyleRuns?.[0]?.style.justification || text.paragraphStyle?.justification || "left").replace("justify-", ""),
+    bold: !!style.fauxBold, italic: !!style.fauxItalic, leading: style.autoLeading === false && style.leading ? style.leading : size * 1.2,
+    tracking: style.tracking || 0, matrix: text.transform || [1, 0, 0, 1, 0, 0], box: text.shapeType === "box" ? text.boxBounds : null,
+    vertical: text.orientation === "vertical", warped: !!text.warp && (text.warp.style || "none") !== "none", runs: text.styleRuns?.length || 1,
+  };
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function textOut(text, keep) {
+  if (keep) {
+    const before = textIn(keep), { matrix: m1, ...now } = text, { matrix: m2, ...was } = before;
+    if (same(now, was)) return [{ ...keep, transform: text.matrix }, same(m1, m2)];
+  }
+  const [r, g, b] = text.color, align = { left: "left", center: "center", right: "right", all: "justify-all" }[text.align] || "left";
+  const first = { ...keep?.style, ...keep?.styleRuns?.[0]?.style };
+  const { styleRuns, paragraphStyleRuns, bounds, boundingBox, textPath, ...rest } = keep || {};
+  return [{
+    antiAlias: "smooth", orientation: "horizontal", ...rest, text: text.text, transform: text.matrix,
+    shapeType: text.box ? "box" : "point", ...(text.box ? { boxBounds: text.box } : {}),
+    style: { ...first, font: { ...(first.font?.name === text.font ? first.font : {}), name: text.font }, fontSize: text.size, fauxBold: text.bold, fauxItalic: text.italic, autoLeading: false, leading: text.leading, tracking: text.tracking, fillColor: { r, g, b } },
+    paragraphStyle: { ...keep?.paragraphStyle, ...paragraphStyleRuns?.[0]?.style, justification: align },
+  }, false];
+}
+
+function layerIn(layer) {
+  const { children, imageData, canvas, mask, realMask, name, left, top, right, bottom, opacity, fillOpacity, blendMode, hidden, clipping, opened,
+    text, adjustment, effects, vectorMask, vectorFill, vectorStroke, ink, protected: held, transparencyProtected, ...keep } = layer;
+  const kind = children ? "group" : adjustment ? "adjustment" : text ? "text" : layer.placedLayer ? "smart"
+    : vectorFill || vectorStroke ? vectorMask ? "shape" : "fill" : "pixels";
+  const node = {
+    name: name ?? "Layer", kind, x: left || 0, y: top || 0, canvas: children ? null : toCanvas(imageData),
+    opacity: opacity ?? 1, fill: fillOpacity ?? 1, blend: blendMode || (children ? "pass through" : "normal"), visible: !hidden, clip: !!clipping,
+    locked: !!(held?.transparency && held?.composite && held?.position), mask: maskIn(mask), effects: effects || null,
+    keep: { ...keep, protected: held, transparencyProtected },
+  };
+  if (ink) node.keep.ink = { ...ink, x: node.x, y: node.y };
+  if (mask) node.keep.mask = { ...mask, imageData: undefined };
+  if (realMask) { node.mask2 = maskIn(realMask); node.keep.realMask = { ...realMask, imageData: undefined }; }
+  if (children) Object.assign(node, { children: children.map(layerIn), open: opened !== false });
+  if (adjustment) node.adjustment = adjustment;
+  if (text) { node.text = textIn(text); node.keep.text = text; }
+  if (vectorMask) { const { paths, ...rest } = vectorMask; node.paths = paths; node.keep.vectorMask = rest; }
+  if (vectorFill) node.paint = vectorFill;
+  if (vectorStroke) node.line = vectorStroke;
+  return node;
+}
+
+const REDRAWN = { text: ["text"], smart: ["placedLayer"] };
+function layerOut(node, move, stale) {
+  const keep = { ...node.keep };
+  for (const [kind, names] of Object.entries(REDRAWN)) if (node.kind !== kind) for (const name of names) delete keep[name];
+  const layer = { ...keep, name: node.name, opacity: node.opacity, fillOpacity: node.fill ?? 1, blendMode: node.blend, hidden: !node.visible, clipping: !!node.clip };
+  delete layer.mask; delete layer.realMask; delete layer.vectorMask; delete layer.text; delete layer.ink;
+  if (node.locked) layer.protected = { ...keep.protected, transparency: true, composite: true, position: true };
+  else if (keep.protected?.transparency && keep.protected.composite && keep.protected.position) layer.protected = { ...keep.protected, transparency: false, composite: false, position: false };
+  if (node.effects) layer.effects = node.effects;
+  if (node.mask) layer.mask = maskOut(node.mask, keep.mask, move);
+  if (node.mask2) layer.realMask = maskOut(node.mask2, keep.realMask, move);
+  if (node.paths?.length) layer.vectorMask = { ...keep.vectorMask, paths: node.paths };
+  if (node.kind === "shape" || node.kind === "fill") { if (node.paint) layer.vectorFill = node.paint; if (node.line) layer.vectorStroke = node.line; }
+  if (node.kind === "group") return Object.assign(layer, { children: node.children.map(child => layerOut(child, move, stale)), opened: node.open !== false });
+  if (node.kind === "adjustment") layer.adjustment = node.adjustment;
+  if (node.kind === "text") { const [text, unchanged] = textOut(node.text, keep.text); layer.text = text; if (!unchanged) stale.text = true; }
+  layer.left = Math.round(node.x); layer.top = Math.round(node.y);
+  if (node.canvas) { layer.imageData = pixels(node.canvas); move.push(layer.imageData.data.buffer); if (stale.ink && keep.ink) layer.imageData.ink = { ...keep.ink, x: Math.round(keep.ink.x) - layer.left, y: Math.round(keep.ink.y) - layer.top }; layer.right = layer.left + node.canvas.width; layer.bottom = layer.top + node.canvas.height; }
+  return layer;
+}
+
+/** What a person should know about this file, in plain sentences. */
+function remarks(psd, layers) {
+  const notes = [], all = [];
+  (function walk(list) { for (const l of list) { all.push(l); walk(l.children || []); } })(layers);
+  if (psd.colorMode === 4) notes.push("This is a print file (CMYK). The screen can only come close to its colors. Parts you do not change keep their exact inks.");
+  if (psd.bitsPerChannel > 8) notes.push(`This file has ${psd.bitsPerChannel} bits per color. It will be saved with 8 bits.`);
+  if (all.some(l => l.effects && ["bevel", "satin", "patternOverlay"].some(k => l.effects[k]?.enabled))) notes.push("Bevel, satin, and pattern effects are kept in the file but not shown here.");
+  if (all.some(l => ["color lookup", "selective color"].includes(l.adjustment?.type))) notes.push("Color lookup and selective color layers are kept in the file but not shown here.");
+  return notes;
+}
+
+const REASONS = [[/Color mode not supported: (\w+)/, m => `This file uses the color mode "${m[1]}", which cannot be opened yet. In Photoshop, choose Image, Mode, RGB Color, then save it again.`],
+  [/Invalid signature|not a valid/i, () => "This is not a Photoshop file, or it is damaged."], [/memory/i, () => "This file is too large to open here."]];
+
+export async function readPsd(bytes) {
+  let psd;
+  try { psd = await ask("read", bytes); } catch (error) {
+    for (const [pattern, say] of REASONS) { const match = pattern.exec(error.message); if (match) throw new Error(say(match), { cause: error }); }
+    throw new Error("This Photoshop file could not be read.", { cause: error });
+  }
+  const { children, imageData, canvas, ink, width, height, ...keep } = psd, composite = toCanvas(imageData);
+  let layers = (children || []).map(layerIn);
+  if (!layers.length && composite) layers = [{ name: "Background", kind: "pixels", x: 0, y: 0, canvas: composite, opacity: 1, fill: 1, blend: "normal", visible: true, clip: false, locked: false, mask: null, effects: null, keep: ink ? { ink: { ...ink, x: 0, y: 0 } } : {} }];
+  const res = psd.imageResources?.resolutionInfo, dpi = res ? res.horizontalResolution * (res.horizontalResolutionUnit === "PPCM" ? 2.54 : 1) : 72;
+  return { width, height, dpi, mode: MODES[psd.colorMode] || "rgb", bits: psd.bitsPerChannel || 8, layers, composite, angle: psd.imageResources?.globalAngle ?? 120, notes: remarks(psd, layers), keep };
+}
+
+/** `composite` is the finished picture. Other programs show it when they cannot draw the layers. */
+export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, composite, keep = {} }) {
+  const number = NUMBERS[mode], same = keep.colorMode === number, move = [], stale = { ink: mode === "cmyk" && same }, { imageResources = {}, palette, ...rest } = keep;
+  const { thumbnail, thumbnailRaw, iccUntaggedProfile, iccProfile, ...resources } = imageResources;
+  if (iccProfile && same) resources.iccProfile = iccProfile;
+  const psd = {
+    ...rest, width, height, colorMode: number, channels: number, bitsPerChannel: 8,
+    imageResources: { ...resources, resolutionInfo: { widthUnit: "Inches", heightUnit: "Inches", ...resources.resolutionInfo, horizontalResolution: dpi, verticalResolution: dpi, horizontalResolutionUnit: "PPI", verticalResolutionUnit: "PPI" } },
+    children: layers.map(layer => layerOut(layer, move, stale)),
+  };
+  if (composite) { psd.imageData = pixels(composite); move.push(psd.imageData.data.buffer); }
+  return ask("write", { psd, profile: stale.ink ? iccProfile : null, options: { invalidateTextLayers: !!stale.text } }, [...new Set(move)]);
+}
