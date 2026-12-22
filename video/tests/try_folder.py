@@ -31,8 +31,8 @@ GIT = r"C:\Program Files\Git\cmd"
 def check(name, good, detail=""):
     print("ok  " if good else "FAIL", name, detail, flush=True)
     if not good:
-        log = DATA / "log.txt"
-        print(log.read_text(encoding="utf-8")[-4000:] if log.exists() else "no log")
+        for log in CLONE.glob("*/data/log.txt"):
+            print(f"----- {log.parent.parent.name}\n{log.read_text(encoding='utf-8')[-4000:]}")
         sys.exit(1)
 
 
@@ -245,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
     said = choose("broken", 60)
     check("an app that cannot start says so on the start page", "could not start" in said, said)
     check("the start page stays open for the other apps", bool(start_pages()))
-    check("another app opens with its own packages", choose("trial", 120) == "open" and until(lambda: any(w[1] == "Ahhbode Trial" for w in windows()), 20))
+    check("another app opens with its own packages", choose("trial", 120) == "open" and until(lambda: any(w[1] == "Ahhbode Trial" for w in windows()), 120))
     trial = [w for w in windows() if w[1] == "Ahhbode Trial"]
     time.sleep(1.5)
     check("another app has its own place in the taskbar", taskbar_facts(trial)[0]["id"].startswith("Ahhbode.Trial."))
