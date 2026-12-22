@@ -157,8 +157,9 @@ class Portable:
     def install(self):
         zipfile.ZipFile(self.file).extractall(self.program.parent)
         done = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command",
-                               f"$s = Get-AuthenticodeSignature '{self.program / 'Video editor.exe'}'; $s.Status; $s.SignerCertificate.Subject"], capture_output=True, text=True)
-        print("     program file:", done.stdout.split("\n"))
+                               f"$s = Get-AuthenticodeSignature '{self.program / 'Video editor.exe'}'; $s.Status; $s.SignerCertificate.Subject"], capture_output=True, text=True,
+                              env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"})  # the build's newer PowerShell sets a folder this one cannot use
+        print("     program file:", done.stdout.split("\n"), done.stderr[-600:])
         return done.stdout.startswith("Valid") and "Python Software Foundation" in done.stdout
 
     def open(self):
