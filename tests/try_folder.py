@@ -255,6 +255,7 @@ def main():
     os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
     before = outside()
     FOLDER.parent.mkdir(parents=True)
+    git("-C", SOURCE, "checkout", "-q", "-B", "main")  # the build machine has no branch, and an update needs one
     git("clone", "-q", SOURCE, FOLDER)
     use()
 
