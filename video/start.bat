@@ -30,6 +30,8 @@ rmdir /s /q tools\new
 del tools\python.zip
 
 :open
+rem The start page only needs Python.
+if "%~1"=="python" exit /b 0
 start "" "tools\python\pythonw.exe" desktop.py
 exit /b 0
 

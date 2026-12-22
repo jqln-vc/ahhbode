@@ -46,7 +46,7 @@
 </svg>
 
 <header>
-  <div class="brand"><span class="seal"></span><button class="pill" id="projects" title="Start, open, and copy projects"><svg><use href="#i-folder"/></svg>Projects</button><input id="name" value="Untitled film" aria-label="Project name" spellcheck="false" maxlength="60"><button class="saved" id="saved" title="Everything saves itself (Ctrl+S)"><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button></div>
+  <div class="brand"><button class="seal" id="allApps" title="All apps" aria-label="All apps" onclick="api('home', {}).catch(e => toast(e.message))"></button><button class="pill" id="projects" title="Start, open, and copy projects"><svg><use href="#i-folder"/></svg>Projects</button><input id="name" value="Untitled film" aria-label="Project name" spellcheck="false" maxlength="60"><button class="saved" id="saved" title="Everything saves itself (Ctrl+S)"><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button></div>
   <div class="row">
     <div class="layouts" role="group" aria-label="Layout">
       <button data-layout="classic" title="Clips, preview, and adjustments around a timeline"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9 5v9M15 5v9M4 14h16"/></svg>Classic</button>
