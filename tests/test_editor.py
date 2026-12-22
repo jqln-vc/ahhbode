@@ -8,6 +8,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from array import array
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -82,6 +83,18 @@ class Editor(unittest.TestCase):
         plain = [*range(50, 75), *range(250, 275)]
         self.assertEqual(numbers, [n | 2048 if 25 <= i < 38 else n for i, n in enumerate(plain)])
         self.assertAlmostEqual(lengths[0], lengths[1], delta=0.03)
+
+    def test_sound_of_a_video_on_top_plays_only_in_its_time(self):
+        video = {"kind": "video", "source": str(self.video), "src": 4, "from": .5, "to": 1.5, "move": "none", "box": [.5, 0, .5, 1, 0], "volume": 100, "audio": True, "matrix": "bt709"}
+        segments = [{"m": "a", "in": 2, "out": 4, "color": {}, "volume": 0}]
+        with tempfile.TemporaryDirectory(dir=self.folder) as work:
+            out = Path(work) / "out.mp4"
+            engine.export(segments, {"a": self.info}, Path(work), out, lambda p: None, [video], None)
+            raw = array("h", engine.run(["ffmpeg", "-v", "error", "-i", out, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]))
+        loud = [max(map(abs, raw[int(t * 8000):int(t * 8000) + 800])) for t in (.2, 1, 1.8)]
+        self.assertLess(loud[0], 50)
+        self.assertGreater(loud[1], 1000)
+        self.assertLess(loud[2], 50)
 
     def test_speech_cannot_act_as_a_caption_command(self):
         self.assertEqual(overlays.plain("{\\an8} one\\N two\n"), "(/an8) one/N two")

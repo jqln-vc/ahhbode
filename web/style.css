@@ -213,7 +213,7 @@ textarea:focus-visible{outline:0}
 .styles{display:grid;grid-template-columns:1fr 1fr;gap:8px}.style{border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--card);font-size:12.5px;font-weight:700;padding-bottom:7px}
 .style:hover{border-color:var(--accent)}.style i{display:grid;height:58px;margin-bottom:6px;font-style:normal}
 .cap{grid-auto-flow:column;place-content:center;align-items:center;gap:4px;color:#fbf7f2;background:linear-gradient(140deg,#2f4f7a,#1d3557);font:800 13px var(--font)}.cap em{font-style:normal}
-.cap.fill :is(b:first-child,em),.cap.word em{color:#e2a865}.cap.build b:last-child{opacity:.2}.cap.quiet::before{content:none}.cap.quiet{background:radial-gradient(closest-side,rgba(20,14,20,.75) 70%,transparent 72%) center/112px 58px no-repeat,linear-gradient(140deg,#2f4f7a,#1d3557)}
+.cap.fill :is(b:first-child,em),.cap.word em{color:#e2a865}.cap.build b:last-child{opacity:.2}.cap.quiet::before{content:none}.cap.quiet{background:linear-gradient(rgba(20,14,20,.6),rgba(20,14,20,.6)) center/104px 24px no-repeat,linear-gradient(140deg,#2f4f7a,#1d3557)}
 #dText{white-space:pre-line}#sheet{width:min(720px,92vw)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-height:46vh;overflow:auto;margin:14px 0}
 .tile{border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--card);font-size:12px;text-align:left}.tile:hover{border-color:var(--accent)}.tile i{display:block;height:84px;background:#141214 left center/cover}.tile span{display:block;padding:6px 10px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
