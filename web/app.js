@@ -576,15 +576,19 @@ function buildText(ask) {
 }
 function shots() { const [a, b] = range || [0, total()]; return Array.from({ length: 9 }, (_, i) => at(a + (b - a) * (i + .5) / 9)).map(p => ({ m: p.seg.m, at: p.src })); }
 /** Rough: about 4 characters per token in Latin script, about 2.2 in Cyrillic. */
-const estimate = ask => { const t = buildText(ask).text, wide = (t.match(/[^\x00-\x7f]/g) || []).length; return Math.round(((t.length - wide + 3400) / 4 + wide / 2.2) / 50) * 50 + (seeFrames() ? 700 : 0); };
+const tokensOf = (t, rules) => { const wide = (t.match(/[^\x00-\x7f]/g) || []).length; return Math.round(((t.length - wide + rules) / 4 + wide / 2.2) / 50) * 50; };
+const estimate = ask => tokensOf(buildText(ask).text, 3400) + (seeFrames() ? 700 : 0);
+/** Count what a request used, and say it. */
+function used(u) { spent.calls++; spent.tokens += u.input + u.cached + u.output; return `${(u.input + u.cached).toLocaleString("en")} tokens in, ${u.output.toLocaleString("en")} out`; }
+const HELP = { limit: "\nEverything except Claude still works: trimming, color, sound, transcript cuts, and export.", login: "\nOpen a terminal, run claude, and sign in. Then try again.", missing: "\nThe editor still works without it." };
 function say(text, mine, note) { const n = el("div", { className: "msg" + (mine ? " me" : "") }, text); if (note) n.append(el("small", { textContent: note })); $("log").append(n); $("log").scrollTop = 1e6; return n; }
 function drawContext() {
   const keep = seeFrames(), box = el("input", { type: "checkbox", id: "frames", checked: keep }); box.onchange = meter;
   $("context").replaceChildren(...(range ? [el("span", { textContent: `${fine(range[0])} to ${fine(range[1])}` })] : []), el("label", {}, box, "Let Claude see frames")); meter();
 }
 function meter() {
-  const ask = $("prompt").value.trim(), free = ask && LOCAL.some(([r]) => r.test(tidy(ask))), used = spent.calls ? `${spent.tokens.toLocaleString("en")} tokens used so far` : "No tokens used so far";
-  $("meter").textContent = !ask || !segs.length ? used : free ? "This edit uses no tokens" : `About ${estimate(ask).toLocaleString("en")} tokens to send${estimate(ask) > 8000 && !range ? ". Select a part to send less" : ""}  ·  ${used}`;
+  const ask = $("prompt").value.trim(), free = ask && LOCAL.some(([r]) => r.test(tidy(ask))), sofar = spent.calls ? `${spent.tokens.toLocaleString("en")} tokens used so far` : "No tokens used so far";
+  $("meter").textContent = !ask || !segs.length ? sofar : free ? "This edit uses no tokens" : `About ${estimate(ask).toLocaleString("en")} tokens to send${estimate(ask) > 8000 && !range ? ". Select a part to send less" : ""}  ·  ${sofar}`;
 }
 const tidy = t => t.toLowerCase().replace(/[.!?\s]+$/, "").replace(/^please /, "").trim();
 $("prompt").oninput = meter; $("prompt").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } };
@@ -598,12 +602,8 @@ async function submit(ask) {
     const built = buildText(ask), state = segs, sel = selected;
     if (built.empty) { wait.remove(); return void say("No repeated takes were found.", false, "No tokens used"); }
     const answer = await api("chat", { text: built.text, shots: seeFrames() ? shots() : null }); wait.remove();
-    if (answer.error) {
-      const help = { limit: "\nEverything except Claude still works: trimming, color, sound, transcript cuts, and export.", login: "\nOpen a terminal, run claude, and sign in. Then try again.", missing: "\nThe editor still works without it." }[answer.kind] || "";
-      return void say(answer.error + help);
-    }
-    const u = answer.usage; spent.calls++; spent.tokens += u.input + u.cached + u.output;
-    const note = `${(u.input + u.cached).toLocaleString("en")} tokens in, ${u.output.toLocaleString("en")} out`;
+    if (answer.error) return void say(answer.error + (HELP[answer.kind] || ""));
+    const note = used(answer.usage);
     if (segs !== state || selected !== sel) return void say("The timeline changed while Claude was answering, so this suggestion was set aside. Please ask again.", false, note);
     offer(read(answer.ops, built.lines), answer.reply, note, ask);
   } catch (e) { wait?.remove(); say(e.message); }
@@ -666,7 +666,7 @@ theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches
 async function begin() {
   caps = await api("state"); await layerFonts(); await document.fonts.ready;
   for (const m of caps.media) await enlist(m);
-  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; shorts = (caps.project.shorts || []).map(x => ({ ...x, segs: x.segs.filter(s => media[s.m]) })).filter(x => x.segs.length); }
+  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; ideas = caps.project.ideas || []; shorts = (caps.project.shorts || []).map(x => ({ ...x, segs: x.segs.filter(s => media[s.m]) })).filter(x => x.segs.length); }
   say(caps.claude ? "Tell me what to change. Simple edits happen on your computer. I ask Claude only when judgment is needed, and nothing changes until you apply it." : "Claude Code is not installed here, so I can only do simple edits. The rest of the editor works normally.");
   drawBin(); layout(localStorage.layout || "classic"); seek(0);
 }

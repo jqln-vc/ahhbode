@@ -431,6 +431,13 @@ def chat(body):
         return {"error": str(error), "kind": error.kind}
 
 
+def find_shorts(body):
+    try:
+        return claude_link.find_shorts(str(body["text"]))
+    except claude_link.ClaudeError as error:
+        return {"error": str(error), "kind": error.kind}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -588,7 +595,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/follow": follow_job}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/follow": follow_job, "/api/shorts": find_shorts}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:

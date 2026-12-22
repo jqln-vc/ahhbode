@@ -231,3 +231,4 @@ textarea:focus-visible{outline:0}
 .shortcard input{accent-color:var(--terracotta);margin:0;flex:none}.shortcard .open{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left}.shortcard .open span{min-width:0}
 .shortcard img{width:45px;height:80px;flex:none;object-fit:cover;border-radius:9px;background:#141214}.shortcard b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3}
 .shortcard .icon{width:28px;height:28px;flex:none;color:var(--quiet)}.shortcard .icon svg{width:15px;height:15px}#shorts .primary{width:100%}
+.finder{display:grid;gap:9px;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--line)}.finder select{margin:0;width:100%}.finder .whole{display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer}.finder input{accent-color:var(--terracotta);margin:0}

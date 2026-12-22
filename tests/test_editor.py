@@ -10,9 +10,11 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("EDITOR_ENCODER", "libx264")
+import claude_link
 import engine
 import overlays
 import server
@@ -100,6 +102,14 @@ class Shorts(unittest.TestCase):
     def test_one_wrong_face_and_missing_faces_do_not_move_the_frame(self):
         self.assertEqual(len(shorts.steer([0.4] * 10 + [0.9] + [None] * 6 + [0.4] * 10, 0, 0.3164)), 1)
         self.assertEqual(shorts.steer([None] * 8, 5, 0.3164), [[5, 0.5]])
+
+    def test_answers_of_the_wrong_shape_give_no_shorts(self):
+        facts = {"usage": {}, "resets_at": None}
+        for message, shorts_found in (('```json\n{"shorts":[{"from":"S1"}],"thumbnail":["a"]}\n```', 1), ('{"shorts":"none"}', 0), ("No.", 0)):
+            with mock.patch.object(claude_link, "_send", return_value=(message, facts)):
+                answer = claude_link.find_shorts("text")
+            self.assertEqual(len(answer["shorts"]), shorts_found)
+            self.assertIsInstance(answer["thumbnail"], list)
 
     def test_vertical_export_follows_a_long_path(self):
         """The picture is a slope from black to white, so its brightness tells where the frame was."""
