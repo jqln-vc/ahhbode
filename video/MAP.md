@@ -7,6 +7,7 @@ Read this first, then only the parts you need: search for a name, and read aroun
 | Sizes, spacing, fonts | `web/style.css`, variables at the top |
 | Theme picker: background, patterns, button colors, light and dark | `web/themes.js`, and "themes" in `web/style.css` |
 | Buttons, tabs, panels | `web/index.html` |
+| Layouts (Classic, Script, Studio, Focus), size of the icons, hiding the panels | `web/layouts.js`, `ICONS` in `web/themes.js`, and "layouts" in `web/style.css` |
 | Timeline, preview, clips, transcript, chat, keyboard | `web/app.js` |
 | Text, pictures, captions, zooms, music on the video | `web/layers.js`, `web/story.js` (preview) and `overlays.py` (export) |
 | Effects around the speaker | `looks.py`, `web/looks.js` |

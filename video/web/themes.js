@@ -12,11 +12,12 @@ const WALLS = {
 };
 const PATTERNS = { plain: "Plain", lines: "Fine lines", dots: "Dots", grid: "Grid", waves: "Waves", arches: "Arches", curve: "One curve", stitch: "Stitched leather" };
 const PANELS = { one: "One tone", blocks: "Color blocks" };
+const ICONS = { large: "Icons and words", small: "Small icons", hidden: "Words only" };
 /** Colors for the buttons. Any other color works too. */
 const PAINT = { "#d26a45": "Terracotta", "#94304a": "Burgundy", "#7f9048": "Moss green", "#2f5f9e": "Deep blue", "#1c7d82": "Turquoise", "#c98a4b": "Caramel", "#6a4534": "Brown", "#55565a": "Dark grey", "#f3ece2": "White" };
-const USUAL = { wall: "mist", own: "#2ba7ab", pattern: "plain", panels: "blocks", button: "#d26a45", tab: "#1c7d82" };
+const USUAL = { wall: "mist", own: "#2ba7ab", pattern: "plain", panels: "blocks", button: "#d26a45", tab: "#1c7d82", icons: "large" };
 const chosen = { ...USUAL };
-try { const kept = JSON.parse(localStorage.look || "{}"); for (const [key, list] of [["wall", WALLS], ["pattern", PATTERNS], ["panels", PANELS]]) if (Object.hasOwn(list, kept[key])) chosen[key] = kept[key];
+try { const kept = JSON.parse(localStorage.look || "{}"); for (const [key, list] of [["wall", WALLS], ["pattern", PATTERNS], ["panels", PANELS], ["icons", ICONS]]) if (Object.hasOwn(list, kept[key])) chosen[key] = kept[key];
   for (const key of ["own", "button", "tab"]) if (/^#[0-9a-f]{6}$/.test(kept[key])) chosen[key] = kept[key]; if (kept.wall === "own") chosen.wall = "own"; } catch { /* the usual look */ }
 
 /** Luminance and contrast as in WCAG 2: https://www.w3.org/TR/WCAG22/#dfn-relative-luminance */
@@ -44,7 +45,7 @@ function paintLook() {
   }
   root.toggleAttribute("data-pale", chosen.wall === "own" && luminance(chosen.own) > .4);
   root.style.setProperty("--c", wall.c); root.style.setProperty("--wallLight", wall.light); root.style.setProperty("--wallDark", wall.dark);
-  Object.assign(root.dataset, { wall: chosen.wall, pattern: chosen.pattern, panels: chosen.panels });
+  Object.assign(root.dataset, { wall: chosen.wall, pattern: chosen.pattern, panels: chosen.panels, icons: chosen.icons });
 }
 paintLook();
 /** `still` leaves the picker as it is, because drawing it again would close the color window in the middle of a choice. */
@@ -76,6 +77,7 @@ function drawThemes() {
   $("themes").replaceChildren(
     ...themeGroup("Brightness", "modes", { light: "Light", dark: "Dark" }, mode, key => { theme(key); drawThemes(); }, words),
     ...themeGroup("Panels", "panels", PANELS, chosen.panels, panels => setLook({ panels }), (b, key, name) => { b.append(el("i", { className: key }, el("u"), el("u"), el("u"), el("u")), name); }),
+    ...themeGroup("Icons", "icons", ICONS, chosen.icons, icons => setLook({ icons }), words),
     ...themeGroup(`Background: ${chosen.wall === "own" ? "Your color" : WALLS[chosen.wall][0]}`, "walls", Object.fromEntries(Object.entries(WALLS).map(([k, [name]]) => [k, name])), chosen.wall, wall => setLook({ wall }), (b, key, name) => { b.ariaLabel = name; b.style.background = WALLS[key][1][mode]; }),
     el("div", { className: "row any" }, anyColor("Any background color", "own", chosen.wall === "own", { wall: "own" }), "Any color"),
     ...themeGroup("Pattern", "patterns", PATTERNS, chosen.pattern, pattern => setLook({ pattern }), (b, key, name) => { const i = el("i"); i.dataset.pattern = key; b.append(i, name); }),
