@@ -16,6 +16,8 @@ export async function ready(name) {
   }
   return false;
 }
+/** The name the browser knows a font by. */
+export const familyOf = name => `"${known.get(name) || name}", Nunito, sans-serif`;
 /** Every font on this computer, after the person allowed it. */
 export async function allFonts() {
   if (!window.queryLocalFonts) return [];

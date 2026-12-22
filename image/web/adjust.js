@@ -190,13 +190,13 @@ export function blurred(canvas, radius) {
 const data = canvas => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
 
 export const FILTERS = {
-  blur: { name: "Gaussian blur", fields: { radius: ["Radius", .5, 100, 6, .5] }, run: (canvas, { radius }) => blurred(canvas, radius) },
-  sharpen: { name: "Sharpen", fields: { amount: ["Amount", 0, 300, 80, 1], radius: ["Radius", .5, 20, 1.5, .5] }, run(canvas, { amount, radius }) {
+  blur: { name: "Gaussian Blur", fields: { radius: ["Radius", .5, 100, 6, .5] }, run: (canvas, { radius }) => blurred(canvas, radius) },
+  sharpen: { name: "Unsharp Mask", fields: { amount: ["Amount", 0, 300, 80, 1], radius: ["Radius", .5, 20, 1.5, .5] }, run(canvas, { amount, radius }) {
     const a = data(canvas), b = data(blurred(canvas, radius)), k = amount / 100;
     for (let i = 0; i < a.data.length; i += 4) for (let c = 0; c < 3; c++) a.data[i + c] += (a.data[i + c] - b.data[i + c]) * k;
     return paint(a);
   } },
-  shadows: { name: "Shadows and highlights", fields: { shadows: ["Lighter shadows", 0, 100, 35, 1], highlights: ["Darker highlights", 0, 100, 0, 1], radius: ["Radius", 2, 100, 30, 1] }, run(canvas, { shadows, highlights, radius }) {
+  shadows: { name: "Shadows/Highlights", fields: { shadows: ["Shadows", 0, 100, 35, 1], highlights: ["Highlights", 0, 100, 0, 1], radius: ["Radius", 2, 100, 30, 1] }, run(canvas, { shadows, highlights, radius }) {
     // how dark the surroundings are decides, so that small details keep their contrast
     const a = data(canvas), b = data(blurred(canvas, radius)), d = a.data, s = shadows / 100, h = highlights / 100;
     for (let i = 0; i < d.length; i += 4) {
@@ -208,7 +208,7 @@ export const FILTERS = {
     }
     return paint(a);
   } },
-  noise: { name: "Grain", fields: { amount: ["Amount", 0, 100, 12, 1] }, run(canvas, { amount }) {
+  noise: { name: "Add Noise", fields: { amount: ["Amount", 0, 100, 12, 1] }, run(canvas, { amount }) {
     const a = data(canvas), d = a.data; let seed = 1;
     for (let i = 0; i < d.length; i += 4) { seed = seed * 16807 % 2147483647; const n = (seed / 2147483647 - .5) * amount * 1.6; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
     return paint(a);

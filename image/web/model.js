@@ -12,7 +12,7 @@ export { newCanvas };
 export const state = { doc: null, picked: [], onMask: false, sel: null, color: "#1d3557", second: "#ffffff" };
 const listeners = new Set();
 export const onChange = work => listeners.add(work);
-/** what: "layers", "view", "sel", "doc" or "live" (while something is being dragged) */
+/** what: "layers", "view", "sel", "doc", "tabs", or "live" (while something is being dragged) */
 export const changed = (what = "layers") => { for (const work of listeners) work(what); };
 
 let counter = 0;
@@ -31,8 +31,30 @@ export const active = () => find(state.picked.at(-1));
 export function chosen() { const out = [], ids = new Set(state.picked); (function go(list) { for (const n of list) if (ids.has(n.id)) out.push(n); else if (n.children) go(n.children); })(state.doc?.layers || []); return out; }
 export function pick(ids, onMask = false) { state.picked = [].concat(ids); state.onMask = onMask; changed("layers"); }
 
-/* ---------- the way back ---------- */
-const history = { list: [], at: -1 };
+/* ---------- several open pictures, each with its own way back ---------- */
+export const opened = []; // one entry for each tab: { doc, sel, picked, onMask, history, view, keep }
+let current = null, history = { list: [], at: -1 };
+export const here = () => current;
+export const docOf = entry => entry === current ? state.doc : entry.doc;
+const park = () => { if (current) Object.assign(current, { doc: state.doc, sel: state.sel, picked: state.picked, onMask: state.onMask }); };
+function unpark(entry) {
+  current = entry; history = entry?.history || { list: [], at: -1 };
+  Object.assign(state, entry ? { doc: entry.doc, sel: entry.sel, picked: entry.picked, onMask: entry.onMask } : { doc: null, sel: null, picked: [], onMask: false });
+  document.dispatchEvent(new Event("doc-opened")); changed("doc");
+}
+/** Open a picture in a tab of its own. */
+export function start(doc, more = {}) {
+  document.dispatchEvent(new Event("leaving")); doc.layers = number(doc.layers); park();
+  const entry = { doc, sel: null, onMask: false, picked: doc.layers.length ? [doc.layers.at(-1).id] : [], history: { list: [], at: 0 }, ...more };
+  opened.push(entry); Object.assign(state, { doc, sel: null, onMask: false, picked: entry.picked }); entry.history.list = [snapshot("Open")];
+  unpark(entry); return entry;
+}
+export function show(entry) { if (entry === current) return; document.dispatchEvent(new Event("leaving")); park(); unpark(entry); }
+export function shut(entry) {
+  const i = opened.indexOf(entry); if (i < 0) return; opened.splice(i, 1);
+  if (entry === current) unpark(opened[Math.min(i, opened.length - 1)] || null); else changed("tabs");
+}
+
 const clone = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, ...(n.children ? { children: n.children.map(clone) } : {}) });
 const snapshot = label => ({ label, doc: { ...state.doc, layers: state.doc.layers.map(clone) }, sel: state.sel, picked: [...state.picked], onMask: state.onMask });
 function weight() {
@@ -41,16 +63,11 @@ function weight() {
   for (const entry of history.list) { add(entry.sel); for (const [n] of walk(entry.doc.layers)) { add(n.canvas); add(n.mask?.canvas); add(n.mask2?.canvas); add(n.free?.canvas); } }
   return sum;
 }
-export function start(doc) {
-  doc.layers = number(doc.layers);
-  Object.assign(state, { doc, sel: null, onMask: false, picked: doc.layers.length ? [doc.layers.at(-1).id] : [] });
-  history.list = [snapshot("Open")]; history.at = 0;
-  changed("doc");
-}
 /** Remember what was just done. */
 export function commit(label, what = "layers") {
   history.list.length = history.at + 1; history.list.push(snapshot(label)); history.at++;
-  while (history.list.length > 2 && (history.list.length > 80 || weight() > 1.6e9)) { history.list.shift(); history.at--; }
+  while (history.list.length > 2 && (history.list.length > 80 || weight() > 1.6e9 / Math.max(1, opened.length))) { history.list.shift(); history.at--; }
+  if (state.sel) current.lastSel = state.sel;
   state.doc.version = (state.doc.version || 0) + 1;
   changed(what);
 }
@@ -62,6 +79,8 @@ function restore() {
 export const undo = () => { if (history.at > 0) { const { label } = history.list[history.at--]; restore(); return label; } };
 export const redo = () => { if (history.at < history.list.length - 1) { history.at++; restore(); return history.list[history.at].label; } };
 export const canUndo = () => history.at > 0, canRedo = () => history.at < history.list.length - 1;
+export const steps = () => ({ list: history.list.map(h => h.label), at: history.at });
+export function goTo(at) { if (at !== history.at && history.list[at]) { history.at = at; restore(); } }
 /** Forget changes that were only a preview. */
 export const revert = () => restore();
 
@@ -180,6 +199,13 @@ export function invertSelection() {
 }
 export const soften = (canvas, radius) => radius > 0 ? selectionFrom(d => { d.filter = `blur(${radius / 2}px)`; d.drawImage(canvas, 0, 0); }) : canvas;
 
+/** A selection made wider, or narrower with a number below zero. */
+export function grown(canvas, by) {
+  const wide = (from, r) => selectionFrom(d => { d.drawImage(from, 0, 0); for (let q = r; q > 0; q -= Math.max(1, r / 4)) { const n = Math.max(12, Math.min(72, Math.ceil(q * 4))); for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; d.drawImage(from, Math.cos(a) * q, Math.sin(a) * q); } } });
+  const other = from => selectionFrom(d => { d.fillRect(0, 0, state.doc.width, state.doc.height); d.globalCompositeOperation = "destination-out"; d.drawImage(from, 0, 0); });
+  return by >= 0 ? wide(canvas, by) : other(wide(other(canvas), -by));
+}
+
 /** Paint inside the selection, or everywhere without one. work(context) draws in the picture's own places. */
 export function through(node, work, how = "source-over") {
   const c = own(node).getContext("2d"), { width, height } = state.doc, sheet = newCanvas(width, height), s = sheet.getContext("2d");
@@ -205,3 +231,5 @@ export function turn(quarter) {
   for (const node of doc.layers) place(node, quarter > 0 ? [0, 1, -1, 0, h, 0] : [0, -1, 1, 0, 0, w]);
   Object.assign(doc, { width: h, height: w }); state.sel = null;
 }
+/** The whole picture mirrored or turned halfway. */
+export function flip(m) { const { doc } = state, { width: w, height: h } = doc; for (const node of doc.layers) place(node, { across: [-1, 0, 0, 1, w, 0], down: [1, 0, 0, -1, 0, h], half: [-1, 0, 0, -1, w, h] }[m]); state.sel = null; }

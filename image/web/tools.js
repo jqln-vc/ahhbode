@@ -1,45 +1,68 @@
 /* What the pointer does. Each tool has `down`, `move`, `up` with places in the picture, its own settings, and marks to draw over the picture. */
-import { state, active, chosen, commit, changed, copy, own, ownMask, toPixels, place, layer, insert, select, selectionFrom, soften, crop, pick, redraw, newCanvas, walk, parentOf, revert, tight } from "./model.js";
+import { state, active, chosen, commit, changed, copy, own, ownMask, toPixels, place, at, times, twin, listOf, layer, insert, select, selectionFrom, soften, crop, pick, redraw, newCanvas, walk, parentOf, revert, tight } from "./model.js";
 import { bounds, picture } from "./render.js";
-import { view, toDoc, toScreen, draw, refresh, pan, zoomTo, fit } from "./view.js";
+import { view, toDoc, toScreen, draw, refresh, pan, zoomTo, fit, march } from "./view.js";
 import { tones, blurred } from "./adjust.js";
 import { shapePaths, linePaths, ready } from "./letters.js";
 import { say, ask } from "./ui.js";
 
-/* ---------- settings of the tools. [name, least, most, start, step, unit] or a list of choices ---------- */
-const SIZE = ["Size", 1, 600, 40, 1, " px"], SOFT = ["Soft edge", 0, 100, 40, 1, "%"], OPACITY = ["Opacity", 1, 100, 100, 1, "%"], FEATHER = ["Soft edge", 0, 100, 0, 1, " px"];
-const HOW = { how: { new: "New", more: "Add", less: "Take away", both: "Overlap" } };
+/* ---------- settings of the tools. [name, least, most, start, step, unit] or a list of choices ----------
+   Names, order, and keys are those of Photoshop. `soft` is the opposite of its hardness. */
+const SIZE = ["Size", 1, 600, 40, 1, " px"], SOFT = ["Hardness", 0, 100, 40, 1, "%"], OPACITY = ["Opacity", 1, 100, 100, 1, "%"], FEATHER = ["Feather", 0, 250, 0, 1, " px"], TOLERANCE = ["Tolerance", 0, 255, 32, 1, ""], ALL = [false, "Sample All Layers"], NEAR = [true, "Contiguous"];
+const HOW = { how: { new: ["newSel", "New selection"], more: ["addSel", "Add to selection (Shift)"], less: ["subSel", "Subtract from selection (Alt)"], both: ["bothSel", "Intersect with selection (Shift and Alt)"] } };
 export const TOOLS = {
-  move: { word: "Move", name: "Move and resize", key: "v", hint: "Drag to move. Corners resize, the round handle turns. Shift keeps it straight.", fields: { auto: [true, "Pick the layer under the pointer"] } },
-  marquee: { word: "Select", name: "Select an area", key: "m", hint: "Drag. Shift adds, Alt takes away.", fields: { shape: { box: "Box", ellipse: "Ellipse", lasso: "Freehand" }, ...HOW, feather: FEATHER } },
-  wand: { word: "Wand", name: "Magic wand", key: "w", hint: "Click a color to select it, then press Delete to erase it. Shift adds, Alt takes away.", fields: { ...HOW, tolerance: ["Tolerance", 0, 255, 32, 1, ""], feather: FEATHER, near: [true, "Only connected"], all: [false, "All layers"] } },
-  crop: { word: "Crop", name: "Crop", key: "c", hint: "Drag the edges, then press Enter. Nothing outside is lost: it stays in the layers.", fields: { ratio: { free: "Free", "1:1": "1:1", "4:5": "4:5", "3:2": "3:2", "16:9": "16:9", "9:16": "9:16", a4: "A4" } } },
-  brush: { word: "Brush", name: "Brush", key: "b", hint: "Alt picks a color. [ and ] change the size.", fields: { size: SIZE, soft: SOFT, opacity: OPACITY }, paint: "paint" },
-  eraser: { word: "Eraser", name: "Eraser", key: "e", hint: "[ and ] change the size.", fields: { size: SIZE, soft: SOFT, opacity: OPACITY }, paint: "erase" },
-  blur: { word: "Blur", name: "Blur brush", key: "r", hint: "Paint over what should become softer.", fields: { size: [...SIZE.slice(0, 3), 80, 1, " px"], soft: [...SOFT.slice(0, 3), 60, 1, "%"], strength: ["Strength", 1, 100, 40, 1, "%"], kind: { blur: "Blur", sharpen: "Sharpen" } }, paint: "blur" },
-  tone: { word: "Dodge, burn", name: "Dodge and burn", key: "o", hint: "Dodge makes lighter, burn makes darker. Alt switches between them.", fields: { kind: { dodge: "Dodge", burn: "Burn" }, range: { shadows: "Shadows", midtones: "Midtones", highlights: "Highlights" }, size: [...SIZE.slice(0, 3), 90, 1, " px"], soft: [...SOFT.slice(0, 3), 80, 1, "%"], strength: ["Strength", 1, 100, 30, 1, "%"] }, start: { range: "midtones" }, paint: "tone" },
-  clone: { word: "Clone", name: "Clone stamp", key: "s", hint: "Alt and click where to copy from, then paint.", fields: { size: SIZE, soft: SOFT, opacity: OPACITY }, paint: "clone" },
-  fill: { word: "Fill", name: "Fill and gradient", key: "g", hint: "Fill: click. Gradient: drag. Uses the two colors on the left.", fields: { kind: { bucket: "Fill", linear: "Gradient", radial: "Round gradient" }, tolerance: ["Tolerance", 0, 255, 32, 1, ""], fade: [false, "Fade to nothing"] } },
-  text: { word: "Text", name: "Text", key: "t", hint: "Click to write. Click a text to change it.", fields: {} },
-  shape: { word: "Shape", name: "Shape", key: "u", hint: "Drag. Shift makes it even.", fields: { shape: { box: "Box", round: "Round corners", ellipse: "Ellipse", line: "Line" }, thick: ["Line", 1, 200, 8, 1, " px"] } },
-  picker: { word: "Pick color", name: "Pick a color", key: "i", hint: "Click a color in the picture.", fields: {} },
-  hand: { word: "Hand", name: "Move the view", key: "h", hint: "Drag. The space bar does the same with every tool. Ctrl and wheel changes the size.", fields: {} },
+  move: { name: "Move Tool", hint: "Drag to move. Alt and drag makes a copy. Shift keeps it straight.", fields: { auto: [true, "Auto-Select"], box: [false, "Show Transform Controls"] } },
+  marquee: { name: "Marquee Tool", hint: "Drag. Shift adds, Alt subtracts. Drag inside a selection to move it.", fields: { ...HOW, feather: FEATHER }, start: { shape: "box" } },
+  wand: { name: "Magic Wand Tool", hint: "Click a color to select it, then press Delete to erase it. Shift adds, Alt subtracts.", fields: { ...HOW, tolerance: TOLERANCE, near: NEAR, all: ALL, feather: FEATHER } },
+  crop: { name: "Crop Tool", hint: "Drag the edges, then press Enter.", fields: { ratio: { free: "Ratio", same: "Original Ratio", "1:1": "1 : 1 (Square)", "4:5": "4 : 5 (8 : 10)", "5:7": "5 : 7", "2:3": "2 : 3 (4 : 6)", "3:2": "3 : 2", "16:9": "16 : 9", "9:16": "9 : 16", a4: "A4" }, lose: [false, "Delete Cropped Pixels"] } },
+  picker: { name: "Eyedropper Tool", hint: "Click a color in the picture. Alt sets the background color.", fields: {} },
+  brush: { name: "Brush Tool", hint: "Alt picks a color. [ and ] change the size, with Shift the hardness.", fields: { size: SIZE, soft: SOFT, opacity: OPACITY }, paint: "paint" },
+  clone: { name: "Clone Stamp Tool", hint: "Alt and click where to copy from, then paint.", fields: { size: SIZE, soft: SOFT, opacity: OPACITY }, paint: "clone" },
+  eraser: { name: "Eraser Tool", hint: "[ and ] change the size, with Shift the hardness.", fields: { size: SIZE, soft: SOFT, opacity: OPACITY }, paint: "erase" },
+  magic: { name: "Magic Eraser Tool", hint: "Click a color to erase it.", fields: { tolerance: TOLERANCE, near: NEAR, all: ALL } },
+  fill: { name: "Gradient Tool", hint: "Gradient: drag. Paint bucket: click. Uses the foreground and background colors.", fields: { kind: { linear: "Linear", radial: "Radial" }, tolerance: TOLERANCE, near: NEAR, all: ALL, fade: [false, "Foreground to Transparent"] } },
+  blur: { name: "Blur Tool", hint: "Paint over what should become softer.", fields: { size: [...SIZE.slice(0, 3), 80, 1, " px"], soft: [...SOFT.slice(0, 3), 60, 1, "%"], strength: ["Strength", 1, 100, 40, 1, "%"] }, start: { kind: "blur" }, paint: "blur" },
+  tone: { name: "Dodge Tool", hint: "Dodge makes lighter, burn makes darker. Alt switches between them.", fields: { size: [...SIZE.slice(0, 3), 90, 1, " px"], soft: [...SOFT.slice(0, 3), 80, 1, "%"], range: { shadows: "Shadows", midtones: "Midtones", highlights: "Highlights" }, strength: ["Exposure", 1, 100, 30, 1, "%"] }, start: { range: "midtones", kind: "dodge" }, paint: "tone" },
+  text: { name: "Horizontal Type Tool", hint: "Click to write. Click a text to change it. Ctrl and Enter ends.", fields: {}, start: { font: "Nunito-Regular", size: 0, align: "left", bold: false, italic: false } },
+  shape: { name: "Shape Tool", hint: "Drag. Shift makes it even.", fields: { thick: ["Weight", 1, 200, 8, 1, " px"] }, start: { shape: "box" } },
+  hand: { name: "Hand Tool", hint: "Drag. The space bar does the same with every tool.", fields: {} },
+  zoom: { name: "Zoom Tool", hint: "Click to zoom in, with Alt to zoom out. Drag right or left to zoom freely.", fields: {} },
 };
+/** The strip at the left, in Photoshop's order. A place may hold several tools: [tool, name, icon, its settings]. null draws a line. */
+export const STRIP = [
+  { key: "v", faces: [["move", "Move Tool", "move"]] },
+  { key: "m", faces: [["marquee", "Rectangular Marquee Tool", "box", { shape: "box" }], ["marquee", "Elliptical Marquee Tool", "oval", { shape: "ellipse" }]] },
+  { key: "l", faces: [["marquee", "Lasso Tool", "lasso", { shape: "lasso" }], ["marquee", "Polygonal Lasso Tool", "poly", { shape: "poly" }]] },
+  { key: "w", faces: [["wand", "Magic Wand Tool", "wand"]] }, { key: "c", faces: [["crop", "Crop Tool", "crop"]] }, { key: "i", faces: [["picker", "Eyedropper Tool", "picker"]] }, null,
+  { key: "b", faces: [["brush", "Brush Tool", "brush"]] }, { key: "s", faces: [["clone", "Clone Stamp Tool", "clone"]] }, { key: "e", faces: [["eraser", "Eraser Tool", "eraser"], ["magic", "Magic Eraser Tool", "magic"]] },
+  { key: "g", faces: [["fill", "Gradient Tool", "gradient", { kind: ["linear", "radial"] }], ["fill", "Paint Bucket Tool", "fill", { kind: "bucket" }]] },
+  { key: "", faces: [["blur", "Blur Tool", "blur", { kind: "blur" }], ["blur", "Sharpen Tool", "sharpen", { kind: "sharpen" }]] }, { key: "o", faces: [["tone", "Dodge Tool", "dodge", { kind: "dodge" }], ["tone", "Burn Tool", "burn", { kind: "burn" }]] }, null,
+  { key: "t", faces: [["text", "Horizontal Type Tool", "text"]] }, { key: "u", faces: [["shape", "Rectangle Tool", "rect", { shape: "box" }], ["shape", "Rounded Rectangle Tool", "roundRect", { shape: "round" }], ["shape", "Ellipse Tool", "ellipse", { shape: "ellipse" }], ["shape", "Line Tool", "line", { shape: "line" }]] }, null,
+  { key: "h", faces: [["hand", "Hand Tool", "hand"]] }, { key: "z", faces: [["zoom", "Zoom Tool", "zoom"]] },
+];
+const fits = ([id, , , set]) => id === tool.id && Object.entries(set || {}).every(([k, v]) => [].concat(v).includes(settings[id][k]));
+/** Which of the names in the strip is in use. */
+export const faceNow = () => STRIP.flatMap(p => p?.faces || []).find(fits);
+export function wear(face) { const [id, , , set] = face; for (const [k, v] of Object.entries(set || {})) if (![].concat(v).includes(settings[id][k])) settings[id][k] = [].concat(v)[0]; use(id); }
 export const settings = {};
 for (const [id, tool] of Object.entries(TOOLS)) {
   settings[id] = {};
   for (const [key, field] of Object.entries(tool.fields)) settings[id][key] = tool.start?.[key] ?? (!Array.isArray(field) ? Object.keys(field)[0] : typeof field[0] === "boolean" ? field[0] : field[3]);
+  Object.assign(settings[id], tool.start);
 }
 export const tool = { id: "move" };
+const $over = () => document.getElementById("over");
 const run = {}; // what is going on between down and up
 let mouse = null, source = null; // source: where the clone stamp copies from
 
 export function use(id) {
+  if (free) endFree(true);
   if (tool.id === "crop" && id !== "crop") frame = null;
-  tool.id = id;
-  if (id === "crop" && state.doc) frame = { x: 0, y: 0, w: state.doc.width, h: state.doc.height };
+  corners = null; tool.id = id;
+  if (id === "crop" && state.doc) frame = whole();
   document.dispatchEvent(new Event("tool")); refresh();
 }
+const whole = () => ({ x: 0, y: 0, w: state.doc.width, h: state.doc.height });
 const now = () => settings[tool.id];
 
 /* ---------- painting ---------- */
@@ -48,13 +71,13 @@ async function target() {
   const node = active();
   if (!node) { say("Choose a layer first."); return null; }
   if (!node.visible) { say("This layer is hidden. Show it first."); return null; }
-  if (node.locked) { say("This layer is locked. Open the lock in the layer list first."); return null; }
+  if (node.locked) { say("This layer is locked. Open the lock in the Layers panel first."); return null; }
   if (state.onMask && node.mask) return { node, mask: true };
   if (node.children) { say("This is a group. Choose a layer inside it."); return null; }
   if (node.kind === "adjustment") { if (node.mask) return { node, mask: true }; say("This layer only changes colors. Give it a mask to paint where it works."); return null; }
   if (node.kind !== "pixels") {
     const what = { text: "a text", shape: "a shape", smart: "a placed file", fill: "a fill" }[node.kind];
-    if (!await ask(`This layer is ${what}`, "To paint on it, it has to become plain pixels. Then it can no longer be edited as before.", "Make pixels")) return null;
+    if (!await ask(`This layer is ${what}`, "It must be rasterized before it can be changed with this tool. Then it can no longer be edited as before.", "Rasterize")) return null;
     toPixels(node);
   }
   return { node, mask: false };
@@ -127,7 +150,7 @@ function sharper(base) {
 let held = 0; // a new press while a question is open must not start twice
 async function strokeDown(x, y, e) {
   const t = TOOLS[tool.id], s = now(), ticket = ++held;
-  if (e.altKey && t.paint === "paint") return pickColor(x, y);
+  if (e.altKey && t.paint === "paint") return pickColor(x, y, false);
   if (t.paint === "clone") {
     if (e.altKey) { source = { x, y, from: null }; say("Now paint where the copy should go."); return; }
     if (!source) return say("First hold Alt and click the place to copy from.");
@@ -175,93 +198,163 @@ function toSelection(flags, feather) {
 const how = (e, s) => e.shiftKey && e.altKey ? "both" : e.shiftKey ? "more" : e.altKey ? "less" : s.how;
 const inPicture = (x, y) => x >= 0 && y >= 0 && x < state.doc.width && y < state.doc.height;
 
-function pickColor(x, y) {
+function pickColor(x, y, second) {
   if (!inPicture(x, y)) return;
   const [r, g, b, a] = picture({ ...state.doc, mode: "rgb" }, { x: Math.floor(x), y: Math.floor(y), w: 1, h: 1 }).getContext("2d").getImageData(0, 0, 1, 1).data;
-  if (a) { state.color = "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join(""); document.dispatchEvent(new Event("color")); }
+  if (a) { state[second ? "second" : "color"] = "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join(""); document.dispatchEvent(new Event("color")); }
 }
 
 /* ---------- move and resize ---------- */
 function box() { const all = chosen().map(n => n.kind === "adjustment" ? null : bounds(n)).filter(Boolean); if (!all.length) return null; const x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y)); return { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y }; }
 const SPOTS = [[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1], [.5, 1], [0, 1], [0, .5]];
-function handles(b) { const list = SPOTS.map(([u, v]) => [u, v, ...toScreen(b.x + b.w * u, b.y + b.h * v)]), [tx, ty] = toScreen(b.x + b.w / 2, b.y); return { list, turn: [tx, ty - 28] }; }
-function grab(b, sx, sy) {
-  if (!b) return null; const { list, turn } = handles(b);
-  if (Math.hypot(sx - turn[0], sy - turn[1]) < 11) return { turn: true };
-  const hit = list.find(([, , x, y]) => Math.abs(x - sx) < 9 && Math.abs(y - sy) < 9); return hit ? { u: hit[0], v: hit[1] } : null;
-}
+const handles = b => SPOTS.map(([u, v]) => [u, v, ...toScreen(b.x + b.w * u, b.y + b.h * v)]);
+function grab(b, sx, sy) { const hit = b && handles(b).find(([, , x, y]) => Math.abs(x - sx) < 9 && Math.abs(y - sy) < 9); return hit ? { u: hit[0], v: hit[1] } : null; }
 function under(x, y) {
   const seen = (nodes) => { for (const n of [...nodes].reverse()) { if (!n.visible || n.kind === "adjustment") continue; if (n.children) { const hit = seen(n.children); if (hit) return hit; continue; }
     if (n.canvas && x >= n.x && y >= n.y && x < n.x + n.canvas.width && y < n.y + n.canvas.height && n.canvas.getContext("2d").getImageData(Math.floor(x - n.x), Math.floor(y - n.y), 1, 1).data[3] > 20) return n; } return null; };
   return seen(state.doc.layers);
 }
-/** What to do to the layers for this place of the pointer. */
-function matrix(x, y, e) {
-  const { b, x0, y0, spot } = run;
-  if (!spot) { let dx = Math.round(x - x0), dy = Math.round(y - y0); if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? dy = 0 : dx = 0; return [1, 0, 0, 1, dx, dy]; }
-  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-  if (spot.turn) { let a = Math.atan2(y - cy, x - cx) - Math.atan2(y0 - cy, x0 - cx); if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * Math.PI / 12; const C = Math.cos(a), S = Math.sin(a); return [C, S, -S, C, cx - C * cx + S * cy, cy - S * cx - C * cy]; }
-  const fx = e.altKey ? cx : b.x + b.w * (1 - spot.u), fy = e.altKey ? cy : b.y + b.h * (1 - spot.v), gx = b.x + b.w * spot.u, gy = b.y + b.h * spot.v; // the point that stays
-  let sx = spot.u === .5 ? 1 : (gx + x - x0 - fx) / (gx - fx || 1), sy = spot.v === .5 ? 1 : (gy + y - y0 - fy) / (gy - fy || 1);
-  if (spot.u !== .5 && spot.v !== .5 && !e.shiftKey) { const k = Math.abs(sx) > Math.abs(sy) ? Math.abs(sx) : Math.abs(sy); sx = Math.sign(sx || 1) * k; sy = Math.sign(sy || 1) * k; }
-  const least = (v, size) => Math.abs(v) * size < 1 ? Math.sign(v || 1) / size : v; sx = least(sx, b.w); sy = least(sy, b.h);
-  return [sx, 0, 0, sy, fx - sx * fx, fy - sy * fy];
+const flat = m => { const d = m[0] * m[3] - m[1] * m[2] || 1e-9; return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d]; }; // the way back of a matrix
+const SAME = [1, 0, 0, 1, 0, 0], isSame = m => m.every((v, i) => Math.abs(v - SAME[i]) < 1e-6);
+function shift(x, y, e) { let dx = Math.round(x - run.x0), dy = Math.round(y - run.y0); if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? dy = 0 : dx = 0; return [1, 0, 0, 1, dx, dy]; }
+
+/* ---------- selected pixels as a loose piece ---------- */
+let float = null; // the piece that was moved last, so that moving it again does not cut a new hole
+const loose = () => state.sel && active()?.kind === "pixels" && active().canvas && !state.onMask;
+function lift(node, twice) {
+  if (!twice && float?.id === node.id && float.canvas === node.canvas && float.after === state.sel) return float;
+  const rest = { ...node }; own(rest); const piece = newCanvas(rest.canvas.width, rest.canvas.height), c = piece.getContext("2d");
+  c.drawImage(state.sel, -rest.x, -rest.y); c.globalCompositeOperation = "source-in"; c.drawImage(rest.canvas, 0, 0);
+  const part = tight({ canvas: piece, x: rest.x, y: rest.y }); if (!part.canvas) { say("The selected area of this layer is empty."); return null; }
+  if (!twice) { const d = rest.canvas.getContext("2d"); d.globalCompositeOperation = "destination-out"; d.drawImage(state.sel, -rest.x, -rest.y); d.globalCompositeOperation = "source-over"; }
+  return { id: node.id, rest, part, sel: state.sel, M: SAME };
 }
+function drop(node, f, m) {
+  f.M = m; const { rest, part } = f, ends = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => at(m, part.x + part.canvas.width * u, part.y + part.canvas.height * v)), xs = ends.map(p => p[0]), ys = ends.map(p => p[1]);
+  const x = Math.floor(Math.min(rest.x, ...xs)), y = Math.floor(Math.min(rest.y, ...ys)), canvas = newCanvas(Math.ceil(Math.max(rest.x + rest.canvas.width, ...xs)) - x, Math.ceil(Math.max(rest.y + rest.canvas.height, ...ys)) - y), c = canvas.getContext("2d");
+  c.drawImage(rest.canvas, rest.x - x, rest.y - y); c.imageSmoothingQuality = "high"; c.setTransform(m[0], m[1], m[2], m[3], m[4] - x, m[5] - y); c.drawImage(part.canvas, part.x, part.y);
+  Object.assign(node, { canvas, x, y }); delete node.free; state.sel = isSame(m) ? f.sel : selectionFrom(d => { d.setTransform(...m); d.drawImage(f.sel, 0, 0); });
+}
+function landed(node, f) { tight(node); float = { ...f, canvas: node.canvas, after: state.sel }; }
+
+/* ---------- Free Transform ---------- */
+let free = null; // { b: the box at the start, M: what is done to it, kept: the layers as they were, or piece: the selected pixels }
+export const transforming = () => free;
+const told = () => document.dispatchEvent(new Event("transform"));
+export function startFree() {
+  if (free || !state.doc) return !!free; const node = active(); if (!node) { say("Choose a layer first."); return false; }
+  if (chosen().some(n => n.locked)) { say("This layer is locked. Open the lock in the Layers panel first."); return false; }
+  if (loose()) { const piece = lift(node); if (!piece) return false; const c = piece.part; free = { b: { x: c.x, y: c.y, w: c.canvas.width, h: c.canvas.height }, M: piece.M, start: piece.M, node, piece }; }
+  else { const b = box(); if (!b) { say("There is nothing on this layer to transform."); return false; } free = { b, M: SAME, start: SAME, kept: chosen().map(n => [n, keepOf(n)]) }; }
+  document.dispatchEvent(new Event("tool")); refresh(); return true;
+}
+function applyFree(m) { free.M = m; if (free.piece) { drop(free.node, free.piece, m); changed("live"); march(); } else { for (const [n, kept] of free.kept) { backTo(n, kept); place(n, m); } changed("live"); } told(); }
+export function endFree(yes, label = "Free Transform") {
+  if (!free) return; const f = free; free = null; const moved = f.M.some((v, i) => Math.abs(v - f.start[i]) > 1e-6);
+  if (yes && moved) { if (f.piece) landed(f.node, f.piece); commit(label); } else if (moved) revert();
+  document.dispatchEvent(new Event("tool")); refresh();
+}
+export function freeNumbers() { const { b, M } = free, [x, y] = at(M, b.x + b.w / 2, b.y + b.h / 2), w = Math.hypot(M[0], M[1]); return { x, y, w: w * 100, h: (M[0] * M[3] - M[1] * M[2]) / w * 100, a: Math.atan2(M[1], M[0]) * 180 / Math.PI }; }
+export function setFree(change) { const n = { ...freeNumbers(), ...change }, { b } = free, a = n.a * Math.PI / 180, C = Math.cos(a), S = Math.sin(a), w = n.w / 100 || .01, h = n.h / 100 || .01, cx = b.x + b.w / 2, cy = b.y + b.h / 2, m = [C * w, S * w, -S * h, C * h]; applyFree([...m, n.x - m[0] * cx - m[2] * cy, n.y - m[1] * cx - m[3] * cy]); }
+/** Edit, Transform: turn or mirror around the middle. */
+export function transformBy(m, label) { const alone = !free; if (!startFree()) return; const { b, M } = free, [cx, cy] = at(M, b.x + b.w / 2, b.y + b.h / 2); applyFree(times([...m, cx - m[0] * cx - m[2] * cy, cy - m[1] * cx - m[3] * cy], M)); if (alone) endFree(true, label); }
+function grabFree(e) {
+  const r = $over().getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, { b, M } = free, spot = SPOTS.find(([u, v]) => { const [x, y] = toScreen(...at(M, b.x + b.w * u, b.y + b.h * v)); return Math.abs(x - sx) < 9 && Math.abs(y - sy) < 9; });
+  if (spot) return { u: spot[0], v: spot[1] }; const [x, y] = at(flat(M), ...toDoc(e)); return x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h ? { inside: true } : { turn: true };
+}
+function freeTo(x, y, e) {
+  const { b } = free, { spot, M0, x0, y0 } = run;
+  if (spot.inside) return times(shift(x, y, e), M0);
+  if (spot.turn) { const [cx, cy] = at(M0, b.x + b.w / 2, b.y + b.h / 2); let a = Math.atan2(y - cy, x - cx) - Math.atan2(y0 - cy, x0 - cx); if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * Math.PI / 12; const C = Math.cos(a), S = Math.sin(a); return times([C, S, -S, C, cx - C * cx + S * cy, cy - S * cx - C * cy], M0); }
+  const back = flat(M0), [px, py] = at(back, x, y), [qx, qy] = at(back, x0, y0), cx = b.x + b.w / 2, cy = b.y + b.h / 2, fx = e.altKey ? cx : b.x + b.w * (1 - spot.u), fy = e.altKey ? cy : b.y + b.h * (1 - spot.v), gx = b.x + b.w * spot.u, gy = b.y + b.h * spot.v; // f: the point that stays
+  let sx = spot.u === .5 ? 1 : (gx + px - qx - fx) / (gx - fx || 1), sy = spot.v === .5 ? 1 : (gy + py - qy - fy) / (gy - fy || 1);
+  if (!e.shiftKey) { if (spot.u === .5) sx = Math.abs(sy); else if (spot.v === .5) sy = Math.abs(sx); else { const k = Math.max(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx || 1) * k; sy = Math.sign(sy || 1) * k; } }
+  const least = (v, size) => Math.abs(v) * size < 1 ? Math.sign(v || 1) / size : v; sx = least(sx, b.w); sy = least(sy, b.h);
+  const mx = spot.u === .5 ? cx : fx, my = spot.v === .5 ? cy : fy; return times(M0, [sx, 0, 0, sy, mx - sx * mx, my - sy * my]);
+}
+/** Several layers against each other, one layer against the picture or the selection. */
+export function align(how) {
+  const all = chosen().filter(n => !n.locked && bounds(n)); if (!all.length) return; let area = whole();
+  if (all.length > 1) area = box(); else if (state.sel) { const p = tight({ canvas: state.sel, x: 0, y: 0 }); area = { x: p.x, y: p.y, w: p.canvas.width, h: p.canvas.height }; }
+  if (how === "spreadH" || how === "spreadV") {
+    if (all.length < 3) return say("Choose three layers or more."); const [p, q] = how === "spreadH" ? ["x", "w"] : ["y", "h"], mid = n => { const b = bounds(n); return b[p] + b[q] / 2; }, line = [...all].sort((a, b) => mid(a) - mid(b)), from = mid(line[0]), gap = (mid(line.at(-1)) - from) / (line.length - 1);
+    line.forEach((n, i) => { const d = Math.round(from + gap * i - mid(n)); place(n, [1, 0, 0, 1, p === "x" ? d : 0, p === "y" ? d : 0]); }); return commit("Distribute");
+  }
+  for (const n of all) { const b = bounds(n), dx = { alignL: area.x - b.x, alignC: area.x + area.w / 2 - b.x - b.w / 2, alignR: area.x + area.w - b.x - b.w }[how] || 0, dy = { alignT: area.y - b.y, alignM: area.y + area.h / 2 - b.y - b.h / 2, alignB: area.y + area.h - b.y - b.h }[how] || 0; place(n, [1, 0, 0, 1, Math.round(dx), Math.round(dy)]); }
+  commit("Align");
+}
+export { under };
 const keepOf = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, children: n.children?.map(keepOf) });
 function backTo(n, kept) { for (const key of Object.keys(n)) if (!(key in kept)) delete n[key]; const { children, ...rest } = kept; Object.assign(n, rest); n.mask = kept.mask && { ...kept.mask }; n.mask2 = kept.mask2 && { ...kept.mask2 }; n.children?.forEach((c, i) => backTo(c, children[i])); }
 
 /* ---------- crop ---------- */
 let frame = null;
 export const cropping = () => frame;
-function ratio() { const { doc } = state, r = settings.crop.ratio; if (r === "free") return 0; if (r === "a4") return doc.width > doc.height ? Math.SQRT2 : 1 / Math.SQRT2; const [a, b] = r.split(":"); return a / b; }
+function ratio() { const { doc } = state, r = settings.crop.ratio; if (r === "free") return 0; if (r === "same") return doc.width / doc.height; if (r === "a4") return doc.width > doc.height ? Math.SQRT2 : 1 / Math.SQRT2; const [a, b] = r.split(":"); return a / b; }
 export function frameRatio() { const r = ratio(); if (!frame || !r) return refresh(); const { doc } = state, w = Math.min(doc.width, doc.height * r); frame = { x: (doc.width - w) / 2, y: (doc.height - w / r) / 2, w, h: w / r }; refresh(); }
 export function endCrop(yes) {
   if (!frame) return; const f = frame;
-  if (yes && f.w >= 1 && f.h >= 1) { crop(f.x, f.y, f.w, f.h); frame = null; commit("Crop", "doc-size"); fit(); }
-  use("move");
+  if (yes && f.w >= 1 && f.h >= 1) { crop(f.x, f.y, f.w, f.h); if (settings.crop.lose) for (const [n] of walk()) if (n.kind === "pixels" && n.canvas) { const c = newCanvas(state.doc.width, state.doc.height); c.getContext("2d").drawImage(n.canvas, n.x, n.y); Object.assign(n, { canvas: c, x: 0, y: 0 }); delete n.free; tight(n); } commit("Crop", "doc-size"); fit(); }
+  frame = whole(); refresh();
 }
 
 /* ---------- text ---------- */
-export function newText(x, y, text = "Text") {
-  const size = Math.max(12, Math.round(state.doc.height / 14)), [r, g, b] = [1, 3, 5].map(i => parseInt(state.color.slice(i, i + 2), 16));
-  const node = layer({ name: text, kind: "text", text: { text, font: "Comfortaa-Regular", size, color: [r, g, b], align: "left", bold: false, italic: false, leading: Math.round(size * 1.2), tracking: 0, matrix: [1, 0, 0, 1, Math.round(x), Math.round(y)], box: null } });
-  return ready(node.text.font).then(() => { redraw(node); insert(node); commit("Text"); document.dispatchEvent(new CustomEvent("write")); });
+export async function newText(x, y) {
+  const s = settings.text, size = s.size || Math.max(12, Math.round(state.doc.height / 14)), [r, g, b] = [1, 3, 5].map(i => parseInt(state.color.slice(i, i + 2), 16));
+  const node = layer({ name: `Layer ${[...walk()].length + 1}`, kind: "text", text: { text: "", font: s.font, size, color: [r, g, b], align: s.align, bold: s.bold, italic: s.italic, leading: Math.round(size * 1.2), tracking: 0, matrix: [1, 0, 0, 1, Math.round(x), Math.round(y)], box: null } });
+  await ready(node.text.font); insert(node); changed("layers"); document.dispatchEvent(new CustomEvent("write", { detail: { fresh: true } }));
 }
+const textAt = (x, y) => [...walk()].reverse().map(([n]) => n).find(n => n.kind === "text" && n.visible && (b => b && x > b.x - 6 && y > b.y - 6 && x < b.x + b.w + 6 && y < b.y + b.h + 6)(bounds(n)));
+
+let corners = null; // of the polygonal lasso
+function endPoly() { const pts = corners; corners = null; if (pts.length < 3) return refresh(); const { shape, feather, how: h } = settings.marquee, made = selectionFrom(d => { d.beginPath(); pts.forEach((p, i) => d[i ? "lineTo" : "moveTo"](...p)); d.fill(); }); select(soften(made, feather), pts.how || h); commit("Polygonal Lasso", "sel"); }
+/** Enter, Backspace. True when there was something to do. */
+export function polyKey(key) { if (!corners) return false; if (key === "enter") endPoly(); else { corners.pop(); if (!corners.length) corners = null; refresh(); } return true; }
+const picked = (x, y) => state.sel && inPicture(x, y) && state.sel.getContext("2d").getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 127;
 
 /* ---------- the pointer ---------- */
 export async function down(e) {
-  const [x, y] = toDoc(e), id = run.hand || e.button === 1 ? "hand" : tool.id, s = settings[id];
+  const [x, y] = toDoc(e), other = (e.ctrlKey || e.metaKey) && !free && !corners && !["move", "crop", "hand", "zoom", "shape"].includes(tool.id), id = run.hand || e.button === 1 ? "hand" : other ? "move" : tool.id, s = settings[id]; // Ctrl: the Move Tool for a moment
   Object.assign(run, { on: true, id, x0: x, y0: y, sx: e.clientX, sy: e.clientY, moved: false });
-  if (TOOLS[id].paint) return strokeDown(x, y, e);
+  if (TOOLS[id].paint && !free) return strokeDown(x, y, e);
+  if (free && id !== "hand") { run.id = "free"; run.spot = grabFree(e); run.M0 = free.M; return; }
   if (id === "move") {
-    const r = $over().getBoundingClientRect(); run.b = box(); run.spot = grab(run.b, e.clientX - r.left, e.clientY - r.top);
-    if (!run.spot && s.auto) { const hit = under(x, y); if (hit && !state.picked.includes(hit.id) && !chosen().some(n => [...walk(n.children || [])].some(([c]) => c === hit))) { pick(e.shiftKey ? [...state.picked, hit.id] : hit.id); run.b = box(); } }
-    run.kept = chosen().filter(n => !n.locked).map(n => [n, keepOf(n)]);
-    if (!run.kept.length && active()?.locked) say("This layer is locked. Open the lock in the layer list first.");
+    const r = $over().getBoundingClientRect(), auto = s.auto && !e.ctrlKey && !e.metaKey; run.kept = run.float = null;
+    if (s.box) { const spot = grab(box(), e.clientX - r.left, e.clientY - r.top); if (spot && startFree()) { run.id = "free"; run.spot = spot; run.M0 = free.M; return; } }
+    if (loose()) { if (active().locked) return say("This layer is locked. Open the lock in the Layers panel first."); run.float = lift(active(), e.altKey); run.start = run.float?.M; return; }
+    if (auto) { const hit = under(x, y); if (hit && !state.picked.includes(hit.id) && !chosen().some(n => [...walk(n.children || [])].some(([c]) => c === hit))) pick(e.shiftKey ? [...state.picked, hit.id] : hit.id); }
+    if (chosen().some(n => n.locked)) return say("This layer is locked. Open the lock in the Layers panel first.");
+    run.twice = e.altKey; run.kept = chosen().map(n => [n, keepOf(n)]);
   }
+  if (id === "zoom") { run.z = view.zoom; const r = $over().getBoundingClientRect(); run.at = [e.clientX - r.left, e.clientY - r.top]; }
+  if (id === "marquee" && s.shape === "poly") { run.on = false; const first = corners?.[0]; if (first && corners.length > 2 && Math.hypot(...[0, 1].map(i => (first[i] - [x, y][i]) * view.zoom)) < 8) return endPoly(); corners ||= Object.assign([], { how: e.shiftKey || e.altKey ? how(e, s) : null }); corners.push([x, y]); return refresh(); }
+  if (id === "marquee" && s.how === "new" && !e.shiftKey && !e.altKey && picked(x, y)) run.outline = state.sel; else run.outline = null;
+  if (id === "magic" && inPicture(x, y)) { const goal = await target(); if (!goal) return; const area = toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), 0); await erase(area, goal, "Magic Eraser"); return; }
   if (id === "marquee") run.points = [[x, y]];
-  if (id === "wand" && inPicture(x, y)) { select(toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), s.feather), how(e, s)); commit("Magic wand", "sel"); }
-  if (id === "picker") pickColor(x, y);
-  if (id === "crop") { const r = $over().getBoundingClientRect(); run.b = { ...frame }; run.spot = grab(frame, e.clientX - r.left, e.clientY - r.top); if (run.spot?.turn) run.spot = null; run.inside = x > frame.x && y > frame.y && x < frame.x + frame.w && y < frame.y + frame.h; }
-  if (id === "text") { run.on = false; const hit = [...walk()].reverse().map(([n]) => n).find(n => n.kind === "text" && n.visible && (b => b && x > b.x - 6 && y > b.y - 6 && x < b.x + b.w + 6 && y < b.y + b.h + 6)(bounds(n))); if (hit) { pick(hit.id); document.dispatchEvent(new CustomEvent("write")); } else await newText(x, y); }
+  if (id === "wand" && inPicture(x, y)) { select(toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), s.feather), how(e, s)); commit("Magic Wand", "sel"); }
+  if (id === "picker") pickColor(x, y, e.altKey);
+  if (id === "crop") { const r = $over().getBoundingClientRect(); run.b = { ...frame }; run.spot = grab(frame, e.clientX - r.left, e.clientY - r.top); run.inside = x > frame.x && y > frame.y && x < frame.x + frame.w && y < frame.y + frame.h; }
+  if (id === "text") { run.on = false; const hit = textAt(x, y); if (hit) { pick(hit.id); document.dispatchEvent(new CustomEvent("write", { detail: { x: e.clientX, y: e.clientY } })); } else await newText(x, y); }
   if (id === "fill" && s.kind === "bucket" && inPicture(x, y)) {
     const goal = await target(); if (!goal) return;
-    const area = toSelection(similar(pixelsOf(false), Math.floor(x), Math.floor(y), s.tolerance, true), 0); area.getContext("2d").globalCompositeOperation = "source-in"; const c = area.getContext("2d"); c.fillStyle = state.color; c.fillRect(0, 0, area.width, area.height);
-    put(goal, d => d.drawImage(area, 0, 0)); commit("Fill");
+    const area = toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), 0); area.getContext("2d").globalCompositeOperation = "source-in"; const c = area.getContext("2d"); c.fillStyle = state.color; c.fillRect(0, 0, area.width, area.height);
+    put(goal, d => d.drawImage(area, 0, 0)); commit("Paint Bucket");
   }
 }
-const $over = () => document.getElementById("over");
 /** Draw on a layer or its mask, inside the selection. */
 function put({ node, mask }, work) {
   const canvas = mask ? ownMask(node) : own(node), sheet = selectionFrom(work), c = canvas.getContext("2d");
   if (state.sel) { const s = sheet.getContext("2d"); s.globalCompositeOperation = "destination-in"; s.drawImage(state.sel, 0, 0); }
   c.drawImage(sheet, mask ? 0 : -node.x, mask ? 0 : -node.y);
 }
-export function fillAll(color) { return target().then(goal => { if (!goal) return; const { width, height } = state.doc; put(goal, d => { d.fillStyle = color; d.fillRect(0, 0, width, height); }); commit("Fill"); }); }
-export async function erase() {
-  const goal = await target(); if (!goal) return;
+export function fillAll(color, opacity = 1) { return target().then(goal => { if (!goal) return; const { width, height } = state.doc; put(goal, d => { d.globalAlpha = opacity; d.fillStyle = color; d.fillRect(0, 0, width, height); }); commit("Fill"); }); }
+/** A line along the edge of the selection. */
+export function strokeAll(make) { return target().then(goal => { if (!goal) return; const sel = state.sel, line = make(sel); state.sel = null; put(goal, d => d.drawImage(line, 0, 0)); state.sel = sel; commit("Stroke"); }); }
+export async function erase(area = state.sel, goal = null, label = "Clear") {
+  goal ||= await target(); if (!goal) return;
   const { node, mask } = goal, c = (mask ? ownMask(node) : own(node)).getContext("2d"), ox = mask ? 0 : node.x, oy = mask ? 0 : node.y;
-  c.globalCompositeOperation = "destination-out"; c.drawImage(state.sel, -ox, -oy); if (!mask) tight(node); commit("Erase");
+  if (state.sel && area !== state.sel) { const d = area.getContext("2d"); d.globalCompositeOperation = "destination-in"; d.drawImage(state.sel, 0, 0); }
+  c.globalCompositeOperation = "destination-out"; c.drawImage(area, -ox, -oy); if (!mask) tight(node); commit(label);
 }
 
 export function move(e) {
@@ -273,9 +366,16 @@ export function move(e) {
   if (id === "hand") { pan(e.movementX, e.movementY); return; }
   if (run.stroke) { for (const p of e.getCoalescedEvents?.() || [e]) run.stroke.to(...toDoc(p), force(p)); run.stroke.flush(); return; }
   if (!run.moved) return;
-  if (id === "move" && run.kept?.length) { const m = matrix(x, y, e); for (const [node, kept] of run.kept) { backTo(node, kept); place(node, m); } changed("live"); }
+  if (id === "free" && free) return applyFree(freeTo(x, y, e));
+  if (id === "zoom") { zoomTo(run.z * Math.exp((e.clientX - run.sx) / 130), ...run.at); return; }
+  if (id === "move" && run.float) { drop(active(), run.float, times(shift(x, y, e), run.start)); changed("live"); march(); }
+  if (id === "move" && run.kept?.length) {
+    if (run.twice) { run.twice = false; const made = run.kept.map(([n]) => { const t = twin(n); t.name += " copy"; const l = listOf(n.id); l.splice(l.indexOf(n) + 1, 0, t); return t; }); pick(made.map(n => n.id)); run.kept = made.map(n => [n, keepOf(n)]); }
+    const m = shift(x, y, e); for (const [node, kept] of run.kept) { backTo(node, kept); place(node, m); } changed("live");
+  }
+  if (id === "marquee" && run.outline) { const [, , , , dx, dy] = shift(x, y, e), old = run.outline; state.sel = selectionFrom(d => d.drawImage(old, dx, dy)); march(); return; }
   if (id === "marquee") { if (settings.marquee.shape === "lasso") run.points.push([x, y]); else run.points[1] = [x, y]; run.even = e.shiftKey && !state.sel; refresh(); }
-  if (id === "picker") pickColor(x, y);
+  if (id === "picker") pickColor(x, y, e.altKey);
   if (id === "crop") {
     const b = run.b, r = ratio(); let f;
     if (run.spot) { const m = matrixOf(b, run.spot, x - run.x0, y - run.y0); f = m; }
@@ -291,12 +391,16 @@ function matrixOf(b, spot, dx, dy) { let l = b.x, t = b.y, r = b.x + b.w, d = b.
 export async function up(e) {
   held++; if (!run.on) return; run.on = false;
   const { id, x0, y0 } = run, s = settings[id], [x, y] = toDoc(e);
-  if (run.stroke) { const { node, mask, how: kind } = run.stroke; run.stroke = null; if (!mask) tight(node); commit(mask ? "Mask" : TOOLS[id].name); return; }
+  if (run.stroke) { const { node, mask, how: kind } = run.stroke; run.stroke = null; if (!mask) tight(node); commit(faceNow()?.[1] || TOOLS[id].name); return; }
+  if (id === "free") return;
+  if (id === "zoom" && !run.moved) return zoomStep(e.altKey ? -1 : 1, ...run.at);
+  if (id === "move" && run.moved && run.float) { landed(active(), run.float); run.float = null; commit("Move"); }
   if (id === "move" && run.moved && run.kept?.length) { run.kept = null; commit("Move"); }
+  if (id === "marquee" && run.outline && run.moved) { run.outline = run.points = null; if (!state.sel) return; commit("Move Selection", "sel"); return; }
   if (id === "marquee") {
-    if (!run.moved) { if (state.sel && s.how === "new" && !e.shiftKey && !e.altKey) { state.sel = null; commit("Select nothing", "sel"); } run.points = null; return; }
+    if (!run.moved) { if (state.sel && s.how === "new" && !e.shiftKey && !e.altKey) { state.sel = null; commit("Deselect", "sel"); } run.points = null; return; }
     const pts = run.points, made = selectionFrom(d => { d.beginPath(); trace(d, pts, (px, py) => [px, py]); d.fill(); }); run.points = null;
-    select(soften(made, s.feather), how(e, { how: run.even ? "new" : s.how })); commit("Select", "sel");
+    select(soften(made, s.feather), how(e, { how: run.even ? "new" : s.how })); commit(faceNow()?.[1].replace(" Tool", "") || "Select", "sel");
   }
   if (id === "fill" && s.kind !== "bucket" && run.moved) {
     const end = run.end; run.end = null; const goal = await target(); if (!goal) return refresh();
@@ -307,16 +411,22 @@ export async function up(e) {
     const [ex, ey] = run.end; run.end = null;
     const [r, g, b] = [1, 3, 5].map(i => parseInt(state.color.slice(i, i + 2), 16)), w = Math.abs(ex - x0), h = Math.abs(ey - y0);
     if (s.shape !== "line" && (w < 1 || h < 1)) return refresh();
-    const node = layer({ name: TOOLS.shape.fields.shape[s.shape], kind: "shape", paint: { type: "color", color: { r, g, b } }, paths: s.shape === "line" ? linePaths(x0, y0, ex, ey, s.thick) : shapePaths(s.shape, Math.round(Math.min(x0, ex)), Math.round(Math.min(y0, ey)), Math.round(w), Math.round(h)) });
+    const node = layer({ name: { box: "Rectangle", round: "Rounded Rectangle", ellipse: "Ellipse", line: "Line" }[s.shape] + " " + ([...walk()].filter(([n]) => n.kind === "shape").length + 1), kind: "shape", paint: { type: "color", color: { r, g, b } }, paths: s.shape === "line" ? linePaths(x0, y0, ex, ey, s.thick) : shapePaths(s.shape, Math.round(Math.min(x0, ex)), Math.round(Math.min(y0, ey)), Math.round(w), Math.round(h)) });
     redraw(node); insert(node); commit("Shape");
   }
   refresh();
 }
 export function cancel() {
+  if (corners) { corners = null; refresh(); return true; }
+  if (free) { endFree(false); return true; }
+  if (run.on && run.outline) { state.sel = run.outline; run.outline = null; run.on = false; march(); return true; }
   if (run.stroke || run.on && run.id === "move") { run.stroke = null; run.on = false; revert(); return true; }
   if (run.points || run.end) { run.points = run.end = null; run.on = false; refresh(); return true; }
   return false;
 }
+/** The next of Photoshop's usual sizes. */
+const STEPS = [.02, .03, .04, .05, .0625, .0833, .125, .1667, .25, .3333, .5, .6667, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 32];
+export function zoomStep(way, ...at) { const z = view.zoom * view.dpr, next = way > 0 ? STEPS.find(s => s > z * 1.01) : STEPS.findLast(s => s < z / 1.01); if (next) zoomTo(next / view.dpr, ...at); }
 export const space = on => { run.hand = on; $over().style.cursor = on ? "grab" : cursor(); };
 
 function trace(d, pts, to) {
@@ -326,10 +436,14 @@ function trace(d, pts, to) {
   const [ax, ay] = to(Math.round(Math.min(x0, x1)), Math.round(Math.min(y0, y1))), [bx, by] = to(Math.round(Math.max(x0, x1)), Math.round(Math.max(y0, y1)));
   if (shape === "ellipse") d.ellipse((ax + bx) / 2, (ay + by) / 2, (bx - ax) / 2, (by - ay) / 2, 0, 0, 7); else d.rect(ax, ay, bx - ax, by - ay);
 }
-const cursor = () => TOOLS[tool.id].paint ? "none" : { move: "default", hand: "grab", text: "text" }[tool.id] || "crosshair";
+const cursor = () => TOOLS[tool.id].paint ? "none" : { move: "default", hand: "grab", text: "text", zoom: "zoom-in" }[tool.id] || "crosshair";
 function hover(e) {
   const canvas = $over(); let c = run.hand ? "grab" : cursor();
-  if (tool.id === "move" || tool.id === "crop") { const r = canvas.getBoundingClientRect(), spot = grab(tool.id === "crop" ? frame : box(), e.clientX - r.left, e.clientY - r.top); if (spot) c = spot.turn ? "alias" : spot.u === .5 ? "ns-resize" : spot.v === .5 ? "ew-resize" : spot.u === spot.v ? "nwse-resize" : "nesw-resize"; }
+  const name = spot => spot.u === .5 ? "ns-resize" : spot.v === .5 ? "ew-resize" : spot.u === spot.v ? "nwse-resize" : "nesw-resize";
+  if (run.hand) c = "grab"; else if (free) { const spot = grabFree(e); c = spot.turn ? "alias" : spot.inside ? "move" : name(spot); }
+  else if (tool.id === "crop" || tool.id === "move" && settings.move.box) { const r = canvas.getBoundingClientRect(), spot = grab(tool.id === "crop" ? frame : box(), e.clientX - r.left, e.clientY - r.top); if (spot) c = name(spot); }
+  else if (tool.id === "zoom") c = e.altKey ? "zoom-out" : "zoom-in"; else if (tool.id === "marquee" && settings.marquee.how === "new" && settings.marquee.shape !== "poly" && picked(...toDoc(e))) c = "move";
+  if (corners) refresh();
   canvas.style.cursor = c; if (TOOLS[tool.id].paint) refresh();
 }
 export function leave() { mouse = null; refresh(); }
@@ -337,18 +451,19 @@ export function leave() { mouse = null; refresh(); }
 /* ---------- marks over the picture ---------- */
 view.overlay = c => {
   const twice = work => { c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.45)"; work(); c.stroke(); c.lineWidth = 1.3; c.strokeStyle = "#fff"; work(); c.stroke(); };
-  const knobs = (b, turning) => { const { list, turn } = handles(b), [x, y] = toScreen(b.x, b.y); twice(() => { c.beginPath(); c.rect(x, y, b.w * view.zoom, b.h * view.zoom); if (turning) { c.moveTo(turn[0], y); c.lineTo(turn[0], turn[1] + 6); } });
-    for (const [, , hx, hy] of list) { c.beginPath(); c.roundRect(hx - 4.5, hy - 4.5, 9, 9, 2.5); c.fillStyle = "#fff"; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#176f74"; c.stroke(); }
-    if (turning) { c.beginPath(); c.arc(...turn, 5.5, 0, 7); c.fillStyle = "#fff"; c.fill(); c.strokeStyle = "#176f74"; c.stroke(); } };
-  if (tool.id === "move") { const b = box(); if (b) knobs(b, true); }
+  const dot = (x, y) => { c.fillStyle = "#fff"; c.fillRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7); c.lineWidth = 1; c.strokeStyle = "#176f74"; c.strokeRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7); };
+  const knobs = (b, m = SAME) => { const go = ([u, v]) => toScreen(...at(m, b.x + b.w * u, b.y + b.h * v)); c.lineWidth = 1; c.strokeStyle = "#2ba7ab"; c.beginPath(); [[0, 0], [1, 0], [1, 1], [0, 1]].forEach((p, i) => c[i ? "lineTo" : "moveTo"](...go(p))); c.closePath(); c.stroke(); for (const s of SPOTS) dot(...go(s)); };
+  if (free) { knobs(free.b, free.M); return; }
+  if (tool.id === "move" && settings.move.box) { const b = box(); if (b) knobs(b); }
+  if (corners) twice(() => { c.beginPath(); corners.forEach((p, i) => c[i ? "lineTo" : "moveTo"](...toScreen(...p))); if (mouse) { const r = $over().getBoundingClientRect(); c.lineTo(mouse[0] - r.left, mouse[1] - r.top); } });
   if (tool.id === "crop" && frame) {
     const [x, y] = toScreen(frame.x, frame.y), w = frame.w * view.zoom, h = frame.h * view.zoom;
     c.fillStyle = "rgba(10,12,16,.62)"; c.beginPath(); c.rect(0, 0, view.W, view.H); c.rect(x, y, w, h); c.fill("evenodd");
     c.lineWidth = 1; c.strokeStyle = "rgba(255,255,255,.45)"; c.beginPath(); for (const t of [1 / 3, 2 / 3]) { c.moveTo(x + w * t, y); c.lineTo(x + w * t, y + h); c.moveTo(x, y + h * t); c.lineTo(x + w, y + h * t); } c.stroke();
-    knobs(frame, false);
-    const label = `${Math.round(frame.w)} × ${Math.round(frame.h)}`; c.font = "700 12px Nunito"; const tw = c.measureText(label).width + 16; c.fillStyle = "rgba(16,24,40,.85)"; c.beginPath(); c.roundRect(x + w / 2 - tw / 2, y + h - 32, tw, 22, 11); c.fill(); c.fillStyle = "#fff"; c.fillText(label, x + w / 2 - tw / 2 + 8, y + h - 17);
+    c.lineWidth = 1; c.strokeStyle = "#fff"; c.strokeRect(x, y, w, h); c.lineWidth = 3; const L = Math.min(18, w / 3, h / 3), M = Math.min(12, w / 6, h / 6), X = x + w, Y = y + h; c.beginPath();
+    for (const [px, py, dx, dy] of [[x, y, 1, 1], [X, y, -1, 1], [x, Y, 1, -1], [X, Y, -1, -1]]) { c.moveTo(px + dx * L, py); c.lineTo(px, py); c.lineTo(px, py + dy * L); } for (const py of [y, Y]) { c.moveTo(x + w / 2 - M, py); c.lineTo(x + w / 2 + M, py); } for (const px of [x, X]) { c.moveTo(px, y + h / 2 - M); c.lineTo(px, y + h / 2 + M); } c.stroke();
   }
-  if (run.points && run.moved) twice(() => { c.beginPath(); trace(c, run.points, toScreen); });
+  if (run.points && run.moved && !run.outline) twice(() => { c.beginPath(); trace(c, run.points, toScreen); });
   if (run.end && run.id === "fill") twice(() => { c.beginPath(); c.moveTo(...toScreen(run.x0, run.y0)); c.lineTo(...toScreen(...run.end)); });
   if (run.end && run.id === "shape") {
     const [x, y] = toScreen(run.x0, run.y0), [ex, ey] = toScreen(...run.end); c.fillStyle = state.color + "aa";
@@ -361,4 +476,5 @@ view.overlay = c => {
     if (tool.id === "clone" && source) { const [px, py] = source.dx === undefined ? toScreen(source.x, source.y) : [x - source.dx * view.zoom, y - source.dy * view.zoom]; twice(() => { c.beginPath(); c.moveTo(px - 7, py); c.lineTo(px + 7, py); c.moveTo(px, py - 7); c.lineTo(px, py + 7); }); }
   }
 };
-document.addEventListener("doc-opened", () => { source = null; frame = null; run.on = false; run.stroke = null; });
+document.addEventListener("doc-opened", () => { source = null; free = null; corners = null; float = null; frame = tool.id === "crop" && state.doc ? whole() : null; run.on = false; run.stroke = null; });
+document.addEventListener("leaving", () => { if (free) endFree(true); if (run.on) cancel(); });
