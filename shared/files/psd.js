@@ -17,6 +17,9 @@
      text      { text, font, size, color, align, bold, italic, leading, tracking, matrix, runs }, sizes in pixels before `matrix`
                and, for several styles in one text, styleRuns and paragraphRuns: [{ length, style }], a style with the names of ag-psd.
                They win over the simple values. Leave them out to write a text with one style.
+               warp: { style, value, perspective, perspectiveOther, rotate }, a bend as in Warp Text.
+               path: { knots, open, start, flip }, a text on a path. Photoshop's way to store it is not known well enough, so it becomes
+               a pixel layer there. The text is kept in the notes of the file (XMP), and readPsd finds it again.
      paths     (of a shape, and of any other layer with a vector mask)
                [{ open, operation, knots: [{ linked, points: [in x, in y, x, y, out x, out y] }] }] in pixels. A path without
                `operation` belongs to the one before it, like the hole of a letter. A shape also has
@@ -95,6 +98,10 @@ export function rgb(color) {
   return [0, 0, 0];
 }
 
+const WARPS = ["arc", "arcLower", "arcUpper", "arch", "bulge", "shellLower", "shellUpper", "flag", "wave", "fish", "rise", "fisheye", "inflate", "squeeze", "twist"];
+/** `warp`: a bend that can be drawn. `warped`: the file has another one, which it keeps. */
+function bending(w) { const style = w?.style || "none"; return WARPS.includes(style) ? { warp: { style, value: w.value || 0, perspective: w.perspective || 0, perspectiveOther: w.perspectiveOther || 0, rotate: w.rotate || "horizontal" }, warped: false } : { warp: null, warped: style !== "none" }; }
+const warpOut = text => text.warped || text.warp === undefined ? {} : { warp: text.warp || { style: "none", value: 0, perspective: 0, perspectiveOther: 0, rotate: "horizontal" } };
 function textIn(text) {
   const style = { ...text.style, ...text.styleRuns?.[0]?.style }, size = style.fontSize || 12;
   const words = text.text.replace(/\r\n?|\u0003/g, "\n"), full = (runs, base) => (runs?.length ? runs : [{ length: words.length }]).map(r => ({ length: r.length, style: { ...base, ...r.style } }));
@@ -103,7 +110,7 @@ function textIn(text) {
     align: (text.paragraphStyleRuns?.[0]?.style.justification || text.paragraphStyle?.justification || "left").replace("justify-", ""),
     bold: !!style.fauxBold, italic: !!style.fauxItalic, leading: style.autoLeading === false && style.leading ? style.leading : size * 1.2,
     tracking: style.tracking || 0, matrix: text.transform || [1, 0, 0, 1, 0, 0], box: text.shapeType === "box" ? text.boxBounds : null,
-    vertical: text.orientation === "vertical", warped: !!text.warp && (text.warp.style || "none") !== "none", runs: text.styleRuns?.length || 1,
+    vertical: text.orientation === "vertical", ...bending(text.warp), runs: text.styleRuns?.length || 1,
   };
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -115,7 +122,7 @@ function textOut(text, keep) {
   }
   if (text.styleRuns) { // several styles in one text
     const { bounds, boundingBox, textPath, style, paragraphStyle, ...rest } = keep || {}, list = runs => runs.map(r => ({ length: r.length, style: { ...r.style } }));
-    return [{ antiAlias: "smooth", orientation: "horizontal", ...rest, text: text.text, transform: text.matrix, shapeType: text.box ? "box" : "point", ...(text.box ? { boxBounds: text.box } : {}), style: { ...text.styleRuns[0].style }, styleRuns: list(text.styleRuns), paragraphStyle: { ...text.paragraphRuns[0].style }, paragraphStyleRuns: list(text.paragraphRuns) }, false];
+    return [{ antiAlias: "smooth", orientation: "horizontal", ...rest, ...warpOut(text), text: text.text, transform: text.matrix, shapeType: text.box ? "box" : "point", ...(text.box ? { boxBounds: text.box } : {}), style: { ...text.styleRuns[0].style }, styleRuns: list(text.styleRuns), paragraphStyle: { ...text.paragraphRuns[0].style }, paragraphStyleRuns: list(text.paragraphRuns) }, false];
   }
   const [r, g, b] = text.color, align = { left: "left", center: "center", right: "right", all: "justify-all" }[text.align] || "left";
   const first = { ...keep?.style, ...keep?.styleRuns?.[0]?.style };
@@ -166,10 +173,21 @@ function layerOut(node, move, stale) {
   if (node.kind === "shape" || node.kind === "fill") { if (node.paint) layer.vectorFill = node.paint; if (node.line) layer.vectorStroke = node.line; }
   if (node.kind === "group") return Object.assign(layer, { children: node.children.map(child => layerOut(child, move, stale)), opened: node.open !== false });
   if (node.kind === "adjustment") layer.adjustment = node.adjustment;
-  if (node.kind === "text") { const [text, unchanged] = textOut(node.text, keep.text); layer.text = text; if (!unchanged) stale.text = true; }
+  if (node.kind === "text" && node.text.path) { delete layer.id; stale.lines.push([layer, node.text]); }
+  else if (node.kind === "text") { const [text, unchanged] = textOut(node.text, keep.text); layer.text = text; if (!unchanged) stale.text = true; }
   layer.left = Math.round(node.x); layer.top = Math.round(node.y);
   if (node.canvas) { layer.imageData = pixels(node.canvas); move.push(layer.imageData.data.buffer); if (stale.ink && keep.ink) layer.imageData.ink = { ...keep.ink, x: Math.round(keep.ink.x) - layer.left, y: Math.round(keep.ink.y) - layer.top }; layer.right = layer.left + node.canvas.width; layer.bottom = layer.top + node.canvas.height; }
   return layer;
+}
+
+/* Text on a path: kept in the XMP of the file, with the number and the place of its pixel layer. When these differ, another program changed the layer, and it stays pixels. */
+const NOTE = /<rdf:Description\b[^>]*\bahhbode:paths="([^"]*)"[^>]*(?:\/>|>\s*<\/rdf:Description>)|\sahhbode:paths="([^"]*)"|<ahhbode:paths>([^<]*)<\/ahhbode:paths>/g;
+function notesIn(xmp) { try { const m = [...(xmp || "").matchAll(NOTE)][0], all = m ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1] || m[2] || m[3]), c => c.charCodeAt(0)))) : []; return all.filter(t => t.text?.path?.knots?.length > 1 && typeof t.text.text === "string" && t.text.matrix?.length === 6); } catch { return []; } }
+function pathTexts(xmp, layers, lines) {
+  xmp = xmp?.replace(NOTE, ""); if (!lines.length) return xmp; let top = 0; (function walk(list) { for (const l of list) { top = Math.max(top, l.id || 0); walk(l.children || []); } })(layers);
+  const all = lines.map(([l, text]) => { l.id = ++top; return { id: l.id, at: [l.left, l.top, (l.right ?? l.left) - l.left, (l.bottom ?? l.top) - l.top], text }; }), bytes = new TextEncoder().encode(JSON.stringify(all)); let raw = ""; for (const b of bytes) raw += String.fromCharCode(b);
+  const note = `<rdf:Description rdf:about="" xmlns:ahhbode="urn:ahhbode:image" ahhbode:paths="${btoa(raw)}"/>`; if (xmp?.includes("</rdf:RDF>")) return xmp.replace("</rdf:RDF>", () => note + "</rdf:RDF>");
+  return `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${note}</rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
 }
 
 /** What a person should know about this file, in plain sentences. */
@@ -197,6 +215,7 @@ export async function readPsd(bytes) {
   const { children, imageData, canvas, ink, width, height, ...keep } = psd, composite = toCanvas(imageData);
   let layers = (children || []).map(layerIn);
   if (!layers.length && composite) layers = [{ name: "Background", kind: "pixels", x: 0, y: 0, canvas: composite, opacity: 1, fill: 1, blend: "normal", visible: true, clip: false, locked: false, mask: null, effects: null, keep: ink ? { ink: { ...ink, x: 0, y: 0 } } : {} }];
+  const lines = notesIn(psd.imageResources?.xmpMetadata); (function find(list) { for (const n of list) { const t = n.kind === "pixels" && lines.find(l => l.id === n.keep.id); if (t && n.canvas && same([n.x, n.y, n.canvas.width, n.canvas.height], t.at)) { n.kind = "text"; n.text = t.text; } find(n.children || []); } })(layers);
   const files = new Map((psd.linkedFiles || []).map(f => [f.id, { ...f, ...(f.data ? { data: f.data.slice() } : {}) }])); (function link(list) { for (const n of list) { const f = n.kind === "smart" && files.get(n.keep.placedLayer.id); if (f) n.linked = f; link(n.children || []); } })(layers); if (files.size) keep.linkedFiles = [...files.values()]; keep.placedIds = []; (function ids(list) { for (const n of list) { if (n.kind === "smart") keep.placedIds.push(n.keep.placedLayer.id, n.keep.placedLayer.placed); ids(n.children || []); } })(layers);
   const res = psd.imageResources?.resolutionInfo, dpi = res ? res.horizontalResolution * (res.horizontalResolutionUnit === "PPCM" ? 2.54 : 1) : 72;
   const { workPath, savedPaths = [] } = psd.imageResources || {}, paths = [...savedPaths.map(p => ({ name: p.name, work: false, paths: p.paths, keep: p })), ...(workPath ? [{ name: "Work Path", work: true, paths: workPath.paths, keep: workPath }] : [])];
@@ -205,7 +224,7 @@ export async function readPsd(bytes) {
 
 /** `composite` is the finished picture. Other programs show it when they cannot draw the layers. */
 export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, paths, composite, keep = {} }) {
-  const number = NUMBERS[mode], same = keep.colorMode === number, move = [], stale = { ink: mode === "cmyk" && same }, { imageResources = {}, palette, placedIds = [], ...rest } = keep;
+  const number = NUMBERS[mode], same = keep.colorMode === number, move = [], stale = { ink: mode === "cmyk" && same, lines: [] }, { imageResources = {}, palette, placedIds = [], ...rest } = keep;
   const { thumbnail, thumbnailRaw, iccUntaggedProfile, iccProfile, ...resources } = imageResources;
   if (iccProfile && same) resources.iccProfile = iccProfile;
   if (paths) { // without a list of its own, the file keeps the paths it came with
@@ -222,6 +241,7 @@ export async function writePsd({ width, height, dpi = 72, mode = "rgb", layers, 
   const linked = new Map((rest.linkedFiles || []).map(f => [f.id, f])), used = new Set(), placed = new Set(); (function find(list) { for (const n of list) { const p = n.kind === "smart" && n.keep?.placedLayer; if (p) { used.add(p.id); placed.add(p.placed); if (n.linked) linked.set(p.id, n.linked); } find(n.children || []); } })(layers);
   if (linked.size) { psd.linkedFiles = [...linked.values()].filter(f => used.has(f.id)); if (!psd.linkedFiles.length) delete psd.linkedFiles; } // files of layers that are gone would only make it larger
   if (rest.filterEffectsMasks) { psd.filterEffectsMasks = rest.filterEffectsMasks.filter(m => placed.has(m.id) || used.has(m.id) || !placedIds.includes(m.id)); if (!psd.filterEffectsMasks.length) delete psd.filterEffectsMasks; } // pictures of filters that were changed
+  psd.imageResources.xmpMetadata = pathTexts(resources.xmpMetadata, psd.children, stale.lines); if (!psd.imageResources.xmpMetadata) delete psd.imageResources.xmpMetadata;
   if (composite) { psd.imageData = pixels(composite); move.push(psd.imageData.data.buffer); }
   return ask("write", { psd, profile: stale.ink ? iccProfile : null, options: { invalidateTextLayers: !!stale.text } }, [...new Set(move)]);
 }

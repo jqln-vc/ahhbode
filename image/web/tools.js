@@ -334,9 +334,10 @@ export function endCrop(yes) {
 }
 
 /* ---------- text ---------- */
-/** A new text: at a point, or in a box, where the lines break by themselves. */
+let typeLine = null; export const setTypeLine = work => { typeLine = work; }; // the path under a place, from paths.js
+/** A new text: on a path, at a point, or in a box, where the lines break by themselves. */
 export async function newText(x, y, w, h) {
-  const { newAt } = await import("./write.js"), text = newAt(x, y, w && [0, 0, w, h]);
+  const { newAt, newOn } = await import("./write.js"), line = !w && typeLine?.(x, y), text = line ? newOn(line) : newAt(x, y, w && [0, 0, w, h]);
   const node = layer({ name: `Layer ${[...walk()].length + 1}`, kind: "text", text });
   await ready(node.text.font); insert(node); changed("layers"); document.dispatchEvent(new CustomEvent("write", { detail: { fresh: true } }));
 }
@@ -474,13 +475,14 @@ function trace(d, pts, to) {
   const [ax, ay] = to(Math.round(Math.min(x0, x1)), Math.round(Math.min(y0, y1))), [bx, by] = to(Math.round(Math.max(x0, x1)), Math.round(Math.max(y0, y1)));
   if (shape === "ellipse") d.ellipse((ax + bx) / 2, (ay + by) / 2, (bx - ax) / 2, (by - ay) / 2, 0, 0, 7); else d.rect(ax, ay, bx - ax, by - ay);
 }
+const ON_PATH = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><g fill="none" stroke-linecap="round"><path id="a" d="M9 3h6M12 3v13M3 20c4-6 7 3 10-1s5-3 8 0" stroke="#fff" stroke-width="3.4"/><path d="M9 3h6M12 3v13M3 20c4-6 7 3 10-1s5-3 8 0" stroke="#111" stroke-width="1.4"/></g></svg>')}") 12 16, text`;
 const cursor = () => TOOLS[tool.id].paint ? "none" : { move: "default", hand: "grab", text: "text", zoom: "zoom-in", node: "default" }[tool.id] || "crosshair";
 function hover(e) {
   const canvas = $over(); let c = run.hand ? "grab" : cursor();
   const name = spot => spot.u === .5 ? "ns-resize" : spot.v === .5 ? "ew-resize" : spot.u === spot.v ? "nwse-resize" : "nesw-resize";
   if (run.hand) c = "grab"; else if (free) { const spot = grabFree(e); c = spot.turn ? "alias" : spot.inside ? "move" : name(spot); }
   else if (tool.id === "crop" || tool.id === "move" && settings.move.box) { const r = canvas.getBoundingClientRect(), spot = grab(tool.id === "crop" ? frame : box(), e.clientX - r.left, e.clientY - r.top); if (spot) c = name(spot); }
-  else if (tool.id === "text") c = textCursor?.(e) || "text"; else if (tool.id === "zoom") c = e.altKey ? "zoom-out" : "zoom-in"; else if (tool.id === "marquee" && settings.marquee.how === "new" && settings.marquee.shape !== "poly" && picked(...toDoc(e))) c = "move";
+  else if (tool.id === "text") c = textCursor?.(e) || (!textAt(...toDoc(e)) && typeLine?.(...toDoc(e)) ? ON_PATH : "text"); else if (tool.id === "zoom") c = e.altKey ? "zoom-out" : "zoom-in"; else if (tool.id === "marquee" && settings.marquee.how === "new" && settings.marquee.shape !== "poly" && picked(...toDoc(e))) c = "move";
   else if (MORE[tool.id]?.hover) c = MORE[tool.id].hover(e, ...toDoc(e));
   if (corners) refresh();
   canvas.style.cursor = c; if (TOOLS[tool.id].paint) refresh();

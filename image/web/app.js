@@ -7,7 +7,7 @@ import { arrangePanels, aligns, showPanel, switchPanel } from "./panels.js";
 import { MENUS, runKey, fillKey, proofing, pasteFile, selectionMenu, layerMenu, screenMode } from "./menus.js";
 import { SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
 import { nothing, duplicate, addMask, inverse, modify, discard, cutLayer } from "./commands.js";
-import { writing, end, pressText } from "./write.js";
+import { writing, end, pressText, warpText } from "./write.js";
 import { barFields, follow } from "./typepanel.js";
 import { pair, swatch, swap, usual } from "./color.js";
 import { printer } from "/shared/files/color.js";
@@ -64,7 +64,7 @@ function transformBar() {
 }
 document.addEventListener("transform", () => transformBar.show?.());
 let barFor = null; // whether the options bar was built for typing
-const textBar = () => { barFor = !!writing(); return [...barFields(bar), button("panels", "Toggle the Character and Paragraph panels", () => switchPanel("character")), ...(writing() ? yesNo(() => end(false), () => end(true), "edits") : [])]; };
+const textBar = () => { barFor = !!writing(); return [...barFields(bar), button("panels", "Toggle the Character and Paragraph panels", () => switchPanel("character")), button("warp", "Create warped text", warpText, active()?.kind === "text" ? {} : { disabled: true }), ...(writing() ? yesNo(() => end(false), () => end(true), "edits") : [])]; };
 /** Fill and stroke: of the chosen shape layer, and of the next one. */
 function shapeBar() {
   const s = settings.shape, node = active()?.kind === "shape" ? active() : null; if (!node && (tool.id === "node" || settings[tool.id].mode === "path")) return []; if (tool.id !== "node" && settings[tool.id].mode === "pixels") return [bar(), swatch("Color", state.color, c => { state.color = c; document.dispatchEvent(new Event("color")); })];

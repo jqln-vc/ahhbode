@@ -57,13 +57,13 @@ const none = () => el("p", {}, "Open a picture first.");
 /** What is chosen now, in words: a person must see if a number is for all or for some letters. */
 const whom = () => { const p = el("small", { class: "whom" }); return Object.assign(p, { follow: c => { const n = c.range ? c.range[1] - c.range[0] : 0; p.textContent = !c.node ? "For the next text" : n ? `For ${n === 1 ? "the chosen letter" : `the ${n} chosen letters`}` : c.range ? "For the letters you type next" : "For the whole text"; } }); };
 export function character() {
-  const missing = el("small", { hidden: true }), warp = el("small", { hidden: true }, "This text is bent in Photoshop. When you change it, it becomes straight here."), box = el("div", { class: "lettering" }, whom(), el("div", { class: "row" }, family(), style()),
+  const missing = el("small", { hidden: true }), warp = el("small", { hidden: true }, "This text is bent in Photoshop in a way that cannot be drawn here. When you change it, it becomes straight."), box = el("div", { class: "lettering" }, whom(), el("div", { class: "row" }, family(), style()),
     el("div", { class: "duo" }, Object.values(NUMBERS).map(n => number(n)), el("div", { class: "mini" }, coloring())), faces(), el("div", { class: "row" }, Object.assign(check("Standard Ligatures", false, on => { change({ ligatures: on }, true); resume(); }), { follow(c) { this.firstChild.checked = c.style.ligatures !== false; } }), el("span", { class: "gap" }), window.queryLocalFonts && fonts === FONTS && el("button", { type: "button", class: "text", onclick: e => { e.currentTarget.remove(); loadFonts(); } }, "Load all fonts")), missing, warp);
   return Object.assign(box, { follow: c => { at(box, c); warp.hidden = !c.node?.text.warped; const name = nameOf(c); if (name !== missing.dataset.for) { missing.dataset.for = name || ""; missing.hidden = true; if (name) ready(name).then(good => { if (missing.dataset.for === name) { missing.hidden = good; missing.textContent = `The font "${name}" is not on this computer. The picture of the text stays right until you change it.`; } }); } } });
 }
 export function paragraph() {
   const kind = el("button", { type: "button", class: "text", onclick: () => { const node = chosenText()?.node; if (node) (node.text.box ? toPoint : toBox)(); } }), box = el("div", { class: "lettering" }, aligning(), el("div", { class: "duo" }, Object.values(PARAS).map(p => number(p, changePara))), kind);
-  return Object.assign(box, { follow: c => { at(box, c); kind.hidden = !c.node; kind.textContent = c.node?.text.box ? "Convert to Point Text" : "Convert to Paragraph Text"; } });
+  return Object.assign(box, { follow: c => { at(box, c); kind.hidden = !c.node || !!c.node.text.path; kind.textContent = c.node?.text.box ? "Convert to Point Text" : "Convert to Paragraph Text"; } });
 }
 /** The fields of the Type Tool in the options bar. */
 export const barFields = line => [family(), style(), number(NUMBERS.size), line(), aligning(["left", "center", "right"]), line(), coloring(), line()];

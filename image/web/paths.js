@@ -4,8 +4,9 @@
 import { state, onChange, changed, commit, active, layer, insert, walk, redraw, pick, select, selectionFrom, soften, newCanvas, number, dropStale } from "./model.js";
 import { area, trail, together, vectorMask } from "./render.js";
 import { view, toScreen, refresh } from "./view.js";
-import { TOOLS, MORE, overs, settings, tool, strokeAlong, paintOn } from "./tools.js";
+import { setTypeLine, TOOLS, MORE, overs, settings, tool, strokeAlong, paintOn } from "./tools.js";
 import { corner, move, piece, isLine, nearest, split, backwards, along, extent, fit, outlines, toD, fromD } from "./curves.js";
+import { pathNear, pullText } from "./write.js";
 import { $, el, button, slider, check, pull, choice, dialog, oks, menu, unhex, hex, say } from "./ui.js";
 
 /* ---------- which path is meant ---------- */
@@ -127,11 +128,15 @@ MORE.pen = {
 function pullHandle(c, x, y, e) { const { i, j, side } = job.handle, k = c.paths[i].knots[j], p = [...k.points], [px, py] = p.slice(2, 4), far = 4 - side; if (e.shiftKey) [x, y] = straight(px, py, x, y); const linked = k.linked && !job.alone && !e.altKey, l = Math.hypot(p[far] - px, p[far + 1] - py), d = Math.hypot(x - px, y - py) || 1; p[side] = x; p[side + 1] = y; if (linked) { p[far] = px - (x - px) / d * l; p[far + 1] = py - (y - py) / d * l; } job.pulled = true; live(c, setKnot(c, i, j, p, linked)); }
 
 /* ---------- Path Selection and Direct Selection ---------- */
+setTypeLine((x, y) => pathNear(current()?.paths, x, y));
+/** The text on a path whose letters are at a place. */
+const textOn = (x, y) => [...walk()].reverse().map(([n]) => n).find(n => n.kind === "text" && n.text.path && n.visible && !n.locked && n.canvas && x >= n.x && y >= n.y && x < n.x + n.canvas.width && y < n.y + n.canvas.height && n.canvas.getContext("2d").getImageData(Math.max(0, x - n.x - 5), Math.max(0, y - n.y - 5), 10, 10).data.some((v, i) => i % 4 === 3 && v));
 MORE.node = {
   down(e, x, y, f = kind()) {
     let c = steady(); const [sx, sy] = spot(e), direct = f === "direct"; job = null; going = null;
     if (c && direct) { const h = hitHandle(c, sx, sy); if (h) { job = { handle: h, label: "Drag Handle" }; return; } }
-    let hit = find(c, x, y, sx, sy, direct);
+    let hit = find(c, x, y, sx, sy, direct); const words = !hit && !direct && textOn(x, y);
+    if (words) { if (active() !== words) { state.doc.pathOn = null; pick(words.id); } const mine = job = { x, y, words, label: "Move Text on Path" }; pullText(words, x, y).then(go => { mine.go = go; }); return refresh(); }
     if (!hit && (!c || c.node)) { const n = [...walk()].reverse().map(([q]) => q).find(q => q.visible && q.kind === "shape" && find({ paths: q.paths }, x, y, sx, sy, direct)); if (n) { state.doc.pathOn = null; pick(n.id); c = steady(); hit = find(c, x, y, sx, sy, direct); } }
     if (!hit) { job = { rubber: [[x, y], [x, y]], more: e.shiftKey, direct }; if (!e.shiftKey) knots = new Set(); return refresh(); }
     const mine = hit.j !== undefined ? [key(hit.i, hit.j)] : direct && hit.piece ? hit.piece.map(j => key(hit.i, j)) : whole(c, hit.i), on = mine.every(k => knots.has(k));
@@ -140,7 +145,7 @@ MORE.node = {
     job = { x, y, kept: c.paths, twice: e.altKey && !direct, bend: bend ? hit : null, label: direct ? bend ? "Drag Segment" : "Drag Anchor Points" : "Drag Path" }; refresh();
   },
   move(e, x, y) {
-    if (!job) return; if (job.rubber) { job.rubber[1] = [x, y]; return refresh(); } const c = current(); if (job.handle) return pullHandle(c, x, y, e);
+    if (!job) return; if (job.words) { if (job.go && (job.pulled || Math.hypot(x - job.x, y - job.y) * view.zoom >= 3)) { job.pulled = true; job.go(x, y); } return; } if (job.rubber) { job.rubber[1] = [x, y]; return refresh(); } const c = current(); if (job.handle) return pullHandle(c, x, y, e);
     let dx = x - job.x, dy = y - job.y; if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? dy = 0 : dx = 0; if (!job.pulled && Math.hypot(dx, dy) * view.zoom < 3) return; job.pulled = true;
     if (job.bend) { const { i, piece: [a, b], t } = job.bend, k = 1 / Math.max(.12, 3 * t * (1 - t)); return live(c, edit({ paths: job.kept }, i, p => { const q = p.knots[a], r = p.knots[b]; q.points[4] += dx * k * (1 - t); q.points[5] += dy * k * (1 - t); r.points[0] += dx * k * t; r.points[1] += dy * k * t; for (const [n, from, to] of [[q, 4, 0], [r, 0, 4]]) if (n.linked) { const [, , px, py] = n.points, l = Math.hypot(n.points[to] - px, n.points[to + 1] - py), d = Math.hypot(n.points[from] - px, n.points[from + 1] - py) || 1; n.points[to] = px - (n.points[from] - px) / d * l; n.points[to + 1] = py - (n.points[from + 1] - py) / d * l; } return p; })); }
     if (job.twice) { job.twice = false; const at = new Set([...knots].map(k => +k.split(":")[0])), made = job.kept.filter((_, i) => at.has(i)), n = job.kept.length; job.kept = [...job.kept, ...made]; knots = new Set(made.flatMap((p, i) => p.knots.map((_, j) => key(n + i, j)))); }

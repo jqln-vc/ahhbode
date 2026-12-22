@@ -12,7 +12,7 @@ import { MODES, SHORT, create, choose, projects, list, openProject, save, export
 import { PANELS, panelOn, switchPanel, resetPanels, ALIGNS } from "./panels.js";
 import { setColor, usual, swap, pickDialog } from "./color.js";
 import { fillAll } from "./tools.js";
-import { chosenText, change, changePara, toBox, toPoint, plainStyle } from "./write.js";
+import { chosenText, change, changePara, toBox, toPoint, plainStyle, warpText, flipText, offPath } from "./write.js";
 import { el, hex, unhex, dialog, say, button } from "./ui.js";
 
 /* ---------- copy and paste ---------- */
@@ -88,7 +88,7 @@ export const MENUS = {
   Type: () => {
     const t = active()?.kind === "text", c = chosenText(), st = c?.style || {}, flag = (name, key, on = true, off = false) => [name, () => change({ [key]: st[key] === on ? off : on }, true), "", t, t && st[key] === on], way = (name, key) => [name, () => changePara({ justification: key }, true), "", undefined, c?.para.justification === key];
     return [["Edit Type", () => document.dispatchEvent(new CustomEvent("write")), "", t], ["Panels", [it("panel character"), it("panel paragraph")]], null, flag("Faux Bold", "fauxBold"), flag("Faux Italic", "fauxItalic"), flag("All Caps", "fontCaps", 2, 0), flag("Small Caps", "fontCaps", 1, 0), flag("Superscript", "fontBaseline", 1, 0), flag("Subscript", "fontBaseline", 2, 0), flag("Underline", "underline"), flag("Strikethrough", "strikethrough"), null,
-      ["Align", [way("Left", "left"), way("Center", "center"), way("Right", "right"), ...(active()?.text?.box ? [null, way("Justify Last Left", "justify-left"), way("Justify Last Centered", "justify-center"), way("Justify Last Right", "justify-right"), way("Justify All", "justify-all")] : [])], "", t], active()?.text?.box ? ["Convert to Point Text", toPoint, "", t] : ["Convert to Paragraph Text", toBox, "", t], null, ["Reset Character", plainStyle, "", !!c], ["Rasterize Type Layer", C.rasterize, "", t], ["Load All Fonts", () => document.dispatchEvent(new Event("fonts")), "", !!window.queryLocalFonts]];
+      ["Align", [way("Left", "left"), way("Center", "center"), way("Right", "right"), ...(active()?.text?.box ? [null, way("Justify Last Left", "justify-left"), way("Justify Last Centered", "justify-center"), way("Justify Last Right", "justify-right"), way("Justify All", "justify-all")] : [])], "", t], active()?.text?.path ? ["Text on Path", [["Flip to the Other Side", flipText], ["Release from Path", offPath]]] : active()?.text?.box ? ["Convert to Point Text", toPoint, "", t] : ["Convert to Paragraph Text", toBox, "", t], ["Warp Text...", warpText, "", t && !active().text.path], null, ["Reset Character", plainStyle, "", !!c], ["Rasterize Type Layer", C.rasterize, "", t], ["Load All Fonts", () => document.dispatchEvent(new Event("fonts")), "", !!window.queryLocalFonts]];
   },
   Select: () => [...group("selAll", "selNone", "reselect", "inverse", null, "allLayers", null), ["Modify", group("expand", "contract", "feather"), "", sel()], ...group("grow", "similar", null, "ofLayer", null), ["Transform Selection Pixels", () => startFree(), "", sel() && has()]],
   Filter: () => [it("again"), null, it("toSmart"), null, ["Blur", group("box", "blur", "motion"), "", has()], ["Noise", group("noise"), "", has()], ["Sharpen", group("sharpen"), "", has()], ["Other", group("high"), "", has()]],

@@ -20,6 +20,7 @@
 | Typing on the picture: cursor, selection, boxes, keys | `web/write.js` |
 | Character and Paragraph panels, text fields in the options bar | `web/typepanel.js` |
 | The style of every letter and paragraph of a text | `web/type.js` |
+| Warped text and text on a path: where a point goes | `web/bend.js` |
 | Drawing: blend modes, masks, shadow, glow, outline | `web/render.js` |
 | Layers in memory, open pictures, history, selection | `web/model.js` |
 | Where every letter stands, drawing text and shapes, list of fonts | `web/letters.js` |
