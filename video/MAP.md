@@ -24,4 +24,4 @@ Read this first, then only the parts you need: search for a name, and read aroun
 - `listen` is how loud the person listens. `volume` of a clip or layer is the sound of the film.
 - Recordings are only read, never changed, moved, or copied. Saved projects from before the change must still open.
 - Interface text: short, plain sentences.
-- Leave `desktop.py`, `first_run.py`, `shortcut.py`, `tweak.py`, `web/tweak.js`, and the end of `index.html` alone. They are the way back when a change goes wrong.
+- Leave `desktop.py`, `first_run.py`, `tweak.py`, `web/tweak.js`, and the end of `index.html` alone. They are the way back when a change goes wrong.

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ahhbode</title>
+<link rel="icon" href="icon.ico">
+<style>
+@font-face{font-family:Comfortaa;src:url(fonts/comfortaa-latin-wght-normal.woff2) format("woff2");font-weight:300 700}
+@font-face{font-family:Nunito;src:url(fonts/nunito-latin-wght-normal.woff2) format("woff2");font-weight:200 1000}
+/* the video editor's design: the quiet blue wall, a color block for each app, turquoise lines, terracotta for what happens now */
+:root{--wall:linear-gradient(155deg,#d3deec 30%,#a9d3da);--ink:#14243b;--quiet:#38455a;--branch:#1f8d91;--say:#8c3819;--edge:rgba(255,255,255,.9);--shade:rgba(29,53,87,.2);--bar:#fdfcfa;color-scheme:light;
+  --video:linear-gradient(155deg,#b9c9e2,#a6d3d8);--image:linear-gradient(155deg,#e9ccd3,#d9b2bd);--vector:linear-gradient(155deg,#dfe4cd,#c6d0a9)}
+[data-theme=dark]{--wall:linear-gradient(155deg,#15263f 30%,#164a55);--ink:#fbf7f2;--quiet:#d9e0e6;--branch:#46c6c6;--say:#ffd0ba;--edge:rgba(255,255,255,.22);--shade:rgba(0,0,0,.4);--bar:#232326;color-scheme:dark;
+  --video:linear-gradient(155deg,#1d3557,#176f74);--image:linear-gradient(155deg,#7a2138,#501424);--vector:linear-gradient(155deg,#56622f,#39421f)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;padding:20px 28px 56px;background:var(--wall) fixed;color:var(--ink);font:500 15px/1.45 Nunito,"Segoe UI",sans-serif;user-select:none}
+#goat{width:min(27vh,220px);display:block}
+h1{font:400 34px/1.1 Comfortaa,sans-serif;margin:4px 0 0}
+#branches{width:min(900px,92vw);height:clamp(36px,9vh,70px);display:block;fill:none;stroke:var(--branch);stroke-width:3;stroke-linecap:round}
+#branches path{vector-effect:non-scaling-stroke}
+#apps{width:min(900px,92vw);display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+#apps button{font:inherit;color:inherit;text-align:center;border:1px solid var(--edge);border-radius:26px;background:var(--block);padding:22px 18px 18px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;box-shadow:0 10px 26px var(--shade),inset 0 1px 0 var(--edge);transition:transform .15s,box-shadow .15s;position:relative}
+#apps button::before{content:"";position:absolute;inset:6px;border:1px dashed var(--ink);opacity:.22;border-radius:20px;pointer-events:none}
+#apps button:not(:disabled):hover{transform:translateY(-3px);box-shadow:0 0 0 2px var(--branch),0 16px 32px var(--shade)}
+#apps button:focus-visible{outline:3px solid var(--branch);outline-offset:3px}
+#apps button:disabled{cursor:default}#apps .later{box-shadow:none;background:none;border-color:transparent}#apps .later::before{opacity:.45}
+#apps img{width:92px;height:92px;display:block}#apps .later img{opacity:.6}
+#apps b{font:600 20px Comfortaa,sans-serif;margin-top:4px}
+#apps span{color:var(--quiet)}#apps em{font-style:normal;font-weight:800;color:var(--say);min-height:22px}
+#newest{position:fixed;bottom:0;left:0;right:0;margin:0;padding:14px;text-align:center;color:var(--quiet);font-size:14px}
+#theme{position:fixed;top:16px;right:16px;width:40px;height:40px;border-radius:50%;border:1px solid var(--edge);background:var(--bar);color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 12px var(--shade)}
+#theme:focus-visible{outline:3px solid var(--branch);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){#apps button{transition:none}}
+</style>
+</head>
+<body>
+<button id="theme" title="Light or dark" aria-label="Light or dark"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>
+<img id="goat" alt="">
+<h1>ahhbode</h1>
+<svg id="branches" viewBox="0 0 900 70" preserveAspectRatio="none" aria-hidden="true"><path d="M450 6V66M450 6C450 46 147 18 147 66M450 6C450 46 753 18 753 66"/></svg>
+<main id="apps"></main>
+<p id="newest" role="status"></p>
+<script>
+"use strict";
+const NEWEST = { looking: "Looking for a new version.", new: "The newest version is here.", same: "You have the newest version.",
+  none: "GitHub did not answer, so everything opens as it is.", open: "Close all apps before the next start to get a new version." };
+const $ = id => document.getElementById(id), buttons = {}, before = {};
+
+const root = document.documentElement;
+function logos() { for (const img of document.querySelectorAll("[data-logo]")) { const from = `logo/${img.dataset.logo}${root.dataset.theme === "dark" ? "-dark" : ""}`; if (img.getAttribute("src") !== from) img.src = from; } }
+function theme(name) { root.dataset.theme = name; logos(); }
+$("goat").dataset.logo = "home";
+theme(localStorage.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("theme").onclick = () => { localStorage.theme = root.dataset.theme === "dark" ? "light" : "dark"; theme(localStorage.theme); };
+
+function make(app) {
+  const button = document.createElement("button");
+  button.innerHTML = `<img alt=""><b></b><span></span><em></em>`;
+  button.style.setProperty("--block", `var(--${app.key},var(--video))`); button.querySelector("img").dataset.logo = app.key;
+  button.onclick = async () => { await fetch("open/" + app.key, { method: "POST" }); look(); };
+  $("apps").append(button); logos();
+  return button;
+}
+
+function show(now) {
+  $("newest").textContent = NEWEST[now.newest];
+  for (const app of now.apps) {
+    const button = buttons[app.key] ||= make(app), words = !app.built ? "Coming soon" : app.state === "opening" ? (now.newest === "looking" ? "Getting the newest version" : "Opening") : app.state === "open" ? "" : app.state;
+    button.classList.toggle("later", !app.built); button.disabled = !app.built || app.state === "opening";
+    for (const [tag, text] of [["b", app.name], ["span", app.about], ["em", words]]) if (button.querySelector(tag).textContent !== text) button.querySelector(tag).textContent = text;
+    before[app.key] ??= app.state; if (app.state === "open" && before[app.key] !== "open") window.close();  // the app's own window has opened
+  }
+}
+async function look() { try { show(await (await fetch("apps")).json()); } catch { window.close(); } }
+look(); setInterval(look, 500);
+</script>
+</body>
+</html>

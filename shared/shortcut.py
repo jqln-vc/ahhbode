@@ -1,27 +1,13 @@
-"""The shortcut "Ahhbode Video", and the editor's own place in the taskbar.
+"""Shortcuts, and an app's own place in the taskbar.
 
-The shortcut lies in the folder that was cloned, so it goes away with it. Windows lets only the person pin a program.
-The window belongs to Edge or Chrome. Windows groups it with the shortcut because both carry the same ID, and it uses
-the command, name, and icon written on the window when the person pins it from the taskbar.
-https://learn.microsoft.com/windows/win32/shell/appids
+Windows lets only the person pin a program. A window belongs to Edge or Chrome, and Windows groups it with a shortcut
+when both carry the same ID. It uses the command, name, and icon written on the window when the person pins it from
+the taskbar. https://learn.microsoft.com/windows/win32/shell/appids
 """
 import ctypes
-import hashlib
-import os
-import subprocess
 import uuid
 from ctypes import POINTER, c_int, c_uint32, c_ushort, c_void_p, c_wchar_p, cast, pointer
-from pathlib import Path
 
-import first_run
-
-ROOT = Path(__file__).resolve().parent
-NAME = "Ahhbode Video"
-PLACE = (ROOT.parent if (ROOT.parent / ".git").exists() else ROOT) / f"{NAME}.lnk"
-PROGRAM, WORDS = first_run.TOOLS / "python" / "pythonw.exe", subprocess.list2cmdline([str(ROOT / "desktop.py"), "--update"])
-ICON = ROOT / "web" / "icon.ico"
-# A shortcut holds the whole path. A moved folder gets another ID, so its window does not join a pin that no longer works.
-ID = "Ahhbode.Video." + hashlib.sha256(os.path.normcase(ROOT).encode()).hexdigest()[:12]
 COMMAND, ICON_PLACE, TITLE, IDENTITY = 2, 3, 4, 5  # numbers of System.AppUserModel properties in Propkey.h
 
 
@@ -75,23 +61,23 @@ def read(store, number):
     return text
 
 
-def make():
-    """Write the shortcut. At every start, so it is right again after the folder was moved."""
+def make(place, program, words, folder, icon, about, identity):
+    """Write a shortcut. It holds whole paths, so it is written at every start and is right again after a move."""
     ctypes.windll.ole32.CoInitialize(None)
     link, file, store = c_void_p(), None, None
     create = ctypes.WINFUNCTYPE(ctypes.HRESULT, POINTER(Guid), c_void_p, c_uint32, POINTER(Guid), POINTER(c_void_p))
     create(("CoCreateInstance", ctypes.windll.ole32))(pointer(Guid(LINK)), None, 1, pointer(Guid(LINK_FACE)), pointer(link))
     try:
-        call(link, 20, c_wchar_p(str(PROGRAM)))
-        call(link, 11, c_wchar_p(WORDS))
-        call(link, 9, c_wchar_p(str(ROOT)))
-        call(link, 17, c_wchar_p(str(ICON)), c_int(0))
-        call(link, 7, c_wchar_p("Gets the newest version and opens the video editor"))
+        call(link, 20, c_wchar_p(str(program)))
+        call(link, 11, c_wchar_p(words))
+        call(link, 9, c_wchar_p(str(folder)))
+        call(link, 17, c_wchar_p(str(icon)), c_int(0))
+        call(link, 7, c_wchar_p(about))
         store = face(link, STORE_FACE)
-        write(store, IDENTITY, ID)
+        write(store, IDENTITY, identity)
         call(store, 7)
         file = face(link, FILE_FACE)
-        call(file, 6, c_wchar_p(str(PLACE)), c_int(1))
+        call(file, 6, c_wchar_p(str(place)), c_int(1))
     finally:
         let_go(file, store, link)
 
@@ -120,19 +106,19 @@ def windows_of(processes):
     return found
 
 
-def mark(processes):
-    """Give the windows the editor's ID. The browser writes its own when a window opens, so this is asked again and again."""
+def mark(processes, identity, command, name, icon):
+    """Give the windows of these processes the app's ID. The browser writes its own when a window opens, so this is asked again and again."""
     for window in windows_of(processes):
         try:
             store = store_of(window)
         except OSError:  # closed in the meantime
             continue
         try:
-            if read(store, IDENTITY) != ID:
-                write(store, COMMAND, f'"{PROGRAM}" {WORDS}')
-                write(store, TITLE, NAME)
-                write(store, ICON_PLACE, f"{ICON},0")
-                write(store, IDENTITY, ID)  # last, because the taskbar looks at the others when this one changes
+            if read(store, IDENTITY) != identity:
+                write(store, COMMAND, command)
+                write(store, TITLE, name)
+                write(store, ICON_PLACE, f"{icon},0")
+                write(store, IDENTITY, identity)  # last, because the taskbar looks at the others when this one changes
         except OSError:
             pass
         finally:
