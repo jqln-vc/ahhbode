@@ -133,7 +133,14 @@ Finding the speaker uses MediaPipe and its face detector (Apache 2.0, https://ai
 
 ## Thumbnails
 
-Press "Thumbnail". The editor looks at up to 96 moments, scores open eyes, expression, and sharpness, and offers nine. Three designs are ready: the person over a soft background, over a color shape, or the whole picture. Type a few words, or pick one of the texts that came with "Find shorts". Pictures are saved at 3840 x 2160, or 2160 x 3840 for shorts, the sizes [YouTube recommends](https://support.google.com/youtube/answer/72431). "Save three versions" writes one of each design. All of it runs on this computer and uses no tokens. Cutting out the person downloads one 16 MB file the first time, after asking.
+Press "Thumbnail". The editor looks at up to 96 moments, scores open eyes, expression, and sharpness, and offers nine.
+
+- **Design** has seven layouts, shown with your picture and words. Drag the picture or the person to move them, and use the wheel or the corner to change the size. In "Whole picture", what is around the person can be blurred, darker, or grey.
+- **Cutout** chooses what is cut out and in focus. Click a person or a thing to keep or remove it, or use the brush.
+- **Words** has six fonts, colors, outline, box, tilt, and up to five blocks of words.
+- **Undo** and **Reset** bring earlier states back. "Try another version" keeps the one you have. "Compare" shows all versions side by side, large and as small as in a list of videos, and saves the ones you tick.
+
+A narrow phone call inside a wide recording is recognized, so its dark bars stay out, and shoulders that the call cut off become round. Versions are kept in the project. Pictures are saved at 3840 x 2160, or 2160 x 3840 for shorts, the sizes [YouTube recommends](https://support.google.com/youtube/answer/72431). All of it runs on this computer and uses no tokens. The first cutout downloads one 16 MB file, and the first click on a thing one 6 MB file, after asking.
 
 ## Transcription
 

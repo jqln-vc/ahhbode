@@ -829,10 +829,10 @@ drawListen(); theme(localStorage.theme || (matchMedia("(prefers-color-scheme: li
 async function begin() {
   caps = await api("state"); await layerFonts(); await document.fonts.ready;
   // Projects from before there were several have no list of their own recordings, so they show all of them.
-  const saved = caps.project, used = saved && new Set(JSON.stringify([saved.segs, saved.layers, saved.shorts]).match(/"(m|media)":"\w+"/g)?.map(x => x.split('"')[3]));
+  const saved = caps.project, used = saved && new Set(JSON.stringify([saved.segs, saved.layers, saved.shorts, saved.thumb]).match(/"(m|media)":"\w+"/g)?.map(x => x.split('"')[3]));
   projectId = saved?.id || null; if (saved?.bin) bin = new Set(saved.bin); else caps.media.forEach(m => bin.add(m.id));
   for (const m of caps.media) if (bin.has(m.id) || used?.has(m.id)) await enlist(m);
-  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; ideas = caps.project.ideas || []; shorts = (caps.project.shorts || []).map(x => ({ ...x, segs: x.segs.filter(s => media[s.m]) })).filter(x => x.segs.length); }
+  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; ideas = caps.project.ideas || []; posters = caps.project.thumb || {}; shorts = (caps.project.shorts || []).map(x => ({ ...x, segs: x.segs.filter(s => media[s.m]) })).filter(x => x.segs.length); }
   const hello = say(caps.claude ? "Tell me what to change. Simple edits happen on your computer. I ask Claude only when judgment is needed, and nothing changes until you apply it." : "Simple edits work now. For edits that need judgment, connect your Claude account. The rest of the editor works without it."); if (!caps.claude) offerClaude(hello);
   drawBin(); layout(localStorage.layout || "classic"); seek(0); showSaved("Saved"); if (!segs.length) offerProjects();
 }
