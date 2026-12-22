@@ -4,30 +4,31 @@
 const HOMES = { "A4": [210, 297], "A4 wide": [297, 210], "A5": [148, 210], "A3": [297, 420], "Square": [210, 210], "Business card": [85, 55] };
 const newBoard = (name, w, h, x = 0, more = {}) => ({ id: newId(), name, x: r3(x), y: 0, w: mm(w), h: mm(h), bleed: 0, margin: 0, columns: 1, ...more });
 function startNew(name, boards, mode = "rgb") { take(null, { name, mode, artboards: boards, layers: [newLayer("Layer 1")] }); changed(); }
-/** Show another drawing. */
-function take(k, drawing) {
-  key = k; doc = drawing; past = []; future = []; sel.clear(); points.clear(); inside = null; layerId = null; pen = null; dirty = false; pending.clear(); for (const id of made.keys()) dropDefs(id); made.clear(); $("art").replaceChildren(); $("defs").replaceChildren(); panelsShown = pagesShown = boardsShown = "";
+/** Open a drawing in a tab of its own. */
+function take(k, drawing) { if (typing) stopTyping(); enter(k, drawing); show2(k, drawing); }
+function show2(k, drawing) {
+  key = k; doc = drawing; past = []; future = []; sel.clear(); points.clear(); inside = null; layerId = null; pen = null; dirty = false; pending.clear(); for (const id of made.keys()) dropDefs(id); made.clear(); $("art").replaceChildren(); $("defs").replaceChildren(); panelsShown = boardsShown = "";
   if (!doc.layers.length) doc = { ...doc, layers: [newLayer("Layer 1")] }; boardId = doc.artboards[0].id; if (k) localStorage.last = k;
-  $("savedText").textContent = "Saved"; $("start").hidden = true; openRows.clear(); if (doc.layers.length === 1) openRows.add(doc.layers[0].id); setTool("select"); showAll();
+  $("savedText").textContent = "Saved"; $("start").hidden = true; openRows.clear(); if (doc.layers.length === 1) openRows.add(doc.layers[0].id); if (!style.fill?.kind && !past.length) Object.assign(style, { fill: white(), stroke: black(), width: 1, cap: "butt", join: "miter" }); setTool("select"); showAll();
 }
 /** Pictures need a place on the disk, so the drawing has to be saved once first. */
 const settled = async () => { if (!key || dirty) await save(); if (!key) throw new Error("The drawing could not be saved."); };
 
 const openStart = attempt(async () => {
   if (doc && dirty) await save();
-  const box = el("div"), pages = (n, w, h, more) => Array.from({ length: n }, (_, i) => newBoard(`Page ${i + 1}`, w, h, i * (mm(w) + 40), more));
+  const box = el("div"), pages = (n, w, h, more) => Array.from({ length: n }, (_, i) => newBoard(`Artboard ${i + 1}`, w, h, i * (mm(w) + 40), more));
   const card = (name, text, w, h, fn, cls = "") => { const s = 92 / Math.max(w, h), i = el("i", { className: cls }); i.style.cssText = `width:${w * s}px;height:${h * s}px`; return el("button", { type: "button", className: "card", onclick: fn }, i, el("span", { textContent: name }), el("small", { textContent: text })); };
   box.append(el("h1", {}, el("span", { className: "seal" }), "Ahhbode Vector"),
-    el("h2", { textContent: "New" }), el("div", { className: "cards" }, ...Object.entries(HOMES).map(([n, [w, h]]) => card(n, `${w} x ${h} mm`, w, h, () => startNew("Untitled", [newBoard("Page 1", w, h)]))),
+    el("h2", { textContent: "New file" }), el("div", { className: "cards" }, ...Object.entries(HOMES).map(([n, [w, h]]) => card(n, `${w} x ${h} mm`, w, h, () => startNew("Untitled", [newBoard("Artboard 1", w, h)]))),
       card("Zine", "8 pages, A6, for folding", 210, 148, () => { startNew("Zine", pages(8, 105, 148, { margin: mm(8), bleed: mm(3) }), "cmyk"); doc = inRow({ ...doc, facing: true }); showAll(); draw(); }, "fold2"),
-      card("Own size", "In millimeters", 160, 200, () => ask("Width and height in millimeters", "200 x 200", v => { const [w, h] = v.split(/[x×*;\s]+/i).map(s => parseFloat(s.replace(",", "."))); if (w > 0 && h > 0 && w < 5000 && h < 5000) startNew("Untitled", [newBoard("Page 1", w, h)]); else note("Write two numbers, for example 200 x 150."); }))),
+      card("Custom", "Size, artboards, bleed", 160, 200, newDialog)),
     el("div", { className: "open" }, el("button", { type: "button", className: "primary", textContent: "Open a file", onclick: () => pickFiles("open") }), el("p", { textContent: "PDF, Illustrator (AI), Photoshop (PSD), SVG, or a picture. You can also drop a file here. Your original file is never changed." })));
   if (doc) box.append(el("button", { type: "button", className: "icon close", title: "Back to the drawing", ariaLabel: "Back to the drawing", onclick: () => { $("start").hidden = true; } }, icon("close")));
   $("start").replaceChildren(box); $("start").hidden = false;
   const { drawings } = await api("drawings"); if (!drawings.length) return;
-  const old = el("div", { className: "cards" }); box.append(el("h2", { textContent: "Earlier drawings" }), old);
-  for (const d of drawings.slice(0, 60)) { const c = el("div", { className: "card", tabIndex: 0, role: "button", title: d.name }, el("img", { src: `/preview/${d.key}?${Math.round(d.changed)}`, alt: "", loading: "lazy" }), el("span", { textContent: d.name }), el("small", { textContent: new Date(d.changed * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) }), small("trash", "Delete this drawing", () => askYes(`Delete "${d.name}"?`, "The drawing goes away from this list. Files you saved are not touched.", "Delete", attempt(async () => { if (d.key === key) { clearTimeout(saveTimer); dirty = false; doc = null; key = null; delete localStorage.last; } await api("remove", { key: d.key }); c.remove(); if (!doc) box.querySelector(".close")?.remove(); }))));
-    const go = attempt(async () => { const r = await api("load", { key: d.key }); take(r.key, r.drawing); }); c.onclick = go; c.onkeydown = e => { if (e.key === "Enter" && e.target === c) go(); }; old.append(c); }
+  const old = el("div", { className: "cards" }); box.append(el("h2", { textContent: "Recent" }), old);
+  for (const d of drawings.slice(0, 60)) { const c = el("div", { className: "card", tabIndex: 0, role: "button", title: d.name }, el("img", { src: `/preview/${d.key}?${Math.round(d.changed)}`, alt: "", loading: "lazy" }), el("span", { textContent: d.name }), el("small", { textContent: new Date(d.changed * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) }), small("trash", "Delete this drawing", () => askYes(`Delete "${d.name}"?`, "The drawing goes away from this list. Files you saved are not touched.", "Delete", attempt(async () => { if (d.key === key) { clearTimeout(saveTimer); dirty = false; doc = null; key = null; current = null; delete localStorage.last; } await api("remove", { key: d.key }); c.remove(); if (!doc) box.querySelector(".close")?.remove(); docs = docs.filter(x => x.key !== d.key); }))));
+    const go = attempt(async () => { const there = docs.find(x => x.key === d.key); if (there) { await showDoc(there); $("start").hidden = true; return; } const r = await api("load", { key: d.key }); take(r.key, r.drawing); }); c.onclick = go; c.onkeydown = e => { if (e.key === "Enter" && e.target === c) go(); }; old.append(c); }
 });
 
 /* ---- small questions ---- */
@@ -46,7 +47,7 @@ const takeFiles = attempt(async (files, where = "place", spot) => {
   const list = [...files], papers = list.filter(f => /\.(pdf|ai|eps|psd|psb)$/i.test(f.name)), rest = list.filter(f => !papers.includes(f)), alone = where === "open" || !doc || !$("start").hidden;
   if (papers.length) { if (papers.length > 1) note("One file is opened at a time."); await openPaper(papers[0]); return; }
   const good = rest.filter(f => isPicture(f) || /\.svg$/i.test(f.name) || f.type === "image/svg+xml"); if (!good.length) return note("This kind of file cannot be opened here. PDF, AI, PSD, SVG, PNG, JPG, WebP, and TIFF work.");
-  if (alone) { const f = good[0], svgFile = /svg/i.test(f.name + f.type), size = svgFile ? null : await sizeOf(f); if (doc && dirty) await save(); startNew(f.name.replace(/\.\w+$/, ""), [{ ...newBoard("Page 1", 210, 297), ...(size ? { w: size[0], h: size[1] } : {}) }]); }
+  if (alone) { const f = good[0], svgFile = /svg/i.test(f.name + f.type), size = svgFile ? null : await sizeOf(f); if (doc && dirty) await save(); startNew(f.name.replace(/\.\w+$/, ""), [{ ...newBoard("Artboard 1", 210, 297), ...(size ? { w: size[0], h: size[1] } : {}) }]); }
   for (const f of good) /svg/i.test(f.name + f.type) ? await placeSvg(await f.text(), alone) : await placePicture(f, alone, spot);
 });
 async function sizeOf(f) { try { const b = await createImageBitmap(f), s = Math.min(1, 1200 / Math.max(b.width, b.height)); return [r3(b.width * s), r3(b.height * s)]; } catch { return null; } }
@@ -64,7 +65,7 @@ const placePicture = async (file, fill, spot) => {
 /** A Photoshop file: every layer becomes an object. The reader is shared with the image editor. */
 async function openPsd(file) {
   const { readPsd, rgb } = await import("/shared/files/psd.js"), psd = await readPsd(await file.arrayBuffer()), s = 72 / (psd.dpi || 72), notes = new Set();
-  const drawing = { name: file.name.replace(/\.\w+$/, ""), from: "psd", mode: psd.mode, artboards: [{ ...newBoard("Page 1", 1, 1), w: r3(psd.width * s), h: r3(psd.height * s) }], layers: [] }; const k = (await api("keep", { drawing })).key; await api("fonts");
+  const drawing = { name: file.name.replace(/\.\w+$/, ""), from: "psd", mode: psd.mode, artboards: [{ ...newBoard("Artboard 1", 1, 1), w: r3(psd.width * s), h: r3(psd.height * s) }], layers: [] }; const k = (await api("keep", { drawing })).key; await api("fonts");
   const BLENDS = ["multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"];
   const base = l => { const b = String(l.blend || "normal").replace(/ /g, "-"); if (b !== "normal" && b !== "pass-through" && !BLENDS.includes(b)) notes.add(`The blending "${l.blend}" does not exist here and became normal.`); return { id: newId(), name: l.name, visible: l.visible !== false, locked: false, opacity: r3((l.opacity ?? 1) * (l.fill ?? 1)), ...(BLENDS.includes(b) ? { blend: b } : {}) }; };
   const upload = async (canvas, x, y, l) => { if (!canvas?.width || !canvas.height) return null; const blob = canvas.convertToBlob ? await canvas.convertToBlob() : await new Promise(done => canvas.toBlob(done)); const r = await api("picture?key=" + k, null, blob); return { ...base(l), type: "image", src: r.src, pixels: r.w, w: r3(r.w * s), h: r3(r.h * s), m: shift(r3(x * s), r3(y * s)) }; };
@@ -135,24 +136,37 @@ function svgPaint(value, opacity, n, m, live) {
 /* ---- saving finished files ---- */
 const FORMATS = { pdf: ["PDF", "For printing and sending. Opens here again with everything in place.", "application/pdf"], ai: ["AI", "For Illustrator. It is a PDF inside, without Illustrator's own extra data, so live effects cannot be changed there afterwards.", "application/postscript"], svg: ["SVG", "One page for websites and other drawing programs. Letters become shapes.", "image/svg+xml"], png: ["PNG", "One page as a picture.", "image/png"], jpg: ["JPG", "One page as a smaller picture.", "image/jpeg"] };
 const saveSet = { format: "pdf", marks: false, bleed: true, booklet: false, dpi: 300, clear: false };
-function openSave() {
-  if (!doc) return; stopTyping(); const d = $("saving");
+function openSave(only) {
+  if (!doc) return; stopTyping(); const list2 = Object.keys(FORMATS).filter(k => !only || only.includes(k)); if (!list2.includes(saveSet.format)) saveSet.format = list2[0]; const d = $("saving");
   const show = () => {
     const f = saveSet.format, paper = f === "pdf" || f === "ai", hasBleed = doc.artboards.some(b => b.bleed), options = [], tick = (name, k, title) => { const i = el("input", { type: "checkbox", checked: saveSet[k], onchange: () => { saveSet[k] = i.checked; show(); } }); return el("label", { className: "tick", title }, i, name); };
     const pick = (list, now, set) => { const box = el("div", { className: "choice", role: "group" }); for (const [k, t] of Object.entries(list)) { const b = el("button", { type: "button", textContent: t, onclick: () => { set(k); show(); } }); b.setAttribute("aria-pressed", k === String(now)); box.append(b); } return box; };
     if (paper) { options.push(tick("Crop marks", "marks", "Thin lines that show where the paper is cut")); if (hasBleed) options.push(tick("Include the bleed", "bleed", "The extra picture around the page")); if (f === "pdf" && doc.artboards.length > 1) options.push(tick("Booklet order for folding, two pages on each sheet", "booklet", "Print on both sides and flip on the short edge")); }
     else if (f !== "svg") { options.push(el("h3", { textContent: "Size" }), pick({ 72: "Screen", 150: "Medium", 300: "Print", 600: "Very fine" }, saveSet.dpi, v => { saveSet.dpi = +v; })); if (f === "png") options.push(tick("Transparent background", "clear")); }
-    if (!paper && doc.artboards.length > 1) options.push(el("p", { textContent: `This saves "${board().name}", the page you are working on.` }));
-    d.replaceChildren(el("h2", { textContent: "Save as" }), el("h3", { textContent: "Format" }), pick(Object.fromEntries(Object.entries(FORMATS).map(([k, v]) => [k, v[0]])), f, k => { saveSet.format = k; }), el("p", { textContent: FORMATS[f][1] }),
-      ...(f === "svg" ? [] : [el("h3", { textContent: "Color" }), pick(paper ? { rgb: "RGB", cmyk: "CMYK", grey: "Grayscale" } : { rgb: "RGB", grey: "Grayscale" }, paper || doc.mode === "grey" ? doc.mode || "rgb" : "rgb", v => commit({ ...doc, mode: v })), ...(paper && doc.mode === "cmyk" ? [el("p", { textContent: "Colors are changed to ink with the profile ISO Coated v2 (300 %). Colors you chose as ink stay exactly as they are." })] : [])]), ...options,
-      el("div", { className: "row" }, el("button", { type: "button", className: "text", textContent: "Cancel", onclick: () => d.close() }), el("button", { type: "button", className: "primary", id: "saveNow", textContent: "Save", onclick: saveFile })));
+    if (!paper && doc.artboards.length > 1) options.push(el("p", { textContent: `This saves "${board().name}", the artboard you are working on.` }));
+    d.replaceChildren(el("h2", { textContent: only ? "Save As" : "Export" }), el("h3", { textContent: "Format" }), pick(Object.fromEntries(list2.map(k => [k, FORMATS[k][0]])), f, k => { saveSet.format = k; }), el("p", { textContent: FORMATS[f][1] }),
+      ...(f === "svg" ? [] : [el("h3", { textContent: "Color Mode" }), pick(paper ? { rgb: "RGB", cmyk: "CMYK", grey: "Grayscale" } : { rgb: "RGB", grey: "Grayscale" }, paper || doc.mode === "grey" ? doc.mode || "rgb" : "rgb", v => commit({ ...doc, mode: v })), ...(paper && doc.mode === "cmyk" ? [el("p", { textContent: "Colors are changed to ink with the profile ISO Coated v2 (300 %). Colors you chose as ink stay exactly as they are." })] : [])]), ...options,
+      el("div", { className: "row" }, el("button", { type: "button", className: "primary", id: "saveNow", textContent: only ? "Save" : "Export", onclick: () => saveFile() }), el("button", { type: "button", className: "small", textContent: "Cancel", onclick: () => d.close() })));
   };
   show(); if (!d.open) d.showModal();
 }
-const saveFile = attempt(async () => {
+/** Save writes the same file again, once it has a place. */
+function saveAgain() { if (typing) stopTyping(); current?.file ? saveFile(current.file) : openSave(["ai", "pdf", "svg"]); }
+const saveFile = attempt(async known => {
+  if (known) Object.assign(saveSet, known.set);
   const f = saveSet.format, name = (doc.name || "Untitled").replace(/[<>:"/\\|?*]/g, "") + (doc.from === f ? " edited" : ""), order2 = { drawing: doc, format: f, mode: doc.mode || "rgb", marks: saveSet.marks, bleed: saveSet.bleed && doc.artboards.some(b => b.bleed), booklet: f === "pdf" && saveSet.booklet && doc.artboards.length > 1, page: doc.artboards.indexOf(board()), dpi: saveSet.dpi, clear: saveSet.clear };
-  let place2 = null; if (window.showSaveFilePicker) try { place2 = await showSaveFilePicker({ suggestedName: `${name}.${f}`, types: [{ description: FORMATS[f][0], accept: { [FORMATS[f][2]]: ["." + f] } }] }); } catch (e) { if (e.name === "AbortError") return; }
+  let place2 = known?.place || null; if (!known && window.showSaveFilePicker) try { place2 = await showSaveFilePicker({ suggestedName: `${name}.${f}`, types: [{ description: FORMATS[f][0], accept: { [FORMATS[f][2]]: ["." + f] } }] }); } catch (e) { if (e.name === "AbortError") return; }
   $("saving").close(); await settled(); note("Saving the file.", true); let notes;
-  if (place2) { const r = await api("export", { ...order2, key }); const w = await place2.createWritable(); await w.write(r.bytes); await w.close(); notes = r.notes; note([`${place2.name} is saved.`, ...notes].join("\n")); }
-  else { const r = await api("finish", { ...order2, key, drawing: { ...doc, name } }); note([`Saved in the folder of the app: ${r.file}`, ...r.notes].join("\n")); }
+  if (place2) { const r = await api("export", { ...order2, key }); const w = await place2.createWritable(); await w.write(r.bytes); await w.close(); notes = r.notes; if (f !== "png" && f !== "jpg") { current.file = { place: place2, set: { ...saveSet } }; current.kept = doc; } note([`${place2.name} is saved.`, ...notes].join("\n")); }
+  else { const r = await api("finish", { ...order2, key, drawing: { ...doc, name }, again: known?.name }); if (f !== "png" && f !== "jpg") { current.file = { name: r.file, set: { ...saveSet } }; current.kept = doc; } note([`Saved in the folder of the app: ${r.file}`, ...r.notes].join("\n")); drawDocs(); }
+});
+/** The selected objects alone, as a picture without background. */
+const exportSelection = attempt(async () => {
+  const b = pickedBox(); if (!b) return note("Choose an object first."); await settled(); const nodes = picked(), wide = Math.max(...nodes.map(n => n.stroke ? n.width || 1 : 0)) / 2, part = { ...doc, name: (doc.name || "Untitled") + " selection", artboards: [{ id: "part", name: "Selection", x: b[0] - wide, y: b[1] - wide, w: b[2] - b[0] + 2 * wide, h: b[3] - b[1] + 2 * wide }], layers: [newLayer("Layer 1", nodes)] };
+  const r = await api("finish", { drawing: part, key, format: "png", mode: doc.mode === "grey" ? "grey" : "rgb", marks: false, bleed: false, booklet: false, page: 0, dpi: 300, clear: true }); note(`Saved in the folder of the app: ${r.file}`);
+});
+/** The browser prints the finished PDF, so paper and file are the same. */
+const printIt = attempt(async () => {
+  if (typing) stopTyping(); await settled(); note("Getting the pages ready.", true); const r = await api("export", { drawing: doc, key, format: "pdf", mode: doc.mode || "rgb", marks: false, bleed: false, booklet: false }), old = $("printing"); old?.remove();
+  const f = el("iframe", { id: "printing", src: URL.createObjectURL(new Blob([r.bytes], { type: "application/pdf" })) }); f.onload = () => setTimeout(() => { note(""); try { f.contentWindow.focus(); f.contentWindow.print(); } catch { open(f.src); } }, 300); document.body.append(f);
 });

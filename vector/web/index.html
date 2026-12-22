@@ -61,65 +61,46 @@
     <symbol id="i-text-right" viewBox="0 0 24 24"><path d="M5 6h14M10 10h9M5 14h14M10 18h9"/></symbol>
     <symbol id="i-text-justify" viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h14M5 18h14"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-pen-plus" viewBox="0 0 24 24"><path d="M10 3l4 8-2.200 5.500H8.200L6 11zM10 3v8M8 19.500h4M17 13v6M14 16h6"/></symbol>
+    <symbol id="i-pen-minus" viewBox="0 0 24 24"><path d="M10 3l4 8-2.200 5.500H8.200L6 11zM10 3v8M8 19.500h4M14.500 16h5.500"/></symbol>
+    <symbol id="i-anchor" viewBox="0 0 24 24"><path d="M5 17 12 6l7 11"/><path d="M10 4.500h4v4h-4z" fill="currentColor"/></symbol>
+    <symbol id="i-round" viewBox="0 0 24 24"><rect x="4.500" y="6" width="15" height="12" rx="4.500"/></symbol>
+    <symbol id="i-polygon" viewBox="0 0 24 24"><path d="M12 4.500 19 8.500v7l-7 4-7-4v-7z"/></symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="7" cy="17" r="2.600"/><circle cx="17" cy="17" r="2.600"/><path d="M8.500 14.800 16 4M15.500 14.800 8 4"/></symbol>
+    <symbol id="i-turn" viewBox="0 0 24 24"><path d="M18.500 9A7.500 7.500 0 1 0 19.500 13M19 4.500V9h-4.500"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 24 24"><path d="M4.500 12.500h7v7h-7z"/><path d="M4.500 8.500v-4h15v15h-4M12.500 11.500l4-4M13.500 7.500h3v3"/></symbol>
+    <symbol id="i-first" viewBox="0 0 24 24"><path d="M8 7v10M17 7l-6 5 6 5"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="m14 7-6 5 6 5"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m10 7 6 5-6 5"/></symbol>
+    <symbol id="i-last" viewBox="0 0 24 24"><path d="M16 7v10M7 7l6 5-6 5"/></symbol>
 </defs></svg>
 
-<header>
-  <div class="brand"><button class="seal" id="home" title="All apps" aria-label="All apps"></button>
-    <button class="pill" id="openStart" title="New, open, and earlier drawings"><svg><use href="#i-folder"/></svg>Drawings</button>
-    <input id="name" value="Untitled" aria-label="Name of the drawing" spellcheck="false" maxlength="80">
-    <button class="saved" id="saved" title="Everything saves itself in the app (Ctrl+S saves a file)"><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button></div>
-  <div class="row">
-    <select id="modes" title="Kind of color. For a print shop choose CMYK or grayscale." aria-label="Kind of color"><option value="rgb">RGB, for screens</option><option value="cmyk">CMYK, for print</option><option value="grey">Grayscale</option></select>
-    <button class="icon" id="icons" title="Icons: with words, small, or words only" aria-label="Change the icons"><svg><use href="#i-apps"/></svg></button>
-    <button class="icon" id="theme" title="Theme: colors, light or dark" aria-label="Theme" aria-haspopup="true" aria-expanded="false"><svg><use href="#i-theme"/></svg></button>
-    <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
-    <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
-    <button class="primary" id="export" title="Save a PDF, AI, SVG, or picture (Ctrl+S)">Save as</button>
-  </div>
+<header id="top">
+  <button class="seal" id="home" title="All apps" aria-label="All apps"></button>
+  <nav id="menus" role="menubar" aria-label="Menus"></nav>
+  <button class="saved" id="saved" title="Everything saves itself in the app. File, Save writes a file of your own."><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button>
+  <button class="icon" id="theme" title="Theme: colors, light or dark" aria-label="Theme" aria-haspopup="true" aria-expanded="false"><svg><use href="#i-theme"/></svg></button>
+  <button class="primary" id="export" title="Export a PDF, AI, SVG, or picture (Ctrl+Alt+Shift+W)">Export</button>
 </header>
+<div id="bar" class="glass" role="toolbar" aria-label="Control"></div>
 
 <main>
-  <nav id="left" class="glass" aria-label="Tools">
-    <button type="button" data-tool="select" class="toolbtn" title="Select (V)" aria-label="Select (V)"><svg><use href="#i-select"/></svg><span>Select</span></button>
-    <button type="button" data-tool="points" class="toolbtn" title="Points: change the form (A)" aria-label="Points: change the form (A)"><svg><use href="#i-points"/></svg><span>Points</span></button>
-    <hr>
-    <button type="button" data-tool="pen" class="toolbtn" title="Pen: lines and curves with points (P)" aria-label="Pen: lines and curves with points (P)"><svg><use href="#i-pen"/></svg><span>Pen</span></button>
-    <button type="button" data-tool="free" class="toolbtn" title="Freehand (N)" aria-label="Freehand (N)"><svg><use href="#i-free"/></svg><span>Freehand</span></button>
-    <button type="button" data-tool="line" class="toolbtn" title="Line (\)" aria-label="Line (\)"><svg><use href="#i-line"/></svg><span>Line</span></button>
-    <hr>
-    <button type="button" data-tool="rect" class="toolbtn" title="Rectangle (M)" aria-label="Rectangle (M)"><svg><use href="#i-rect"/></svg><span>Rectangle</span></button>
-    <button type="button" data-tool="ellipse" class="toolbtn" title="Ellipse (L)" aria-label="Ellipse (L)"><svg><use href="#i-ellipse"/></svg><span>Ellipse</span></button>
-    <button type="button" data-tool="star" class="toolbtn" title="Polygon and star" aria-label="Polygon and star"><svg><use href="#i-star"/></svg><span>Star</span></button>
-    <hr>
-    <button type="button" data-tool="text" class="toolbtn" title="Text (T)" aria-label="Text (T)"><svg><use href="#i-text"/></svg><span>Text</span></button>
-    <button type="button" id="placePicture" class="toolbtn" title="Place a picture" aria-label="Place a picture"><svg><use href="#i-picture"/></svg><span>Picture</span></button>
-    <hr>
-    <button type="button" data-tool="gradient" class="toolbtn" title="Place a gradient (G)" aria-label="Place a gradient (G)"><svg><use href="#i-gradient"/></svg><span>Gradient</span></button>
-    <button type="button" data-tool="dropper" class="toolbtn" title="Take over a look (I)" aria-label="Take over a look (I)"><svg><use href="#i-dropper"/></svg><span>Take look</span></button>
-    <button type="button" data-tool="page" class="toolbtn" title="Pages: move and stretch (Shift+O)" aria-label="Pages: move and stretch (Shift+O)"><svg><use href="#i-page"/></svg><span>Pages</span></button>
-    <button type="button" data-tool="hand" class="toolbtn" title="Move the view (H, or hold Space)" aria-label="Move the view (H, or hold Space)"><svg><use href="#i-hand"/></svg><span>Move view</span></button>
-    <button type="button" data-tool="zoom" class="toolbtn" title="Zoom (Z, Alt for smaller)" aria-label="Zoom (Z, Alt for smaller)"><svg><use href="#i-zoom"/></svg><span>Zoom</span></button>
-  </nav>
-  <div id="middle"><div id="bar" class="glass" role="toolbar" aria-label="For what is selected"></div>
+  <nav id="left" class="glass" aria-label="Tools"></nav>
+  <div id="middle"><div id="docs" role="tablist" aria-label="Open drawings"></div>
   <section id="stage" aria-label="Drawing">
+    <canvas id="rulerX" title="Drag down for a guide"></canvas><canvas id="rulerY" title="Drag to the right for a guide"></canvas><i id="rulerZero"></i>
     <svg id="canvas" data-tool="select" role="application" aria-label="Drawing area"><defs id="defs"></defs>
       <g id="world"><g id="boards"></g><g id="art"></g><g id="lines"></g></g><g id="over"></g></svg>
-    <textarea id="typing" hidden aria-label="Words of the text" spellcheck="false" placeholder="Write here. Esc when you are done."></textarea>
+    <textarea id="typing" hidden aria-label="Words of the text" spellcheck="false"></textarea>
   </section></div>
-  <aside id="right" class="glass side">
-    <div class="tabs" id="tabs" role="tablist"><button role="tab" data-tab="look">Properties</button><button role="tab" data-tab="page">Page</button></div>
-    <div class="pane" id="pane"></div>
-    <section id="layers" aria-label="Layers"></section>
-  </aside>
+  <aside id="right" class="glass side" aria-label="Panels"></aside>
 </main>
 
-<footer class="glass timeline">
-  <div id="pageList" class="row"></div><button class="icon" id="addPage" title="Add a page" aria-label="Add a page"><svg><use href="#i-plus"/></svg></button>
-  <div class="row end"><button class="icon" id="fit" title="Show all pages (Ctrl+0)" aria-label="Show all pages"><svg><use href="#i-fit"/></svg></button><button class="small" id="zoom" title="Show at real size (Ctrl+1)">100%</button></div>
-</footer>
+<footer id="status" class="glass timeline"><button id="zoom" title="Zoom" aria-haspopup="true">100%</button><span class="row" id="boardNav"></span><span id="help"></span></footer>
 
 <div id="themes" hidden role="dialog" aria-label="Theme"></div>
 <div id="fonts" class="popup" hidden></div>
+<div id="pop" class="popup" hidden role="dialog" aria-label="Choose"></div>
 <div id="menu" class="popup" hidden role="menu"></div>
 <div id="note" role="status" hidden></div>
 <section id="start" hidden aria-label="Start"></section>
@@ -134,6 +115,8 @@
 <script src="actions.js"></script>
 <script src="panels.js"></script>
 <script src="files.js"></script>
+<script src="dialogs.js"></script>
+<script src="frame.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

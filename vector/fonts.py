@@ -193,9 +193,9 @@ def wrap(node):
     key, size, out = node["font"]["key"], node["size"], []
     measure = lambda t: shape(key, unicodedata.normalize("NFC", t), size, node.get("tracking", 0))[1]
     for paragraph in node["text"].split("\n"):
-        line = ""
+        line = None
         for word in paragraph.split(" "):
-            longer = f"{line} {word}" if line else word
+            longer = word if line is None else f"{line} {word}"
             if line and measure(longer) > node["wrap"]:
                 out.append((line, False))
                 line = word
@@ -203,6 +203,18 @@ def wrap(node):
                 line = longer
         out.append((line, True))
     return out
+
+
+def stops(line):
+    """Where the writing mark can stand in a line: one place before every letter, and one at the end. Counted the way the page counts letters."""
+    marks = [g for g in line["glyphs"] if g[3]]
+    out = []
+    for i, (_, _, x, some, _) in enumerate(marks):
+        end = marks[i + 1][2] if i + 1 < len(marks) else line["width"]
+        units = [len(c.encode("utf-16-le")) // 2 for c in some]
+        for j, count in enumerate(units):
+            out += [x + (end - x) * j / len(units)] * count
+    return [round(x + line["x"], 3) for x in out + [line["width"]]]
 
 
 def draw(node):
@@ -217,4 +229,4 @@ def draw(node):
                 s = size / em
                 parts += [{"closed": p["closed"], "p": [[v * s + line["x"] + x if i % 2 == 0 else line["y"] - up - v * s for i, v in enumerate(a)] for a in p["p"]]} for p in outline(key, name)]
     left = min((l["x"] for l in lines), default=0)
-    return {"parts": parts, "d": to_svg(parts), "box": [min(left, 0) if node.get("wrap") else left, -size * .95, max([node.get("wrap", 0)] + [l["x"] + l["width"] for l in lines]), lines[-1]["y"] + size * .27]}
+    return {"parts": parts, "d": to_svg(parts), "lines": [{"y": l["y"], "x": stops(l)} for l in lines], "box": [min(left, 0) if node.get("wrap") else left, -size * .95, max([node.get("wrap", 0)] + [l["x"] + l["width"] for l in lines]), lines[-1]["y"] + size * .27]}

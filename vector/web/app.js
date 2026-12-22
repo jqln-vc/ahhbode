@@ -4,36 +4,40 @@
 function theme(name) { document.documentElement.dataset.theme = name; localStorage.theme = name; if (doc) draw(); }
 theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 
-for (const b of document.querySelectorAll("button[data-tool]")) b.onclick = () => setTool(b.dataset.tool);
-for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => { tab = b.dataset.tab; draw(); };
-$("theme").onclick = openThemes; $("undo").onclick = undo; $("redo").onclick = redo; $("export").onclick = openSave; $("openStart").onclick = openStart; $("saved").onclick = () => save();
-$("icons").onclick = () => { const all = Object.keys(ICONS), next = all[(all.indexOf(chosen.icons) + 1) % all.length]; setLook({ icons: next }, $("themes").hidden); note(ICONS[next]); };
+$("theme").onclick = openThemes; $("export").onclick = () => openSave(); $("saved").onclick = () => save(); $("files").onchange = e => takeFiles(e.target.files, filesFor);
 /** The page alone, or with everything around it. */
-function toggleAll() { document.body.toggleAttribute("data-alone"); showAll(); }
-$("placePicture").onclick = () => pickFiles("place"); $("files").onchange = e => takeFiles(e.target.files, filesFor);
-$("addPage").onclick = () => addPage(false); $("fit").onclick = showAll; $("zoom").onclick = () => zoomTo(1);
-$("modes").onchange = e => { commit({ ...doc, mode: e.target.value }); e.target.blur(); };
-$("name").onchange = () => { if ($("name").value.trim()) commit({ ...doc, name: $("name").value.trim() }); draw(); }; $("name").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+function toggleAll(only) { const b = document.body; if (only) b.toggleAttribute("data-nopanels"); else { b.removeAttribute("data-nopanels"); b.toggleAttribute("data-alone"); } draw(); }
+$("zoom").onclick = () => { const q = $("zoom").getBoundingClientRect(); showMenu([...[6400, 3200, 1600, 800, 400, 200, 150, 100, 66.67, 50, 25, 12.5].map(v => item(`${v} %`, "", () => zoomTo(v / 100), { on: Math.abs(view.z * 100 - v) < .1 })), null, item("Fit Artboard in Window", "Ctrl+0", () => showBoard()), item("Fit All in Window", "Ctrl+Alt+0", showAll)], q.left, q.top - 400); };
+for (const [id, way] of [["rulerX", "y"], ["rulerY", "x"]]) $(id).onpointerdown = e => { if (doc) pullGuide(way, -1, e); };
 $("home").onclick = attempt(async () => { if (dirty) await save(); const r = await fetch("/api/home", { method: "POST" }).catch(() => null); if (!r?.ok) note("The page with all apps opens from the Ahhbode shortcut."); });
 $("typing").oninput = e => { if (typing) retype(typing, { text: e.target.value }); };
-$("typing").onkeydown = e => { e.stopPropagation(); if (e.key === "Escape") { stopTyping(); setTool("select"); } };
-document.addEventListener("focusin", e => { if (typing && e.target !== $("typing") && !$("right").contains(e.target) && !$("fonts").contains(e.target)) stopTyping(); });
+$("typing").onkeydown = e => {
+  if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); if (e.key === "Escape") { stopTyping(); setTool("select"); }
+  if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && !e.ctrlKey && !e.metaKey && lineKey(e)) e.preventDefault();
+};
+document.addEventListener("selectionchange", () => { if (typing) { drawOver(); moveTyping(); } });
+$("canvas").addEventListener("mousedown", e => { if (typing) e.preventDefault(); });
+document.addEventListener("focusin", e => { if (typing && e.target !== $("typing") && !$("right").contains(e.target) && !$("bar").contains(e.target) && !$("pop").contains(e.target) && !$("fonts").contains(e.target)) stopTyping(); });
 
-/* ---- keys: the ones people know from Illustrator ---- */
-const KEYS = { v: "select", a: "points", p: "pen", n: "free", "\\": "line", m: "rect", l: "ellipse", t: "text", g: "gradient", i: "dropper", h: "hand", z: "zoom" };
-const CTRL = { z: undo, y: redo, a: chooseAll, d: duplicate, g: group, s: openSave, e: openSave, o: () => pickFiles("open"), n: openStart, c: copy, x: () => { copy(); remove(); }, 0: showAll, 1: () => zoomTo(1), "+": () => zoomTo(view.z * 1.4), "=": () => zoomTo(view.z * 1.4), "-": () => zoomTo(view.z / 1.4), "]": () => order("up"), "[": () => order("down"), 7: clip, 8: compound, j: joinEnds, "\\": toggleAll };
-const CTRL_SHIFT = { z: redo, g: ungroup, "]": () => order("front"), "}": () => order("front"), "[": () => order("back"), "{": () => order("back"), o: textToShapes, s: openSave };
+/* ---- keys. The menus and the list of tools in frame.js say what they do ---- */
 addEventListener("keydown", e => {
-  if (document.querySelector("dialog[open]") || !doc || !$("start").hidden) { if (e.key === "Escape" && doc && !$("start").hidden && !document.querySelector("dialog[open]")) $("start").hidden = true; return; }
-  const writing = e.target.matches?.("input:not([type=range],[type=checkbox]),textarea,select"), k = e.key.toLowerCase();
-  if (e.ctrlKey || e.metaKey) { if (writing && !["s", "o"].includes(k)) return; const fn = (e.shiftKey ? CTRL_SHIFT : CTRL)[k]; if (fn) { e.preventDefault(); fn(); } return; }
+  if (document.querySelector("dialog[open]")) return;
+  const away = !doc || !$("start").hidden, writing = e.target.matches?.("input:not([type=range],[type=checkbox]),textarea,select"), name = keyName(e), k = e.key;
+  if (away) { if (k === "Escape" && doc) $("start").hidden = true; if (name === "Ctrl+N" || name === "Ctrl+O") { e.preventDefault(); command(name)?.run(); } return; }
+  if (fingers?.act?.key) { fingers.act.key(k); return e.preventDefault(); }
+  if (/^(Ctrl\+|(Shift\+)?F\d)/.test(name)) {
+    if (writing && !/^Ctrl\+(Shift\+|Alt\+)?[SOP]$/.test(name)) return; const c = command(name); if (!c || c.native) return;
+    e.preventDefault(); if (!c.off) { closePopups(); c.run(); } return;
+  }
   if (writing) return;
-  if (e.key === " ") { space = true; $("canvas").classList.add("pan"); if (!e.target.closest("button")) e.preventDefault(); return; }
-  if (e.key.startsWith("Arrow")) { if (e.target.type === "range") return; const d = e.shiftKey ? 10 : 1; nudge({ ArrowLeft: -d, ArrowRight: d }[e.key] || 0, { ArrowUp: -d, ArrowDown: d }[e.key] || 0); return e.preventDefault(); }
-  if (e.key === "Delete" || e.key === "Backspace") return remove();
-  if (e.key === "Enter" || e.key === "Escape") { if (e.target.closest("button") && e.key === "Enter") return; closePopups(); if (pen) { endPen(); return; } if (inside) { const id = inside; inside = null; choose([id]); return draw(); } if (tool !== "select") return setTool("select"); if (e.key === "Escape") { choose([]); draw(); } return; }
-  if (e.shiftKey && k === "x") return swapColors(); if (e.shiftKey && k === "o") return setTool("page");
-  if (!e.shiftKey && !e.altKey && KEYS[k]) { setTool(KEYS[k]); e.preventDefault(); }
+  if (k === " ") { space = true; $("canvas").classList.add("pan"); if (!e.target.closest("button")) e.preventDefault(); return; }
+  if (k === "Tab" && (document.activeElement === document.body || !document.activeElement)) { e.preventDefault(); return toggleAll(e.shiftKey); }
+  if (e.target.closest?.("[role=menu],#menus")) return;
+  if (k.startsWith("Arrow")) { if (e.target.type === "range") return; const d = e.shiftKey ? 10 : 1; nudge({ ArrowLeft: -d, ArrowRight: d }[k] || 0, { ArrowUp: -d, ArrowDown: d }[k] || 0, e.altKey); return e.preventDefault(); }
+  if (k === "Delete" || k === "Backspace") return remove();
+  if (k === "Enter" || k === "Escape") { if (e.target.closest("button,[role=tab]") && k === "Enter") return; const had = !$("pop").hidden || !$("menu").hidden; closePopups(); if (had) return; if (typing) { stopTyping(); return setTool("select"); } if (pen) return endPen(); if (inside) { const id = inside; inside = null; choose([id]); return draw(); } if (k === "Enter" && ["select", "points"].includes(tool) && sel.size) return moveDialog(); if (k === "Escape" && document.body.matches("[data-alone],[data-nopanels]")) { document.body.removeAttribute("data-alone"); document.body.removeAttribute("data-nopanels"); return draw(); } if (k === "Escape") { choose([]); draw(); } return; }
+  const act = { "Shift+X": swapColors, X: () => { colorOf = colorOf === "fill" ? "stroke" : "fill"; draw(); }, D: usualColors, F: () => toggleAll(), "/": () => paintKind("/"), ",": () => paintKind(","), ".": () => paintKind(".") }[name];
+  if (act) { e.preventDefault(); return act(); } if (TOOL_KEYS[name]) { setTool(TOOL_KEYS[name]); e.preventDefault(); }
 });
 addEventListener("keyup", e => { if (e.key === " ") { space = false; $("canvas").classList.remove("pan"); } });
 addEventListener("blur", () => { space = false; $("canvas").classList.remove("pan"); });
@@ -49,13 +53,13 @@ addEventListener("drop", e => { if (!e.dataTransfer.files.length) return; e.prev
 /* ---- right click ---- */
 $("canvas").addEventListener("contextmenu", e => {
   e.preventDefault(); const id = hit(e); if (id && !sel.has(meant(id).id)) { choose([meant(id).id]); draw(); }
-  const items = sel.size ? [["Copy", "Ctrl+C", copy], ["Duplicate", "Ctrl+D", duplicate], ["Delete", "Del", remove], null, ["Bring to front", "Ctrl+Shift+]", () => order("front")], ["Send to back", "Ctrl+Shift+[", () => order("back")], null, ["Group", "Ctrl+G", group], ["Ungroup", "Ctrl+Shift+G", ungroup], ["Clip with the top shape", "Ctrl+7", clip], ...(picked().some(n => n.type === "text") ? [["Turn text into shapes", "Ctrl+Shift+O", textToShapes]] : [])] : [["Paste", "Ctrl+V", () => paste()], ["Select all", "Ctrl+A", chooseAll], ["Show all pages", "Ctrl+0", showAll]];
-  $("menu").replaceChildren(...items.map(i => i ? el("button", { type: "button", role: "menuitem", onclick: () => { closePopups(); i[2](); } }, i[0], el("small", { textContent: i[1] })) : el("hr"))); $("menu").hidden = false; $("menu").style.left = Math.min(e.clientX, innerWidth - 270) + "px"; $("menu").style.top = Math.min(e.clientY, innerHeight - $("menu").offsetHeight - 10) + "px";
+  const all = MENUS(), pick = (menu, ...names) => names.map(n => n && all[menu].find(i => i?.name === n)).map(i => i || null), some = picked();
+  showMenu(sel.size ? [...pick("Edit", "Undo", "Redo", null, "Cut", "Copy", "Paste"), null, ...pick("Object", some.length > 1 ? "Group" : "Ungroup", "Clipping Mask", "Compound Path", "Pathfinder"), ...pick("Type", "Create Outlines"), null, ...pick("Object", "Transform", "Arrange", "Lock", "Hide")].filter((i, n, list) => (i ? !i.off : n && list[n - 1])) : [...pick("Edit", "Undo", "Redo", null, "Paste", "Paste in Place"), null, ...pick("Select", "All"), null, ...pick("View", "Zoom In", "Zoom Out", "Fit Artboard in Window", null, "Hide Rulers", "Guides", "Smart Guides")], e.clientX, e.clientY);
 });
-addEventListener("pointerdown", e => { for (const n of ["fonts", "menu"]) if (!$(n).hidden && !$(n).contains(e.target)) $(n).hidden = true; }, true);
+addEventListener("pointerdown", e => { if (["fonts", "menu", "pop"].some(n => !$(n).hidden) && !e.target.closest("#fonts,#menu,#pop,.sub,#menus")) closePopups(); }, true);
 addEventListener("resize", () => { if (doc) draw(); });
 
-startPointer();
+loadFrame(); buildMenus(); startPointer();
 attempt(async () => {
   api("fonts").then(f => { fontList = f; f.byKey = {}; for (const [family, styles] of Object.entries(f.families)) for (const s of styles) f.byKey[s.key] = { family, ...s }; panelsShown = ""; if (doc) draw(); });
   if (localStorage.last) try { const r = await api("load", { key: localStorage.last }); return take(r.key, r.drawing); } catch { delete localStorage.last; }

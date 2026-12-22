@@ -48,7 +48,7 @@ class Writer:
         self.res = self.pdf.make_indirect(Dictionary(ExtGState=Dictionary(), Pattern=Dictionary(), XObject=Dictionary(), Font=Dictionary(), ColorSpace=Dictionary(), Properties=Dictionary()))
         self.names, self.used, self.fonts_out = {}, {}, {}
         path = keep / "originals.pdf"
-        self.originals = pikepdf.open(path) if path.exists() else None
+        self.originals = pikepdf.open(io.BytesIO(path.read_bytes())) if path.exists() else None
         self.notes = set()
 
     def named(self, kind, letter, key, make):

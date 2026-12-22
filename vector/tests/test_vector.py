@@ -57,6 +57,12 @@ def different(a, b):
     return sum(ImageChops.difference(a, b).convert("L").histogram()[40:]) / (a.width * a.height)
 
 
+def every(nodes):
+    for node in nodes:
+        yield node
+        yield from every(node.get("children", []))
+
+
 class Drawings(unittest.TestCase):
     def setUp(self):
         self.key = server.new_folder()
@@ -167,6 +173,27 @@ class Drawings(unittest.TestCase):
 
     def test_empty_lines_in_text(self):
         self.assertGreater(text("One\n\nTwo", 0, 0)["box"][3], 40)
+
+    def test_places_for_the_writing_mark(self):
+        words = " Olá 😀\n\ndois"
+        lines = server.draw_text(text(words, 0, 0))["lines"]
+        self.assertEqual([len(w.encode("utf-16-le")) // 2 + 1 for w in words.split("\n")], [len(l["x"]) for l in lines])
+        self.assertEqual(lines[0]["x"], sorted(lines[0]["x"]))
+        broken = server.draw_text({**text("", 0, 0), "text": "many words in a narrow frame", "wrap": 60})["lines"]
+        self.assertEqual(len("many words in a narrow frame") + 1, sum(len(l["x"]) for l in broken))
+
+    def test_outline_of_a_line(self):
+        out = server.outline({"shape": [{"closed": False, "p": [[0, 0] * 3, [100, 0] * 3]}], "width": 10})["shape"]
+        points = [a[:2] for p in out for a in p["p"]]
+        self.assertEqual((0, -5, 100, 5), (min(x for x, _ in points), min(y for _, y in points), max(x for x, _ in points), max(y for _, y in points)))
+
+    def test_paste_from_another_drawing(self):
+        first = server.open_file(export(drawing(text("Fonte", 20, 60), shape(5, 5, 20, 20)), server.new_folder()), "a.pdf")
+        node = [n for n in every(first["drawing"]["layers"]) if n["type"] == "text"][0]
+        key = server.new_folder()
+        moved = server.bring({"key": key, "from": first["key"], "nodes": [node]})["nodes"][0]
+        self.assertTrue(server.draw_text({**moved, "key": key, "text": "Fon"})["codes"])  # the font of the file came along
+        self.assertGreater(len(export(drawing(moved), key)), 500)
 
     def test_files_that_do_not_work(self):
         for raw, words in ((b"nothing", "not a PDF"), (b"%!PS-Adobe-3.0", "not made by Illustrator"), (b"%PDF-1.7 broken", "")):

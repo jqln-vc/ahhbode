@@ -6,6 +6,7 @@ const mix = (a, b, share) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slic
 /** The wall of a full color, and of a quiet one. */
 const strong = c => ({ c, light: c, dark: mix(c, "#0b0d12", .62) }), quiet = c => ({ c, light: mix(c, "#ffffff", .2), dark: mix(c, "#111318", .24) });
 const WALLS = {
+  studio: ["Studio grey", { c: "#5a5a5a", light: "#f0f0f0", dark: "#323232" }],
   blue: ["Deep blue", strong("#1d3557")], turquoise: ["Turquoise", strong("#1f8a8e")], burgundy: ["Burgundy", strong("#6e1a2d")], moss: ["Moss green", strong("#66733f")], terracotta: ["Terracotta", strong("#b5573a")],
   caramel: ["Caramel", strong("#c98a4b")], brown: ["Brown", strong("#4a2f23")], grey: ["Dark grey", strong("#2a2a2b")], white: ["White", { c: "#8a8176", light: "#fbf7f2", dark: "#19191b" }],
   mist: ["Quiet blue", quiet("#2f5f9e")], lagoon: ["Quiet turquoise", quiet("#2ba7ab")], blush: ["Quiet burgundy", quiet("#8c2540")], sage: ["Quiet moss", quiet("#66733f")], clay: ["Quiet terracotta", quiet("#b5573a")],
@@ -15,7 +16,7 @@ const ICONS = { large: "Icons and words", small: "Small icons", hidden: "Words o
 const PANELS = { one: "One tone", blocks: "Color blocks" };
 /** Colors for the buttons. Any other color works too. */
 const PAINT = { "#d26a45": "Terracotta", "#94304a": "Burgundy", "#7f9048": "Moss green", "#2f5f9e": "Deep blue", "#1c7d82": "Turquoise", "#c98a4b": "Caramel", "#6a4534": "Brown", "#55565a": "Dark grey", "#f3ece2": "White" };
-const USUAL = { wall: "mist", own: "#2ba7ab", pattern: "plain", panels: "blocks", button: "#d26a45", tab: "#1c7d82", icons: "small" };
+const USUAL = { wall: "studio", own: "#2ba7ab", pattern: "plain", panels: "one", button: "#d26a45", tab: "#1c7d82", icons: "small" };
 const chosen = { ...USUAL };
 try { const kept = JSON.parse(localStorage.look || "{}"); for (const [key, list] of [["wall", WALLS], ["pattern", PATTERNS], ["panels", PANELS], ["icons", ICONS]]) if (Object.hasOwn(list, kept[key])) chosen[key] = kept[key];
   for (const key of ["own", "button", "tab"]) if (/^#[0-9a-f]{6}$/.test(kept[key])) chosen[key] = kept[key]; if (kept.wall === "own") chosen.wall = "own"; } catch { /* the usual look */ }

@@ -24,15 +24,21 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 | `view.js` | Shows the drawing, the selection, and the points |
 | `tools.js` | One entry in `TOOLS` for each tool: `down`, `hover`, `twice` |
 | `actions.js` | What happens to selected objects, and text |
-| `panels.js` | Bar above, panels at the right, pages below |
-| `files.js` | Start screen, opening (also PSD and SVG), saving |
+| `frame.js` | Everything around the drawing: menus with their keys (`MENUS`), tool strip (`TOOLBOX`), tabs of open drawings, workspaces (`SPACES`), docked panels, rulers, guides, status line |
+| `panels.js` | What is in each panel (`DOCK`), and the control bar |
+| `dialogs.js` | Dialogs with fields (`formDialog`): move, rotate, reflect, scale, exact shapes, new document, document setup, list of keys |
+| `files.js` | Home screen, opening (also PSD and SVG), saving, printing |
 | `color.js` | Inks on the screen, swatches, gradients |
-| `app.js` | Buttons, keys, paste, right click |
+| `app.js` | Start, what a pressed key does, paste, right click |
 | `themes.js`, `base.css` | The look all apps share. Change `style.css` for this app |
 
 ## Often wanted
 
 - A new page size: `SIZES` in `panels.js`, and `HOMES` in `files.js` for the start screen.
 - Swatches: `PALETTE` in `color.js`.
-- Keys: `KEYS`, `CTRL`, and `CTRL_SHIFT` in `app.js`.
-- A new tool: an entry in `TOOLS`, a button with `data-tool` in `index.html`, one line in `HELP` in `panels.js`.
+- A command, its place in the menus, and its keys: one entry in `MENUS` in `frame.js`. The menus, the keys, and the list of shortcuts all come from it.
+- A new tool: an entry in `TOOLS`, a place in `TOOLBOX` in `frame.js` with its key, one line in `HELP`.
+- A new panel: an entry in `DOCK` in `panels.js`, and its place in `HOME_OF` in `frame.js`.
+- Which panels a workspace shows: `SPACES` in `frame.js`.
+- Writing on the page: a hidden text box takes the keys, and `drawCaret` in `actions.js` draws the mark over the letters. Python says where it can stand (`lines`).
+- New document sizes: `PRESETS` in `dialogs.js`.
