@@ -285,4 +285,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        print((DATA / "log.txt").read_text(encoding="utf-8")[-4000:] if (DATA / "log.txt").exists() else "no log", flush=True)
+        raise

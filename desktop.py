@@ -77,11 +77,12 @@ def message(text):
 
 def load_editor(folder):
     """Import the editor from this folder, also when another version is loaded."""
-    places = [str(ROOT), str(tweak.home())]
-    for name, module in list(sys.modules.items()):
-        if name not in ("__main__", "desktop", "tweak") and str(getattr(module, "__file__", None) or "").startswith(tuple(places)):
+    versions = tweak.home()
+    for name, module in list(sys.modules.items()):  # only the editor's own files: Python itself is inside this folder too
+        place = Path(getattr(module, "__file__", None) or "/").parent
+        if name not in ("__main__", "desktop", "first_run", "tweak") and (place == ROOT or place.parent == versions):
             del sys.modules[name]
-    sys.path[:] = [str(folder)] + [p for p in sys.path if not p.startswith(places[1])]
+    sys.path[:] = [str(folder)] + [p for p in sys.path if not Path(p).is_relative_to(versions)]
     import server
     return server
 
