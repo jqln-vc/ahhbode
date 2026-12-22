@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import claude_link
 import engine
 import models
+import shorts
 import stock
 import translate
 
@@ -237,7 +238,9 @@ def clean_segments(raw):
             color = {k: max(-100, min(100, float(seg["color"].get(k, 0))))
                      for k in ("brightness", "contrast", "saturation", "temperature", "tint")}
             result.append({"m": seg["m"], "in": start, "out": end, "color": color,
-                           "volume": max(0, min(200, float(seg["volume"]))), "denoise": bool(seg.get("denoise"))})
+                           "volume": max(0, min(200, float(seg["volume"]))), "denoise": bool(seg.get("denoise")),
+                           "shift": number(seg.get("shift") or 0, -100, 100) / 100,
+                           "crop": sorted((number(t, 0, 1e6), number(c, 0, 1)) for t, c in seg.get("crop") or [])})
     if not result:
         raise ValueError("The timeline is empty.")
     return result
@@ -368,13 +371,14 @@ def translate_job(body):
 def export_job(body):
     segments = clean_segments(body["segments"])
     layers, captions = clean_layers(body.get("layers") or []), clean_captions(body.get("captions"))
-    name = (re.sub(r"[^\w\- ]", "", body.get("name", "")).strip() or "video") + ".mp4"
+    name = (re.sub(r"[^\w\- ]", "", body.get("name", "")).strip()[:120] or "video") + ".mp4"
+    size = shorts.TALL if body.get("tall") else None
 
     def work(progress):
         (DATA / "exports").mkdir(parents=True, exist_ok=True)
         media = {k: dict(v, source=source_of(v)) for k, v in MEDIA.items()}
         with tempfile.TemporaryDirectory(dir=DATA) as folder:
-            engine.export(segments, media, Path(folder), DATA / "exports" / name, progress, layers, captions)
+            engine.export(segments, media, Path(folder), DATA / "exports" / name, progress, layers, captions, size)
         return {"name": name, "path": str(DATA / "exports" / name)}
     return dict(start_job(work), device=engine.CARDS[engine.encoder()])
 
@@ -406,6 +410,13 @@ def transcribe_job(body):
         save_meta(item)
         return {"transcript": item["transcript"], "language": item["language"]}
     return start_job(work)
+
+
+def follow_job(body):
+    """Where the vertical frame should be, for parts of one recording."""
+    item = MEDIA[body["media"]]
+    spans = [(max(0.0, float(a)), min(item["duration"], float(b))) for a, b in body["spans"]]
+    return start_job(lambda progress: shorts.follow(source_of(item), item, spans, progress))
 
 
 def chat(body):
@@ -577,7 +588,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/follow": follow_job}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:

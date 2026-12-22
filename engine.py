@@ -279,26 +279,59 @@ def whisper_card():
         return False
 
 
-def export(segments, media, work, out, progress, layers=(), captions=None):
-    """Render, with the graphics card when it works, otherwise with the processor."""
+def crop_filter(path, shift, info, size, start, seconds):
+    """Cut a frame of another shape out of the picture, moving along `path` = [[second in the recording, centre 0 to 1], ...].
+
+    Must place the frame like `aim` in web/shorts.js, so preview and export match.
+    """
+    width, height = info["width"], info["height"]
+    w, h = min(width, round(height * size[0] / size[1] / 2) * 2), min(height, round(width * size[1] / size[0] / 2) * 2)
+    room = width - w
+
+    def left(centre):
+        return max(0, min(room, (centre + shift) * width - w / 2))
+    points = [(t - start, left(c)) for t, c in path or [(0, 0.5)]]
+    # Only the moves inside this piece. The one before and the one after give the slope at its edges.
+    first = max((i for i, p in enumerate(points) if p[0] <= 0), default=0)
+    last = min((i for i, p in enumerate(points) if p[0] >= seconds), default=len(points) - 1)
+    points = points[first:max(first, last) + 1]
+
+    def moves(part):  # halves, because FFmpeg refuses deeply nested conditions
+        if len(part) == 1:
+            return f"{part[0][1]:.1f}"
+        if len(part) == 2:
+            (a, x), (b, y) = part
+            return f"({x:.1f}+({y - x:.1f})*clip((t-({a:.3f}))/{max(0.001, b - a):.3f},0,1))"
+        half = len(part) // 2
+        return f"if(lt(t,{part[half][0]:.3f}),{moves(part[:half + 1])},{moves(part[half:])})"
+    return f"crop={w}:{h}:x='{moves(points)}':y=(ih-oh)/2,"
+
+
+
+
+def export(segments, media, work, out, progress, layers=(), captions=None, size=None):
+    """Render, with the graphics card when it works, otherwise with the processor.
+
+    size = (width, height) cuts a frame of another shape out of the picture. Without it, the first clip decides.
+    """
     try:
-        return render(segments, media, work, out, progress, encoder(), layers, captions)
+        return render(segments, media, work, out, progress, encoder(), layers, captions, size)
     except RuntimeError as error:
         if encoder() == "libx264":
             raise
         print("Exporting on the processor instead:", error)
         progress(0)
-        return render(segments, media, work, out, progress, "libx264", layers, captions)
+        return render(segments, media, work, out, progress, "libx264", layers, captions, size)
 
 
-def render(segments, media, work, out, progress, codec, layers=(), captions=None):
+def render(segments, media, work, out, progress, codec, layers=(), captions=None, size=None):
     """Pictures in pieces of up to 30 seconds with exact frame counts, sound per clip, then join.
 
     Short pieces let several run at once, also in an uncut hour. Sound is not split, so no clicks appear.
     """
     import overlays
     first = media[segments[0]["m"]]
-    width, height = first["width"] // 2 * 2, first["height"] // 2 * 2
+    width, height = size or (first["width"] // 2 * 2, first["height"] // 2 * 2)
     rate = Fraction(first["fps"]).limit_denominator(1001)
     fps, cubes, jobs, begin = float(rate), {}, [], 0  # begin: where this clip starts, in frames of the finished video
     for i, seg in enumerate(segments):
@@ -318,7 +351,8 @@ def render(segments, media, work, out, progress, codec, layers=(), captions=None
         look = f"format=gbrp,lut3d={cube}," if cube else ""  # untouched color skips two conversions
         # Start on a real frame of the recording, a tenth early, so no frame is skipped or repeated where pieces meet.
         start = max(0, round(seg["in"] * item["fps"]) / item["fps"] + at / fps - 0.1 / item["fps"])
-        base = (f"fps={rate},scale={width}:{height}:force_original_aspect_ratio=decrease:"
+        crop = crop_filter(seg.get("crop"), seg.get("shift", 0), item, size, start, frames / fps) if size else ""
+        base = (f"fps={rate},{crop}scale={width}:{height}:force_original_aspect_ratio=decrease:"
                 f"in_color_matrix={item['matrix']}:out_color_matrix=bt709:out_range=tv,"
                 f"pad={width}:{height}:-1:-1,setsar=1,{look}tpad=stop_mode=clone:stop=5")
         moment = (seg["begin"] + at) / fps

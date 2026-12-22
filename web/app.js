@@ -12,6 +12,7 @@ const COLOR = [["brightness", "Brightness"], ["contrast", "Contrast"], ["saturat
 const media = {};
 let segs = [], selected = null, range = null, head = 0, playing = false, pps = 40;
 let layers = [], subs = { on: false }, picked = null; // what lies over the video, see layers.js
+let short = null; // the open short, or null for the main timeline, see shorts.js
 let undoStack = [], redoStack = [], proposal = null, caps = {}, spent = { calls: 0, tokens: 0 }, lastTurn = "";
 
 /* ---------- server ---------- */
@@ -46,7 +47,7 @@ async function follow(job, onProgress) {
 let toastTimer;
 function toast(text) { $("toast").textContent = text; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3800); }
 let saveTimer;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => api("project", { name: $("name").value, segs, layers, subs }).catch(() => toast("The project could not be saved.")), 500); }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => api("project", projectNow()).catch(() => toast("The project could not be saved.")), 500); }
 
 /* ---------- timeline model: pure functions on lists of segments ---------- */
 const len = s => s.out - s.in;
@@ -106,8 +107,8 @@ function still(seg, src) {
   clearTimeout(stillTimer); stillTimer = setTimeout(() => { const url = `/api/frame?m=${seg.m}&at=${src.toFixed(2)}`; if (!$("still").src.endsWith(url)) $("still").src = url; }, 120);
 }
 function load(p, seg, src) {
-  const m = media[seg.m], url = `/media/${m.id}/${m.preview}`;
-  if (p === players[live]) still(seg, src);
+  const m = media[seg.m], url = `/media/${m.id}/${m.preview}`; aim(p.v, seg, src);
+  if (p === players[live]) { still(seg, src); aim($("still"), seg, src); }
   if (!m.preview) { p.seg = seg; return dress(p); }
   if (p.url !== url) { p.url = url; p.v.src = url; }
   p.seg = seg;
@@ -142,7 +143,7 @@ function tick() {
   if (!playing) return;
   const p = players[live], i = segs.findIndex(s => s.id === p.seg?.id);
   if (i < 0) return pause();
-  const seg = segs[i];
+  const seg = segs[i]; aim(p.v, seg, p.v.currentTime);
   if (p.v.currentTime >= seg.out - 0.012 || p.v.ended) {
     if (i === segs.length - 1) { head = total(); drawHead(); return pause(); }
     const n = players[1 - live];
@@ -162,8 +163,8 @@ function draw() {
   $("welcome").hidden = segs.length > 0;
   $("total").textContent = fine(total());
   $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length;
-  for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "compare", "balance", "level", "reset", "more"]) $(id).disabled = !segs.length;
-  drawRuler(); drawRange(); drawMarks(); drawPanel(); if (!$("looks").hidden && !gesture) drawLooks(); drawWords(); drawHead(); drawContext();
+  for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "compare", "balance", "level", "reset", "more", "short"]) $(id).disabled = !segs.length;
+  drawRuler(); drawRange(); drawMarks(); drawPanel(); if (!$("looks").hidden && !gesture) drawLooks(); drawWords(); drawHead(); drawContext(); drawShorts();
 }
 /** Only the visible part is drawn, so an hour with hundreds of cuts stays smooth. */
 function drawStrip() {
@@ -242,7 +243,7 @@ function drawBin() {
     const b = el("button", { className: "card" + (m.missing ? " missing" : ""), title: m.missing ? "Find this recording" : "Add to the end of the timeline" }, pic,
       el("div", { className: "meta" }, el("b", { textContent: m.name }), el("small", { textContent: m.missing ? "This file was moved. Click to find it." : `${clock(m.duration)}  ·  ${m.width} × ${m.height}` }),
         ...(now && !m.missing ? [el("small", { className: "now", textContent: now[0] }), ...(now[1] == null ? [] : [meterBar(now[1])])] : [])));
-    b.onclick = () => { if (m.missing) return relink(m); commit([...segs, segment(m)]); toast("Added to the timeline."); }; return b;
+    b.onclick = () => { if (m.missing) return relink(m); closeShort(); commit([...segs, segment(m)]); toast("Added to the timeline."); }; return b;
   }));
   drawWait();
 }
@@ -309,19 +310,19 @@ function slider(key, label, min, max, tint) {
   input.ondblclick = () => { input.value = key === "volume" ? 100 : 0; input.oninput(); input.onchange(); };
   inputs[key] = { input, out }; return el("label", { className: "slider", title: "Double-click to reset" }, el("span", { textContent: label }), out, input);
 }
-function set(key, value) { for (const s of targets()) if (key in NEUTRAL) s.color = { ...s.color, [key]: value }; else s[key] = value; players.forEach(p => { p.seg = segs.find(s => s.id === p.seg?.id) || null; dress(p); }); }
+function set(key, value) { for (const s of targets()) if (key in NEUTRAL) s.color = { ...s.color, [key]: value }; else s[key] = value; players.forEach(p => { p.seg = segs.find(s => s.id === p.seg?.id) || null; dress(p); if (p.seg && key === "shift") aim(p.v, p.seg, p.v.currentTime); }); }
 $("colorSliders").append(...COLOR.map(([k, l, t]) => slider(k, l, -100, 100, t)));
 $("soundSliders").append(slider("volume", "Volume", 0, 200));
 function drawPanel() {
   if (drawLayerPanel()) return;
   const s = targets()[0] || { color: NEUTRAL, volume: 100 }, i = segs.indexOf(s);
   $("scope").textContent = selected ? `Clip ${i + 1} of ${segs.length}` : "All clips. Select one to adjust it alone.";
-  for (const [k, { input, out }] of Object.entries(inputs)) { input.value = k in NEUTRAL ? s.color[k] : s[k]; out.textContent = input.value; input.disabled = !segs.length; }
+  for (const [k, { input, out }] of Object.entries(inputs)) { input.value = k in NEUTRAL ? s.color[k] : s[k] ?? 0; out.textContent = input.value; input.disabled = !segs.length; }
   $("denoise").checked = !!s.denoise; $("denoise").disabled = !segs.length;
 }
 const change = fn => { const ids = new Set(targets().map(s => s.id)); commit(segs.map(s => ids.has(s.id) ? fn(s) : s), true); };
 $("denoise").onchange = e => change(s => ({ ...s, denoise: e.target.checked }));
-$("reset").onclick = () => change(s => ({ ...s, color: { ...NEUTRAL }, volume: 100, denoise: false }));
+$("reset").onclick = () => change(s => ({ ...s, color: { ...NEUTRAL }, volume: 100, denoise: false, shift: 0 }));
 /** Free tools. They run on this computer. Returns a sentence for the person. */
 async function auto(kind) {
   const list = targets(), ids = [...new Set(list.map(s => s.m))], found = {};
@@ -426,6 +427,7 @@ function opening(text, share) {
 }
 /** Put new recordings on the timeline at once. Everything else arrives while the person works. */
 async function place(list) {
+  closeShort();
   for (const m of list) { const fresh = !media[m.id]; if (fresh) await enlist(m); commit([...segs, segment(media[m.id])]); }
   drawBin();
 }
@@ -508,14 +510,22 @@ function dialog(title, text, progress, ...buttons) {
   $("dRow").replaceChildren(...buttons); if (!$("dialog").open) $("dialog").showModal();
 }
 $("dialog").oncancel = e => { e.preventDefault(); $("dRow").querySelector(".discard")?.click(); };
-$("export").onclick = async () => {
-  pause(); const close = el("button", { className: "discard", textContent: "Close", onclick: () => $("dialog").close() });
+/** Export one or more videos, one after another: [{name, segments, layers, captions, tall}]. */
+async function exportAll(items) {
+  pause(); const close = el("button", { className: "discard", textContent: "Close", onclick: () => $("dialog").close() }), ready = [];
   dialog("Exporting", "Your original recordings are not changed.", 0);
   try {
-    const job = await api("export", { name: $("name").value, segments: segs, ...await layersForExport() }), began = performance.now();
-    const done = await follow(job, p => { const s = (performance.now() - began) / 1000; $("dBar").style.width = p * 100 + "%"; $("dText").textContent = `${Math.round(p * 100)}%${p > .02 && s > 3 ? wait(Math.round(s * (1 - p) / p)) : ""}. Using the ${job.device}. Your original recordings are not changed.`; });
-    dialog("Your video is ready", done.path, null, close, el("a", { className: "primary", textContent: "Save a copy", href: "/exports/" + encodeURIComponent(done.name) }));
-  } catch (e) { dialog("The export did not finish", e.message, null, close); }
+    for (const [i, item] of items.entries()) {
+      const job = await api("export", item), began = performance.now(), which = items.length > 1 ? `Video ${i + 1} of ${items.length}, ` : "";
+      ready.push(await follow(job, p => { const s = (performance.now() - began) / 1000; $("dBar").style.width = (i + p) / items.length * 100 + "%"; $("dText").textContent = `${which}${Math.round(p * 100)}%${p > .02 && s > 3 ? wait(Math.round(s * (1 - p) / p)) : ""}. Using the ${job.device}. Your original recordings are not changed.`; }));
+    }
+    const one = ready.length === 1 ? ready[0] : null;
+    dialog(one ? "Your video is ready" : `Your ${ready.length} videos are ready`, one ? one.path : ready.map(r => r.path).join("\n"), null, close, ...(one ? [el("a", { className: "primary", textContent: "Save a copy", href: "/exports/" + encodeURIComponent(one.name) })] : []));
+  } catch (e) { dialog("The export did not finish", [e.message, ...(ready.length ? ["These are ready:", ...ready.map(r => r.path)] : [])].join("\n"), null, close); }
+}
+$("export").onclick = async () => {
+  if (short) return exportShorts([short]);
+  try { await exportAll([{ name: $("name").value, segments: segs, ...await layersForExport() }]); } catch (e) { toast(e.message); }
 };
 $("name").onchange = save;
 
@@ -651,12 +661,12 @@ document.querySelector(".layouts").onclick = e => { const b = e.target.closest("
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 
 /* ---------- tabs and start ---------- */
-for (const bar of document.querySelectorAll(".tabs")) bar.onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; for (const t of bar.children) { t.setAttribute("aria-selected", t === b); $(t.dataset.tab).hidden = t !== b; } if (b.dataset.tab === "looks") drawLooks(); if (b.dataset.tab === "ask" && e.isTrusted) $("prompt").focus(); };
+for (const bar of document.querySelectorAll(".tabs")) bar.onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; for (const t of bar.children) { t.setAttribute("aria-selected", t === b); $(t.dataset.tab).hidden = t !== b; } if (b.dataset.tab === "looks") drawLooks(); if (b.dataset.tab === "shorts") drawShorts(); if (b.dataset.tab === "ask" && e.isTrusted) $("prompt").focus(); };
 theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 async function begin() {
   caps = await api("state"); await layerFonts(); await document.fonts.ready;
   for (const m of caps.media) await enlist(m);
-  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; }
+  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; shorts = (caps.project.shorts || []).map(x => ({ ...x, segs: x.segs.filter(s => media[s.m]) })).filter(x => x.segs.length); }
   say(caps.claude ? "Tell me what to change. Simple edits happen on your computer. I ask Claude only when judgment is needed, and nothing changes until you apply it." : "Claude Code is not installed here, so I can only do simple edits. The rest of the editor works normally.");
   drawBin(); layout(localStorage.layout || "classic"); seek(0);
 }

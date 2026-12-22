@@ -16,6 +16,7 @@ os.environ.setdefault("EDITOR_ENCODER", "libx264")
 import engine
 import overlays
 import server
+import shorts
 
 RATE, FRAMES, W, H = 25, 1700, 384, 64
 
@@ -85,6 +86,35 @@ class Editor(unittest.TestCase):
     def test_neutral_color_changes_nothing(self):
         matrix = engine.color_matrix({})
         self.assertEqual([[round(v, 6) for v in row] for row in matrix], [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]])
+
+
+class Shorts(unittest.TestCase):
+    def test_frame_holds_still_then_follows_a_walk(self):
+        seated = [0.3 + 0.01 * (i % 3) for i in range(40)]
+        walk = [0.3 + 0.05 * i for i in range(1, 9)]
+        path = shorts.steer(seated + walk + [0.7] * 20, 10, 0.3164)
+        self.assertEqual(path[0][1], path[1][1])  # no movement while seated
+        self.assertGreater(path[1][0], 19)
+        self.assertAlmostEqual(path[-1][1], 0.7, delta=0.01)
+
+    def test_one_wrong_face_and_missing_faces_do_not_move_the_frame(self):
+        self.assertEqual(len(shorts.steer([0.4] * 10 + [0.9] + [None] * 6 + [0.4] * 10, 0, 0.3164)), 1)
+        self.assertEqual(shorts.steer([None] * 8, 5, 0.3164), [[5, 0.5]])
+
+    def test_vertical_export_follows_a_long_path(self):
+        """The picture is a slope from black to white, so its brightness tells where the frame was."""
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            engine.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=25:d=20,format=gray,geq=lum='16+X*219/640'",
+                        "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", work / "slope.mp4"])
+            info = dict(engine.probe(work / "slope.mp4"), source=work / "slope.mp4")
+            path = [[i / 10, 0.2 + 0.6 * i / 200] for i in range(201)]  # far more points than FFmpeg can nest
+            seg = {"m": "a", "in": 0, "out": 20, "color": {}, "volume": 100, "crop": path}
+            engine.export([seg], {"a": info}, work, work / "out.mp4", lambda p: None, size=(90, 160))
+            raw = engine.run(["ffmpeg", "-v", "error", "-i", work / "out.mp4", "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"])
+        self.assertEqual(len(raw), 500)
+        for i in (0, 125, 250, 499):
+            self.assertAlmostEqual((raw[i] - 16) / 219, 0.2 + 0.6 * i / 500, delta=0.03)
 
 
 class LocalServer(unittest.TestCase):

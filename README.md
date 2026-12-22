@@ -63,6 +63,14 @@ Captions are in the "Looks" tab and use the transcript. A second language is tra
 
 Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in `data/settings.json`.
 
+## Shorts
+
+Drag along the time ruler or select words in the transcript, then press "Make short". The short opens as a small vertical video with captions, and every tool works on it. "Full video" goes back. The frame holds still while the speaker sits and follows when they walk. "Position" moves it by hand, and "App buttons" shows what TikTok covers. The "Shorts" tab exports several at once, at 1080 x 1920. None of this uses tokens.
+
+A vertical frame keeps about a third of the picture's width, so a 4K recording gives a sharp short and a 1080p recording a softer one.
+
+Finding the speaker uses MediaPipe and its face detector (Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector), kept in `assets/`.
+
 ## Transcription
 
 The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
@@ -74,6 +82,7 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | `server.py` | Serves the page and saves the project, on this computer only |
 | `engine.py` | FFmpeg and Whisper work |
 | `overlays.py` | Draws captions, text, pictures, and a second video into an export |
+| `faces.py`, `shorts.py` | Finding the speaker's face, and the vertical frame |
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
 | `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
