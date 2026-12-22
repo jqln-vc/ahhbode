@@ -2,7 +2,7 @@
   <img src=".github/readme/banner.svg" width="100%" alt="A crowd of goats in a wild, colorful landscape. One of them screams AHHbode so loudly that a goat made of pixels falls apart.">
 </p>
 
-<h3 align="center">Three creative apps, one loud goat, and everything stays on your computer.</h3>
+<h3 align="center">Three creative apps, one loud goat, and your work stays on your computer.</h3>
 
 <p align="center">
   <a href="#ahhbode-video">Video</a> &nbsp;·&nbsp;
@@ -16,7 +16,7 @@
 
 <table>
   <tr>
-    <td align="center" width="33%"><a href="#ahhbode-video"><picture><source media="(prefers-color-scheme: dark)" srcset="video/logo-dark.svg"><img src="video/logo.svg" width="110" alt="A goat made of video clips"></picture><br><b>Video</b></a><br>The goat made of clips.<br>Cuts, captions, shorts, thumbnails.</td>
+    <td align="center" width="33%"><a href="#ahhbode-video"><picture><source media="(prefers-color-scheme: dark)" srcset="video/web/logo-dark.svg"><img src="video/web/logo.svg" width="110" alt="A goat made of video clips"></picture><br><b>Video</b></a><br>The goat made of clips.<br>Cuts, captions, shorts, thumbnails.</td>
     <td align="center" width="33%"><a href="#ahhbode-image"><picture><source media="(prefers-color-scheme: dark)" srcset="image/logo-dark.svg"><img src="image/logo.svg" width="110" alt="A goat made of pixels"></picture><br><b>Image</b></a><br>The goat made of pixels.<br>Photos, layers, Photoshop files.</td>
     <td align="center" width="33%"><a href="#ahhbode-vector"><picture><source media="(prefers-color-scheme: dark)" srcset="vector/logo-dark.svg"><img src="vector/logo.svg" width="110" alt="A goat made of points and curves"></picture><br><b>Vector</b></a><br>The goat made of points.<br>Drawings, zines, Illustrator files.</td>
   </tr>
