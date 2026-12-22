@@ -57,7 +57,7 @@ const pickedLayer = () => layers.find(l => l.id === picked);
 
 /* One gesture, such as a drag or a slider, is one step that can be undone. */
 let gesture = null;
-function touch(target, patch) { gesture ??= snapshot(); Object.assign(target, patch); spots = null; dirty(target); drawLayers(); }
+function touch(target, patch) { gesture ??= snapshot(); Object.assign(target, patch); spots = null; drawLayers(); }
 function settle() { if (!gesture) return; remember(gesture); gesture = null; draw(); save(); }
 
 /* ---------- text ---------- */
@@ -149,7 +149,6 @@ function paintCaption(g, c, time, W, H) {
 
 /* ---------- on the preview ---------- */
 const nodes = new Map();
-const dirty = l => { const n = nodes.get(l.id); if (n) n.look = null; };
 const ratioOf = l => l.kind === "video" ? media[l.media].height / media[l.media].width : l.high / l.wide;
 /** Place of a picture or video: left, top, width, height as fractions, and the corner radius as a fraction of the shorter side. */
 function boxOf(l) {
@@ -191,7 +190,7 @@ function drawLayers() {
     const on = segs.length && head >= from - 1e-3 && (head < to || head === total() && to === total()), n = nodeFor(l); n.hidden = !on;
     if (l.kind === "video") playAlong(n.querySelector("video"), l, on, head - from);
     if (!on) return;
-    n.classList.toggle("on", l.id === picked); const key = shown.w + ":" + frameSize().w;
+    n.classList.toggle("on", l.id === picked); const { x, y, ...own } = l, key = [shown.w, frameSize().w, JSON.stringify(l.kind === "text" ? own : l)].join();
     if (n.look !== key) {
       n.look = key; n.style.zIndex = l.place === "full" ? 0 : 2 + order;
       if (l.kind === "text") { const r = Math.min(2, devicePixelRatio || 1), cv = paintText(l, Math.round(shown.w * r), Math.round(shown.h * r)); cv.style.cssText = `width:${cv.width / r}px;height:${cv.height / r}px`; n.querySelector("canvas")?.remove(); n.prepend(cv); }
@@ -349,7 +348,7 @@ async function dropAsset(f, time = head) {
   addPicture(await sendAsset(f, f.name), time);
 }
 function addPicture(a, time, more = {}) { return addLayer({ kind: "picture", name: a.name, asset: a.asset, wide: a.width, high: a.height, place: "corner", shape: "soft", w: Math.min(.36, .7 * frameSize().h / frameSize().w * a.width / a.height), x: .74, y: .4, ...more }, time); }
-function addVideo(m, time = head) { return addLayer({ kind: "video", media: m.id, src: 0, place: "corner", shape: "round", w: .24 * Math.min(1, frameSize().h / frameSize().w * 1.6), x: .84, y: .74, volume: 0, dur: Math.min(m.duration, 10) }, time); }
+function addVideo(m, time = head, more = {}) { return addLayer({ kind: "video", media: m.id, src: 0, place: "corner", shape: "round", w: .24 * Math.min(1, frameSize().h / frameSize().w * 1.6), x: .84, y: .74, volume: 0, dur: Math.min(m.duration, 10), ...more }, time); }
 function sheet(title, ...kids) {
   $("sheet").replaceChildren(el("h2", { textContent: title }), ...kids, el("div", { className: "row" }, el("button", { className: "discard", textContent: "Close", onclick: () => $("sheet").close() }))); if (!$("sheet").open) $("sheet").showModal();
 }
@@ -376,7 +375,7 @@ async function stock() {
     tiles.replaceChildren(el("p", { textContent: "Downloading" }));
     try {
       const got = await follow(await api("stock", { get: p.file, name: `Pexels ${p.id}` })); $("sheet").close();
-      if (got.media) { await enlist(got.media); drawBin(); Object.assign(addVideo(media[got.media.id], time), { place: "cover", credit: p.by, link: p.link }); draw(); save(); } else addPicture(got, time, { credit: p.by, link: p.link });
+      if (got.media) { await enlist(got.media); drawBin(); addVideo(media[got.media.id], time, { place: "cover", credit: p.by, link: p.link }); } else addPicture(got, time, { credit: p.by, link: p.link });
     } catch (err) { tiles.replaceChildren(el("p", { textContent: err.message })); }
   };
   sheet("Free pictures and videos", note, form, tiles, el("p", {}, el("a", { href: "https://www.pexels.com", target: "_blank", rel: "noreferrer", textContent: "Photos and videos provided by Pexels" }))); (state.key ? find : key).focus();

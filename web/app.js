@@ -46,7 +46,10 @@ async function follow(job, onProgress) {
 let toastTimer;
 function toast(text) { $("toast").textContent = text; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3800); }
 let saveTimer;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => api("project", { name: $("name").value, segs, layers, subs }).catch(() => toast("The project could not be saved.")), 500); }
+const project = () => ({ name: $("name").value, segs, layers, subs });
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = 0; api("project", project()).catch(() => toast("The project could not be saved.")); }, 500); }
+/* Closing the window right after a change must not lose it. */
+addEventListener("pagehide", () => { if (saveTimer) navigator.sendBeacon("/api/project", JSON.stringify(project())); });
 
 /* ---------- timeline model: pure functions on lists of segments ---------- */
 const len = s => s.out - s.in;
