@@ -27,17 +27,20 @@ GPU_PARTS = [
 ]
 
 
-def _open(url, start=0):
+def secure():
     try:
         import truststore  # the certificates Windows itself uses, also on a new computer
-        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     except ImportError:
-        context = ssl.create_default_context()
+        return ssl.create_default_context()
+
+
+def open_url(url, start=0):
     headers = {"User-Agent": "video-editor"}
     if start:
         headers["Range"] = f"bytes={start}-"
     try:
-        return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60, context=context)
+        return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60, context=secure())
     except urllib.error.HTTPError:
         raise
     except OSError as error:
@@ -46,7 +49,7 @@ def _open(url, start=0):
 
 
 def read(url):
-    with _open(url) as answer:
+    with open_url(url) as answer:
         return answer.read().decode("utf-8")
 
 
@@ -56,7 +59,7 @@ def download(url, out, sha256=None, report=lambda done: None):
     out.parent.mkdir(parents=True, exist_ok=True)
     have = part.stat().st_size if part.exists() else 0
     try:
-        answer = _open(url, have)
+        answer = open_url(url, have)
     except urllib.error.HTTPError as error:
         if error.code != 416:  # 416: everything is already here
             raise RuntimeError(f"The download service answered with error {error.code}. Please try again later.")

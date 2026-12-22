@@ -13,7 +13,12 @@ Python packages. Each license is in the package's ".dist-info" folder in python\
 
 Comfortaa and Nunito fonts, SIL Open Font License 1.1. Texts are in editor\web\fonts.
 
+MediaPipe face files face_detector.tflite and face_landmarks.task in editor\assets, by Google, Apache License 2.0.
+  https://ai.google.dev/edge/mediapipe/solutions/vision
+
 Not included, and downloaded only when the person chooses to:
   Speech models faster-whisper small and large-v3-turbo, MIT license, from https://huggingface.co
+  Translation models by quickmt, from https://huggingface.co/quickmt, under the license on each model's page
+  The MediaPipe selfie segmentation model, by Google, Apache License 2.0
   NVIDIA cuBLAS and cuDNN, under NVIDIA's own license, from https://pypi.org
   Claude Code, under Anthropic's terms, from https://downloads.claude.ai

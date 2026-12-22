@@ -1,6 +1,7 @@
 """Uses the finished installer on a Windows machine the way a person would, and checks the result.
 
     python packaging/try_installer.py dist/VideoEditorSetup.exe
+    python packaging/try_installer.py dist/VideoEditor.msix        (signed with a test certificate first)
 
 It installs, opens the editor, exports a film, gets speech to text and Claude Code, closes the window,
 updates over the old version, and uninstalls. Pictures are saved in build/pictures. Run it only on a spare machine.
@@ -97,32 +98,88 @@ def still_open():
     return bool(handle)
 
 
-def install(setup, *more):
+class Installer:
+    """The one-file installer."""
+
+    def __init__(self, file):
+        self.file, self.program = file, APP
+
+    def install(self):
+        return subprocess.run([self.file, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]).returncode == 0 and SHORTCUT.exists()
+
+    def open(self):
+        os.startfile(SHORTCUT)
+
+    def remove(self):
+        subprocess.run([APP / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES"])
+        return until(lambda: not (APP / "editor").exists() and not SHORTCUT.exists(), 60)
+
+
+class StorePackage:
+    """The package for the Microsoft Store."""
+
+    def __init__(self, file):
+        self.file, self.program = file, None
+
+    def shell(self, command):
+        done = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", command], capture_output=True, text=True)
+        if done.returncode or done.stderr.strip():
+            print(done.stderr[-1500:])
+        return done.stdout.strip()
+
+    def install(self):
+        self.shell(f"$ProgressPreference='SilentlyContinue'; Add-AppxPackage -ForceUpdateFromAnyVersion -Path '{self.file}'")
+        name = json.loads((Path(__file__).with_name("store.json")).read_text(encoding="utf-8"))["identity"]
+        found = self.shell(f"Get-AppxPackage '{name}' | ForEach-Object {{ $_.PackageFamilyName; $_.PackageFullName; $_.InstallLocation }}").splitlines()
+        if len(found) == 3:
+            self.family, self.full, self.program = found[0], found[1], Path(found[2])
+        return len(found) == 3
+
+    def open(self):
+        os.startfile(f"shell:AppsFolder\\{self.family}!App")
+
+    def remove(self):
+        self.shell(f"$ProgressPreference='SilentlyContinue'; Remove-AppxPackage '{self.full}'")
+        return not self.shell(f"Get-AppxPackage | Where-Object PackageFamilyName -eq '{self.family}'")
+
+
+def main(file):
+    kind = (StorePackage if file.endswith(".msix") else Installer)(file)
+    print("size", round(os.path.getsize(file) / 1e6), "MB")
     began = time.time()
-    code = subprocess.run([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", *more]).returncode
-    return code, round(time.time() - began)
+    check("installs", kind.install(), f"{time.time() - began:.0f} s")
+    use(kind.open, kind.program)
+
+    api("project", {"name": "Kept", "segs": []})
+    close_editor()
+    check("ends when its window is closed", until(lambda: not still_open(), 30))
+    check("updates over the old version", kind.install())
+    kind.open()
+    check("keeps projects and speech after an update", until(editor_windows, 60) and api("state")["project"]["name"] == "Kept"
+          and api("speech", {"language": "en"})["need"] == 0)
+    close_editor()
+    until(lambda: not still_open(), 30)
+    check("uninstalls and keeps projects", kind.remove() and (HOME / "data" / "project.json").exists())
+    print("log:\n" + (HOME / "log.txt").read_text(encoding="utf-8")[-1500:])
 
 
-def main(setup):
-    print("installer size", round(os.path.getsize(setup) / 1e6), "MB")
-    code, took = install(setup)
-    check("installs without administrator rights", code == 0 and SHORTCUT.exists(), f"{took} s")
-
+def use(open_it, program):
     # An ordinary computer has none of the build machine's tools.
     os.environ["PATH"] = r"C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
     consoles = {w[0] for w in windows() if "Console" in w[2]}
     began = time.time()
-    os.startfile(SHORTCUT)
+    open_it()
     check("opens in its own window", until(editor_windows, 60), f"{time.time() - began:.1f} s")
     state = api("state")
     check("finds the speech program inside the package", state["whisper"])
     time.sleep(4)
     picture("1-first-start")
-    os.startfile(SHORTCUT)
+    open_it()
     time.sleep(6)
     check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
 
-    ffmpeg, film = APP / "ffmpeg" / "ffmpeg.exe", Path.home() / "Videos" / "Проба ação.mp4"
+    ffmpeg = program / "ffmpeg" / "ffmpeg.exe"
+    film = Path.home() / "Videos" / "Проба ação.mp4"
     film.parent.mkdir(exist_ok=True)
     speech = Path.home() / "speech.wav"
     subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Speech;"
@@ -158,21 +215,6 @@ def main(setup):
     print("     windows after sign-in button:", [w[1:] for w in windows() if w[0] not in before])
     picture("2-sign-in")
     api("claude", {"do": "cancel"})
-
-    api("project", {"name": "Kept", "segs": []})
-    close_editor()
-    check("ends when its window is closed", until(lambda: not still_open(), 30))
-    code, took = install(setup)
-    check("updates over the old version", code == 0, f"{took} s")
-    os.startfile(SHORTCUT)
-    check("keeps projects and speech after an update", until(editor_windows, 60) and api("state")["project"]["name"] == "Kept"
-          and api("speech", {"language": "en"})["need"] == 0)
-    close_editor()
-    until(lambda: not still_open(), 30)
-    subprocess.run([APP / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES"])
-    check("uninstalls and keeps projects", until(lambda: not (APP / "editor").exists() and not SHORTCUT.exists(), 60)
-          and (HOME / "data" / "project.json").exists() and film.exists())
-    print("log:\n" + (HOME / "log.txt").read_text(encoding="utf-8")[-1500:])
 
 
 if __name__ == "__main__":
