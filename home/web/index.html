@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ahhbode</title>
+<link rel="icon" href="icon.ico">
+<style>
+@font-face{font-family:Comfortaa;src:url(fonts/comfortaa-latin-wght-normal.woff2) format("woff2");font-weight:300 700}
+@font-face{font-family:Nunito;src:url(fonts/nunito-latin-wght-normal.woff2) format("woff2");font-weight:200 1000}
+:root{--wall:#d5dfec;--ink:#12305f;--quiet:#43577a;--card:#fbf8f3;--line:#9db0ca;--branch:#2ba7ab;--accent:#7d1f39;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--wall:#182538;--ink:#fbf8f3;--quiet:#b9c6da;--card:#22344f;--line:#40587c;--branch:#46c6c8;--accent:#f0a3b4;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;padding:20px 28px 56px;background:var(--wall);color:var(--ink);font:500 15px/1.45 Nunito,"Segoe UI",sans-serif;user-select:none}
+#goat{width:min(27vh,220px);display:block}
+h1{font:400 34px/1.1 Comfortaa,sans-serif;margin:4px 0 0}
+#branches{width:min(900px,92vw);height:clamp(36px,9vh,70px);display:block;fill:none;stroke:var(--branch);stroke-width:3;stroke-linecap:round}
+#branches path{vector-effect:non-scaling-stroke}
+#apps{width:min(900px,92vw);display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+#apps button{font:inherit;color:inherit;text-align:center;border:2px solid transparent;border-radius:26px;background:var(--card);padding:20px 18px 18px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:transform .15s,border-color .15s}
+#apps button:not(:disabled):hover{border-color:var(--branch);transform:translateY(-3px)}
+#apps button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+#apps button:disabled{cursor:default;background:none;border:2px dashed var(--line)}
+#apps img{width:92px;height:92px}#apps button:disabled img{opacity:.55}
+#apps b{font:600 20px Comfortaa,sans-serif;margin-top:4px}
+#apps span{color:var(--quiet)}#apps em{font-style:normal;font-weight:800;color:var(--accent);min-height:22px}
+#newest{position:fixed;bottom:0;left:0;right:0;margin:0;padding:14px;text-align:center;color:var(--quiet);font-size:14px}
+@media (prefers-reduced-motion:reduce){#apps button{transition:none}}
+</style>
+</head>
+<body>
+<picture><source srcset="logo/home-dark" media="(prefers-color-scheme:dark)"><img id="goat" src="logo/home" alt=""></picture>
+<h1>ahhbode</h1>
+<svg id="branches" viewBox="0 0 900 70" preserveAspectRatio="none" aria-hidden="true"><path d="M450 6V66M450 6C450 46 147 18 147 66M450 6C450 46 753 18 753 66"/></svg>
+<main id="apps"></main>
+<p id="newest" role="status"></p>
+<script>
+"use strict";
+const NEWEST = { looking: "Looking for a new version.", new: "The newest version is here.", same: "You have the newest version.",
+  none: "GitHub did not answer, so everything opens as it is.", open: "Close all apps before the next start to get a new version." };
+const $ = id => document.getElementById(id), buttons = {};
+let chosen = "";
+
+function make(app) {
+  const button = document.createElement("button");
+  button.innerHTML = `<picture><source media="(prefers-color-scheme:dark)"><img alt=""></picture><b></b><span></span><em></em>`;
+  button.querySelector("source").srcset = `logo/${app.key}-dark`; button.querySelector("img").src = `logo/${app.key}`;
+  button.onclick = async () => { chosen = app.key; await fetch("open/" + app.key, { method: "POST" }); look(); };
+  $("apps").append(button);
+  return button;
+}
+
+function show(now) {
+  $("newest").textContent = NEWEST[now.newest];
+  for (const app of now.apps) {
+    const button = buttons[app.key] ||= make(app), words = !app.built ? "Coming soon" : app.state === "opening" ? (now.newest === "looking" ? "Getting the newest version" : "Opening") : app.state === "open" ? "" : app.state;
+    button.disabled = !app.built || app.state === "opening";
+    for (const [tag, text] of [["b", app.name], ["span", app.about], ["em", words]]) if (button.querySelector(tag).textContent !== text) button.querySelector(tag).textContent = text;
+    if (app.key === chosen && app.state === "open") window.close();  // the app's own window has opened
+  }
+}
+async function look() { try { show(await (await fetch("apps")).json()); } catch { window.close(); } }
+look(); setInterval(look, 500);
+</script>
+</body>
+</html>

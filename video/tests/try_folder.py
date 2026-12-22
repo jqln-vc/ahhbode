@@ -2,7 +2,7 @@
 
     python video/tests/try_folder.py
 
-It opens start.bat, exports films, gets speech to text and Claude Code, tries changed versions of the editor, updates,
+It opens start.bat, chooses the video editor on the start page, exports films, gets speech to text and Claude Code, tries changed versions of the editor, updates,
 and deletes the folder. Then nothing of the editor may be left. Pictures are saved in build/pictures.
 Run it only on a spare machine.
 """
@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import winreg
 from pathlib import Path
@@ -21,9 +22,9 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parent.parent
 CLONE = Path.home() / "Desktop" / "Моя папка" / "apps"  # the whole repository
 FOLDER = CLONE / "video"
-LINK = CLONE / "Ahhbode Video.lnk"
+LINK = CLONE / "Ahhbode.lnk"
 DATA, PICTURES = FOLDER / "data", SOURCE / "build" / "pictures"
-URL = "http://127.0.0.1:8420/api/"
+URL, START = "http://127.0.0.1:8420/api/", "http://127.0.0.1:8410/"
 GIT = r"C:\Program Files\Git\cmd"
 
 
@@ -88,19 +89,44 @@ def editor_windows():
     return [w for w in windows() if w[1].startswith("Ahhbode Video") and w[2] == "Chrome_WidgetWin_1"]
 
 
+def start_pages():
+    return [w for w in windows() if w[1] == "Ahhbode" and w[2] == "Chrome_WidgetWin_1"]
+
+
 def close_editor():
-    for handle, *_ in editor_windows():
+    for handle, *_ in editor_windows() + start_pages():
         ctypes.windll.user32.PostMessageW(ctypes.c_void_p(handle), 0x10, 0, 0)
 
 
+def start_page(path="apps", post=False):
+    with urllib.request.urlopen(urllib.request.Request(START + path, data=b"{}" if post else None), timeout=30) as answer:
+        return json.load(answer)
+
+
+def choose(app, limit=1500):
+    """Click an app on the start page, and return what the page says about it in the end."""
+    start_page("open/" + app, True)
+    said = [""]
+
+    def done():
+        try:
+            said[0] = next(a["state"] for a in start_page()["apps"] if a["key"] == app)
+            return said[0] != "opening"
+        except OSError:  # it closed, because the app is open
+            said[0] = "open"
+            return True
+    until(done, limit)
+    return said[0]
+
+
 def still_open():
-    """Whether the editor's process exists. The handle is given back, or the name would live on in this program."""
+    """Whether the editor or the start page is running. The handle is given back, or the name would live on in this program."""
     kernel = ctypes.windll.kernel32
     kernel.OpenMutexW.restype = ctypes.c_void_p
     handle = kernel.OpenMutexW(0x100000, False, "VideoEditorIsOpen")
     if handle:
         kernel.CloseHandle(ctypes.c_void_p(handle))
-    return bool(handle)
+    return bool(handle) or (CLONE / "home/data/address.txt").exists()
 
 
 def extras_on_film(film, clip):
@@ -144,40 +170,98 @@ def shortcut_facts(link):
     return json.loads(run.stdout) if run.stdout.strip() else {"error": run.stderr}
 
 
-def taskbar_facts():
-    """ID, command, name, and icon that Windows holds for each window of the editor."""
-    sys.path.insert(0, str(SOURCE))
+def taskbar_facts(found):
+    """ID, command, name, and icon that Windows holds for each of these windows."""
+    sys.path.insert(0, str(SOURCE.parent / "shared"))
     import shortcut
     ctypes.windll.ole32.CoInitialize(None)
-    found = []
-    for handle, *_ in editor_windows():
+    facts = []
+    for handle, *_ in found:
         store = shortcut.store_of(handle)
-        found.append({name: shortcut.read(store, number) for name, number in
+        facts.append({name: shortcut.read(store, number) for name, number in
                       (("id", shortcut.IDENTITY), ("command", shortcut.COMMAND), ("name", shortcut.TITLE), ("icon", shortcut.ICON_PLACE))})
         shortcut.let_go(store)
-    return found
+    return facts
+
+
+def close_all():
+    close_editor()
+    check("everything ends when its windows are closed", until(lambda: not still_open(), 30))
+    time.sleep(1)
 
 
 def through_shortcut():
-    """The shortcut updates first, and still opens the editor when GitHub does not answer or wants a sign-in."""
-    def opens(what, limit=60):
-        close_editor()
-        until(lambda: not still_open(), 30)
-        time.sleep(1)
+    """The shortcut updates first, and still opens everything when GitHub does not answer or wants a sign-in."""
+    def opens(what, newest):
+        close_all()
         began = time.time()
         os.startfile(LINK)
-        check(f"the shortcut opens the editor {what}", until(editor_windows, limit), f"{time.time() - began:.0f} s")
-        until(lambda: api("state"), 30)
+        shown = until(start_pages, 40)
+        took = time.time() - began
+        until(lambda: start_page()["newest"] != "looking", 20)
+        said = start_page()["newest"]
+        check(f"the shortcut opens the start page {what}", shown and said == newest, f"{took:.0f} s, then {time.time() - began - took:.0f} s: {said}")
     git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "The newest version")
-    opens("after an update")
+    opens("after an update", "new")
     check("the shortcut gets the newest version", "The newest version" in git("-C", FOLDER, "log", "-1"))
     before = {w[0] for w in windows()}
     for what, address in (("when GitHub does not answer", "https://10.255.255.1/none"), ("without a connection", "https://127.0.0.1:9/none"),
                           ("without a GitHub sign-in", git("-C", SOURCE, "remote", "get-url", "origin").strip())):
         git("-C", CLONE, "remote", "set-url", "origin", address)
-        opens(what, 40)
-    others = [w for w in windows() if w[0] not in before and w not in editor_windows()]
+        opens(what, "none")
+    check("the video editor still opens", choose("video", 60) == "open" and until(editor_windows, 10))
+    others = [w for w in windows() if w[0] not in before and w not in editor_windows() + start_pages()]
     check("asks for no sign-in and shows no other window", not others, str(others))
+    close_all()
+    git("-C", CLONE, "remote", "set-url", "origin", SOURCE.parent)
+    git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "One more version")
+    subprocess.Popen([FOLDER / "tools/python/pythonw.exe", FOLDER / "desktop.py", "--update"], cwd=FOLDER)  # what the first shortcut and a pin of it hold
+    check("a pin of the video editor updates and opens it", until(editor_windows, 60) and "One more version" in git("-C", FOLDER, "log", "-1"))
+
+
+def other_apps():
+    """An app with a package of its own opens, and a broken one stops nothing. Both are only made for this check."""
+    page = "<!DOCTYPE html><title>Ahhbode Trial</title>Trial"
+    works = f"""from http.server import BaseHTTPRequestHandler
+import six
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        raw = {page!r}.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+"""
+    for key, port, code in (("trial", 8490, works), ("broken", 8491, "this is not Python")):
+        folder = CLONE / key
+        folder.mkdir()
+        (folder / "app.json").write_text(json.dumps({"name": "Ahhbode " + key.title(), "about": "", "port": port}))
+        (folder / "server.py").write_text(code)
+        shutil.copyfile(FOLDER / "web/icon.ico", folder / "icon.ico")
+    (CLONE / "trial/requirements.txt").write_text("six\n")
+    (CLONE / "half").mkdir()
+    (CLONE / "half/app.json").write_text("{")
+    said = choose("broken", 60)
+    check("an app that cannot start says so on the start page", "could not start" in said, said)
+    check("the start page stays open for the other apps", bool(start_pages()))
+    check("another app opens with its own packages", choose("trial", 120) == "open" and until(lambda: any(w[1] == "Ahhbode Trial" for w in windows()), 20))
+    trial = [w for w in windows() if w[1] == "Ahhbode Trial"]
+    time.sleep(1.5)
+    check("another app has its own place in the taskbar", taskbar_facts(trial)[0]["id"].startswith("Ahhbode.Trial."))
+    check("the start page closes when an app has opened", until(lambda: not (CLONE / "home/data/address.txt").exists(), 20))
+    try:
+        request = urllib.request.Request("http://127.0.0.1:8490/api/show", data=b"{}", headers={"Origin": "https://example.com"})
+        refused = urllib.request.urlopen(request, timeout=10).status
+    except urllib.error.HTTPError as error:
+        refused = error.code
+    check("refuses other websites", refused == 403, str(refused))
+    with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8490/api/home", data=b"{}"), timeout=10):
+        check("another app leads back to the start page", until(start_pages, 30))
+    ctypes.windll.user32.PostMessageW(ctypes.c_void_p(trial[0][0]), 0x10, 0, 0)
+    check("another app ends when its window is closed", until(lambda: not (CLONE / "trial/data/address.txt").exists(), 20))
+    for key in ("trial", "broken", "half"):
+        until(lambda: subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(CLONE / key)], capture_output=True) and not (CLONE / key).exists(), 20)
 
 
 def own_versions():
@@ -211,8 +295,19 @@ def own_versions():
 def use():
     consoles = {w[0] for w in windows() if "Console" in w[2]}
     began = time.time()
-    open_editor()
-    until(lambda: any(w[1] == "Getting the editor ready" for w in windows()), 90)
+    os.startfile(CLONE / "start.bat")
+    check("opens the start page", until(start_pages, 120), f"{time.time() - began:.0f} s")
+    until(lambda: start_page()["newest"] != "looking", 20)
+    time.sleep(2)
+    picture("0-start-page")
+    facts = shortcut_facts(LINK)
+    print("     shortcut:", facts)
+    check("makes one shortcut for all apps", (facts.get("target") or "") == str(FOLDER / "tools/python/pythonw.exe") and facts["words"].endswith("home")
+          and facts["icon"].startswith(str(CLONE / "home/icon.ico")))
+    check("the start page belongs to the shortcut in the taskbar", all(m["id"] == facts["id"] and m["name"] == "Ahhbode" for m in taskbar_facts(start_pages())))
+    other_apps()
+    start_page("open/video", True)
+    until(lambda: any(w[1] == "Getting Ahhbode Video ready" for w in windows()), 90)
     time.sleep(3)
     picture("0-getting-ready")
     check("prepares itself and opens in its own window", until(editor_windows, 1500), f"{time.time() - began:.0f} s")
@@ -227,15 +322,15 @@ def use():
     check("finds the speech program", state["whisper"])
     time.sleep(4)
     picture("1-first-start")
-    facts = shortcut_facts(LINK)
-    print("     shortcut:", facts)
-    check("makes a shortcut with the editor's icon", (facts.get("target") or "") == str(FOLDER / "tools/python/pythonw.exe") and "--update" in facts["words"]
-          and facts["icon"].startswith(str(FOLDER / "web/icon.ico")))
-    os.startfile(LINK)
-    time.sleep(6)
-    check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
-    marks = taskbar_facts()
-    check("its windows belong to the shortcut in the taskbar", all(m["id"] == facts["id"] and m["id"].startswith("Ahhbode.Video.") and m["name"] == "Ahhbode Video"
+    check("the start page closes when the editor has opened", until(lambda: not start_pages(), 20))
+    api("home", {})
+    check("the editor leads back to the start page", until(start_pages, 30))
+    until(lambda: start_page()["newest"] != "looking", 20)
+    check("does not update while an app is open", start_page()["newest"] == "open")
+    check("choosing the editor again uses the same one", choose("video", 60) == "open" and until(lambda: len(editor_windows()) == 2, 20))
+    time.sleep(2)
+    marks = taskbar_facts(editor_windows())
+    check("the editor has its own place in the taskbar", all(m["id"].startswith("Ahhbode.Video.") and m["name"] == "Ahhbode Video"
           and str(FOLDER) in m["command"] and str(FOLDER) in m["icon"] for m in marks), str(marks))
 
     ffmpeg = FOLDER / "tools/ffmpeg/ffmpeg.exe"
@@ -281,10 +376,6 @@ def use():
     api("claude", {"do": "cancel"})
 
 
-def open_editor():
-    os.startfile(CLONE / "start.bat")
-
-
 def git(*words):
     return subprocess.run([GIT + r"\git.exe", "-c", "user.name=check", "-c", "user.email=check@localhost", *map(str, words)], check=True, capture_output=True, text=True).stdout
 
@@ -323,8 +414,7 @@ def main():
     use()
 
     api("project", {"name": "Kept", "segs": []})
-    close_editor()
-    check("ends when its window is closed", until(lambda: not still_open(), 30))
+    close_all()
     git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "A newer version")
     moved = CLONE.with_name("apps 2")
     free = until(lambda: CLONE.rename(moved), 30)
@@ -334,7 +424,7 @@ def main():
                              capture_output=True, text=True, errors="replace").stdout)
     check("lets go of its folder", free)
     os.startfile(moved / "start.bat")
-    check("opens after the folder was moved", until(editor_windows, 60))
+    check("opens after the folder was moved", until(start_pages, 60) and choose("video", 60) == "open" and until(editor_windows, 60))
     check("repairs the shortcut after the folder was moved", until(lambda: "apps 2" in (shortcut_facts(moved / LINK.name).get("target") or ""), 20))
     close_editor()
     until(lambda: not still_open(), 30)
@@ -344,7 +434,7 @@ def main():
     for name in old:
         (FOLDER / name).rename(CLONE / name)
     done = subprocess.run(["cmd", "/c", "update.bat"], cwd=CLONE, env=dict(os.environ, PATH=GIT + ";" + os.environ["PATH"]), stdin=subprocess.DEVNULL)
-    check("updates and opens", done.returncode == 0 and until(editor_windows, 60) and "A newer version" in git("-C", FOLDER, "log", "-1"))
+    check("updates and opens", done.returncode == 0 and until(start_pages, 60) and choose("video", 60) == "open" and until(editor_windows, 60) and "A newer version" in git("-C", FOLDER, "log", "-1"))
     check("keeps projects and speech after an update", until(lambda: api("state")["project"]["name"] == "Kept", 30)
           and api("speech", {"language": "en"})["need"] == 0)
     check("moves projects and films from the old place", len(old) == 4 and not any((CLONE / name).exists() for name in old)

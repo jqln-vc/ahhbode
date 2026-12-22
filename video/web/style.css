@@ -45,7 +45,7 @@ h2,h3,#name,.tabs button,.welcome b{font-family:var(--display)}
 header{display:flex;justify-content:space-between;align-items:center;padding:0 4px}
 .brand{display:flex;align-items:center;gap:12px}
 /* the logo: clips stacked into a goat's face, drawn once for each theme */
-.seal{width:36px;height:36px;flex:none;background:url(logo-dark.svg) center/contain no-repeat}[data-theme=light] .seal{background-image:url(logo.svg)}
+.seal{width:36px;height:36px;flex:none;background:url(logo-dark.svg) center/contain no-repeat}[data-theme=light] .seal{background-image:url(logo.svg)}.seal:hover{box-shadow:0 0 0 5px var(--soft);background-color:var(--soft);border-radius:10px}
 #name{background:none;border:0;font-size:18px;font-weight:400;width:330px;border-radius:12px;padding:5px 9px;text-overflow:ellipsis}
 #name:hover{background:var(--soft)}
 .layouts{display:flex;padding:3px;border-radius:99px;background:var(--glassbar,var(--well));margin-right:4px}

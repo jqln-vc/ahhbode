@@ -2,7 +2,7 @@
 
 The editor itself is never touched, so updates from GitHub keep working. Each change is a new copy of the editor beside the projects, tried in a hidden
 window before it can be used, so every earlier version, and the one from GitHub, is one click away.
-This file, desktop.py, first_run.py, shortcut.py, and web/tweak.js are the way back: Claude's changes to them are undone.
+This file, desktop.py, first_run.py, and web/tweak.js are the way back: Claude's changes to them are undone.
 """
 import hashlib
 import json
@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent  # the editor as it came from GitHub
-KEEP = ("desktop.py", "first_run.py", "shortcut.py", "tweak.py", "web/tweak.js")
+KEEP = ("desktop.py", "first_run.py", "tweak.py", "web/tweak.js")
 SKIP = {".git", ".github", ".venv", "__pycache__", "Finished videos", "build", "data", "dist", "tests", "tools"}  # not part of the program
 RESTART = []  # desktop.py puts its restart here. Without it, the editor was started for development with server.py.
 SEEN = {"runs": 0, "page": None}  # page: what the open page reported, "" when it works

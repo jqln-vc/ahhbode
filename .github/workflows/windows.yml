@@ -1,9 +1,9 @@
-# Clones the repository, with the video editor, on a clean Windows machine, uses it the way a person would, and deletes the folder.
+# Clones the repository on a clean Windows machine, opens the start page and the video editor, uses it the way a person would, and deletes the folder.
 name: windows
 on:
   workflow_dispatch:
   pull_request:
-    paths: [video/**, "*.bat", .github/workflows/windows.yml]
+    paths: [video/**, home/**, shared/**, "*/app.json", "*.bat", .github/workflows/windows.yml]
 permissions:
   contents: read
 jobs:
