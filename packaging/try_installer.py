@@ -1,6 +1,7 @@
 """Uses the finished installer on a Windows machine the way a person would, and checks the result.
 
     python packaging/try_installer.py dist/VideoEditorSetup.exe
+    python packaging/try_installer.py dist/VideoEditor.msix        (signed with a test certificate first)
 
 It installs, opens the editor, exports a film, gets speech to text and Claude Code, closes the window,
 updates over the old version, and uninstalls. Pictures are saved in build/pictures. Run it only on a spare machine.
@@ -114,8 +115,36 @@ class Installer:
         return until(lambda: not (APP / "editor").exists() and not SHORTCUT.exists(), 60)
 
 
+class StorePackage:
+    """The package for the Microsoft Store."""
+
+    def __init__(self, file):
+        self.file, self.program = file, None
+
+    def shell(self, command):
+        done = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", command], capture_output=True, text=True)
+        if done.returncode or done.stderr.strip():
+            print(done.stderr[-1500:])
+        return done.stdout.strip()
+
+    def install(self):
+        self.shell(f"$ProgressPreference='SilentlyContinue'; Add-AppxPackage -ForceUpdateFromAnyVersion -Path '{self.file}'")
+        name = json.loads((Path(__file__).with_name("store.json")).read_text(encoding="utf-8"))["identity"]
+        found = self.shell(f"Get-AppxPackage '{name}' | ForEach-Object {{ $_.PackageFamilyName; $_.PackageFullName; $_.InstallLocation }}").splitlines()
+        if len(found) == 3:
+            self.family, self.full, self.program = found[0], found[1], Path(found[2])
+        return len(found) == 3
+
+    def open(self):
+        os.startfile(f"shell:AppsFolder\\{self.family}!App")
+
+    def remove(self):
+        self.shell(f"$ProgressPreference='SilentlyContinue'; Remove-AppxPackage '{self.full}'")
+        return not self.shell(f"Get-AppxPackage | Where-Object PackageFamilyName -eq '{self.family}'")
+
+
 def main(file):
-    kind = Installer(file)
+    kind = (StorePackage if file.endswith(".msix") else Installer)(file)
     print("size", round(os.path.getsize(file) / 1e6), "MB")
     began = time.time()
     check("installs", kind.install(), f"{time.time() - began:.0f} s")

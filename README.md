@@ -111,7 +111,17 @@ To make one: on GitHub open Actions, `installer`, Run workflow, and enter a vers
 | `%LOCALAPPDATA%\VideoEditor` | The project, previews, speech models, and `log.txt` for finding problems |
 | `Videos\Video editor` | Exported videos |
 
-The installer has no code signature, so Windows shows "Windows protected your PC" when it was downloaded from the internet. Choose "More info", then "Run anyway". Why: https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation
+The installer has no code signature, so Windows shows "Windows protected your PC" when it was downloaded from the internet. The Microsoft Store version has no such warning: https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation
+
+### The Microsoft Store version
+
+The same workflow makes `VideoEditor.msix` (artifact `MicrosoftStorePackage`), which the Store signs and keeps up to date. Before the first upload:
+
+1. In Partner Center, reserve the app's name.
+2. Copy the values under Product management, Product identity, into `packaging/store.json`, and run the workflow again.
+3. Create a submission with this package. Under Pricing and availability, choose Private audience before the first publication, because a public app cannot become private later: https://learn.microsoft.com/windows/apps/publish/publish-your-app/msix/visibility-options
+
+For every later submission, run the workflow with a higher version number.
 
 ## Before handing it to someone else
 
