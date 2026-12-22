@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Ahhbode Image</title>
+<link rel="icon" href="icon.ico">
+<link rel="stylesheet" href="style.css">
+<script src="themes.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header id="top" class="glass">
+  <div class="row"><button class="seal" id="home" type="button" title="All apps" aria-label="All apps"></button><button class="plain" id="projects" type="button">Projects</button><input id="name" aria-label="Name of the picture" spellcheck="false" hidden><span id="saved" role="status"></span></div>
+  <div class="row"><button class="plain" id="pictureMenu" type="button" hidden>Picture</button><span id="buttons" class="row"></span><button class="primary" id="export" type="button" disabled>Export</button></div>
+</header>
+<main>
+  <nav id="tools" class="glass" aria-label="Tools"></nav>
+  <section id="work" class="glass" aria-label="Picture">
+    <div id="options"></div>
+    <div id="stage"><canvas id="picture"></canvas><canvas id="over"></canvas>
+      <div id="welcome"><div class="goat"></div><h1>What are you working on?</h1><div class="row"><button class="primary" id="openFile" type="button">Open a file</button><button class="plain" id="newFile" type="button">New picture</button></div><p>Photoshop, Illustrator, PDF, or any picture. You can also drop it here.</p><div id="recent" class="cards"></div></div>
+      <div id="selection" class="chips" role="group" aria-label="Selection" hidden></div>
+      <div id="wait" hidden><b id="waitText"></b><i></i></div>
+    </div>
+    <div id="bottom"><span id="hint"></span><span id="size"></span><span class="row" id="zoom"></span></div>
+  </section>
+  <aside>
+    <section id="properties" class="glass" aria-label="Adjust"></section>
+    <section id="layers" class="glass" aria-label="Layers"></section>
+  </aside>
+</main>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

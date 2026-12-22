@@ -163,7 +163,7 @@ function remarks(psd, layers) {
   if (psd.colorMode === 4) notes.push("This is a print file (CMYK). The screen can only come close to its colors. Parts you do not change keep their exact inks.");
   if (psd.bitsPerChannel > 8) notes.push(`This file has ${psd.bitsPerChannel} bits per color. It will be saved with 8 bits.`);
   if (all.some(l => l.effects && ["bevel", "satin", "patternOverlay"].some(k => l.effects[k]?.enabled))) notes.push("Bevel, satin, and pattern effects are kept in the file but not shown here.");
-  if (all.some(l => ["color lookup", "selective color"].includes(l.adjustment?.type))) notes.push("Color lookup and selective color layers are kept in the file but not shown here.");
+  if (all.some(l => l.adjustment?.type === "color lookup")) notes.push("Color lookup layers are kept in the file but not shown here.");
   return notes;
 }
 

@@ -1,0 +1,217 @@
+/* Draws the layers. Only the visible part, and never more pixels than the screen shows, so large files stay quick.
+   An export is the same work for the whole picture at full size. */
+import { rgb } from "/shared/files/psd.js";
+import { adjust, grey } from "./adjust.js";
+
+const NATIVE = { normal: "source-over", dissolve: "source-over", multiply: "multiply", screen: "screen", overlay: "overlay", darken: "darken", lighten: "lighten", "color dodge": "color-dodge", "color burn": "color-burn",
+  "hard light": "hard-light", "soft light": "soft-light", difference: "difference", exclusion: "exclusion", hue: "hue", saturation: "saturation", color: "color", luminosity: "luminosity" };
+const sum = c => c[0] * .3 + c[1] * .59 + c[2] * .11;
+/** What the browser cannot do itself. b is below, s is the layer, both 0 to 1. */
+const vivid = (b, s) => s <= .5 ? (s ? Math.max(0, 1 - (1 - b) / (2 * s)) : b >= 1 ? 1 : 0) : s < 1 ? Math.min(1, b / (2 - 2 * s)) : b ? 1 : 0;
+const MORE = { "linear burn": (b, s) => b + s - 1, "linear dodge": (b, s) => b + s, "vivid light": vivid, "linear light": (b, s) => b + 2 * s - 1, "pin light": (b, s) => s < .5 ? Math.min(b, 2 * s) : Math.max(b, 2 * s - 1),
+  "hard mix": (b, s) => b + s >= .9999 ? 1 : 0, subtract: (b, s) => b - s, divide: (b, s) => s ? b / s : b ? 1 : 0 };
+export const BLENDS = [["normal"], ["darken", "multiply", "color burn", "linear burn", "darker color"], ["lighten", "screen", "color dodge", "linear dodge", "lighter color"],
+  ["overlay", "soft light", "hard light", "vivid light", "linear light", "pin light", "hard mix"], ["difference", "exclusion", "subtract", "divide"], ["hue", "saturation", "color", "luminosity"]];
+
+const css = (color, alpha = 1) => { const [r, g, b] = rgb(color); return `rgba(${r},${g},${b},${alpha})`; };
+const px = (value, scale = 1) => (typeof value === "object" ? value?.value ?? 0 : value ?? 0) * scale;
+
+/** A piece of the picture: x, y, w, h in the picture's pixels, drawn `scale` times as large. */
+export class Piece {
+  constructor(x, y, w, h, scale) { Object.assign(this, { x, y, w, h, scale }); this.W = Math.max(1, Math.round(w * scale)); this.H = Math.max(1, Math.round(h * scale)); }
+  sheet(read) { const canvas = document.createElement("canvas"); canvas.width = this.W; canvas.height = this.H; const c = canvas.getContext("2d", read ? { willReadFrequently: true } : undefined); c.imageSmoothingQuality = "medium"; return c; }
+  put(c, canvas, x, y, w = canvas.width, h = canvas.height) {
+    if (x >= this.x + this.w || y >= this.y + this.h || x + w <= this.x || y + h <= this.y) return;
+    c.imageSmoothingEnabled = this.scale !== 1 || x % 1 !== 0 || y % 1 !== 0;
+    // a small part of a large picture: cut it out first, otherwise the browser prepares all of it each time
+    if (this.scale < 1 && w === canvas.width && h === canvas.height && this.w * this.h * 4 < w * h) {
+      const l = Math.max(0, Math.floor(this.x - x) - 4), t = Math.max(0, Math.floor(this.y - y) - 4), r = Math.min(w, Math.ceil(this.x + this.w - x) + 4), b = Math.min(h, Math.ceil(this.y + this.h - y) + 4), cut = document.createElement("canvas");
+      cut.width = r - l; cut.height = b - t; cut.getContext("2d").drawImage(canvas, -l, -t); canvas = cut; x += l; y += t; w = cut.width; h = cut.height;
+    }
+    c.drawImage(canvas, (x - this.x) * this.scale, (y - this.y) * this.scale, w * this.scale, h * this.scale);
+  }
+  grow(by) { const pad = Math.ceil(by * this.scale) / this.scale; return new Piece(this.x - pad, this.y - pad, this.w + 2 * pad, this.h + 2 * pad, this.scale); }
+}
+const copy = (piece, c, read) => { const out = piece.sheet(read); out.drawImage(c.canvas, 0, 0); return out; };
+const cover = (c, how, canvas) => { c.save(); c.globalCompositeOperation = how; c.globalAlpha = 1; c.drawImage(canvas, 0, 0); c.restore(); };
+
+/** Put a sheet on another one with one of Photoshop's blend modes. */
+export function blend(c, sheet, mode, alpha = 1) {
+  if (alpha <= 0) return;
+  const native = NATIVE[mode];
+  if (native || !(MORE[mode] || mode === "darker color" || mode === "lighter color")) { c.save(); c.globalAlpha = alpha; c.globalCompositeOperation = native || "source-over"; c.drawImage(sheet, 0, 0); c.restore(); return; }
+  const { width, height } = sheet, below = c.getImageData(0, 0, width, height), b = below.data, s = sheet.getContext("2d").getImageData(0, 0, width, height).data, f = MORE[mode], darker = mode === "darker color";
+  for (let i = 0; i < b.length; i += 4) {
+    const as = s[i + 3] / 255 * alpha; if (!as) continue;
+    const ab = b[i + 3] / 255, a = as + ab - as * ab, B = [b[i] / 255, b[i + 1] / 255, b[i + 2] / 255], S = [s[i] / 255, s[i + 1] / 255, s[i + 2] / 255], pick = f ? null : sum(S) < sum(B) === darker ? S : B;
+    for (let k = 0; k < 3; k++) { const mixed = f ? Math.max(0, Math.min(1, f(B[k], S[k]))) : pick[k]; b[i + k] = 255 * (as * (1 - ab) * S[k] + as * ab * mixed + (1 - as) * ab * B[k]) / a; }
+    b[i + 3] = a * 255;
+  }
+  c.putImageData(below, 0, 0);
+}
+
+function maskSheet(piece, mask) {
+  const m = piece.sheet();
+  if (mask.outside) {
+    m.fillRect(0, 0, piece.W, piece.H);
+    if (mask.canvas) m.clearRect((mask.x - piece.x) * piece.scale, (mask.y - piece.y) * piece.scale, mask.canvas.width * piece.scale, mask.canvas.height * piece.scale);
+  }
+  if (mask.canvas) piece.put(m, mask.canvas, mask.x, mask.y);
+  return m.canvas;
+}
+const masks = node => [node.mask, node.mask2].filter(m => m?.on);
+
+function gradient(piece, g, box, angle = g.angle ?? 90, scale = (g.scale ?? 100) / 100) {
+  const c = piece.sheet(), S = piece.scale, cx = (box.x + box.w * (.5 + (g.offset?.x || 0) / 100) - piece.x) * S, cy = (box.y + box.h * (.5 + (g.offset?.y || 0) / 100) - piece.y) * S, a = -angle * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);
+  const kind = g.type && g.type !== "solid" ? g.type : g.style || "linear", stopsOf = g.gradient || g;
+  const reach = Math.min(Math.abs(box.w / (2 * dx || 1e-6)), Math.abs(box.h / (2 * dy || 1e-6))) * scale * S;
+  const fill = kind === "radial" || kind === "diamond" ? c.createRadialGradient(cx, cy, 0, cx, cy, Math.max(.01, reach)) : kind === "angle" ? c.createConicGradient(a, cx, cy)
+    : kind === "reflected" ? c.createLinearGradient(cx, cy, cx + dx * reach, cy + dy * reach) : c.createLinearGradient(cx - dx * reach, cy - dy * reach, cx + dx * reach, cy + dy * reach);
+  const place = v => Math.max(0, Math.min(1, v > 1 ? v / 4096 : v)), colors = (stopsOf.colorStops || []).map(s => [place(s.location), rgb(s.color)]).sort((p, q) => p[0] - q[0]), veils = (stopsOf.opacityStops || []).map(s => [place(s.location), s.opacity > 1 ? s.opacity / 100 : s.opacity]).sort((p, q) => p[0] - q[0]);
+  if (!colors.length) return null;
+  const between = (list, at) => { let k = list.findIndex(s => s[0] >= at); if (k < 0) return list.at(-1)[1]; if (!k) return list[0][1]; const [p, q] = [list[k - 1], list[k]], f = (at - p[0]) / (q[0] - p[0] || 1); return Array.isArray(p[1]) ? p[1].map((v, i) => v + (q[1][i] - v) * f) : p[1] + (q[1] - p[1]) * f; };
+  for (const at of new Set([...colors, ...veils].map(s => s[0]))) { const [r, gr, b] = between(colors, at), o = veils.length ? between(veils, at) : 1; fill.addColorStop(g.reverse ? 1 - at : at, `rgba(${r},${gr},${b},${o})`); }
+  c.fillStyle = fill; c.fillRect(0, 0, piece.W, piece.H);
+  return c.canvas;
+}
+
+/** Shape paths, in the picture's pixels, as one filled area. */
+export function area(c, paths, to) {
+  for (const path of paths) {
+    const line = new Path2D(), k = path.knots;
+    if (k.length) {
+      line.moveTo(...to(k[0].points[2], k[0].points[3]));
+      for (let i = 1; i <= k.length - (path.open ? 1 : 0); i++) { const p = k[i - 1].points, q = k[i % k.length].points; line.bezierCurveTo(...to(p[4], p[5]), ...to(q[0], q[1]), ...to(q[2], q[3])); }
+      if (!path.open) line.closePath();
+    }
+    c.globalCompositeOperation = { subtract: "destination-out", intersect: "destination-in", exclude: "xor" }[path.operation] || "source-over";
+    c.fill(line, path.fillRule === "non-zero" ? "nonzero" : "evenodd");
+  }
+  c.globalCompositeOperation = "source-over";
+}
+
+function extent(effects) {
+  if (!effects || effects.disabled) return 0;
+  const scale = effects.scale > 0 ? effects.scale : 1, on = list => (Array.isArray(list) ? list : list ? [list] : []).filter(e => e.enabled);
+  return Math.max(0, ...on(effects.dropShadow).map(e => px(e.distance) + px(e.size) * 1.6), ...on(effects.outerGlow).map(e => px(e.size) * 1.6), ...on(effects.stroke).map(e => px(e.size)), ...on(effects.innerShadow).map(e => px(e.distance) + px(e.size)), ...on(effects.innerGlow).map(e => px(e.size))) * scale + 2;
+}
+
+/** A layer's own pixels with its masks, without opacity. */
+function pixels(node, piece, doc) {
+  const c = piece.sheet();
+  if (node.children) compose(node.children, c, piece, doc);
+  else if (node.canvas) piece.put(c, node.canvas, node.x, node.y);
+  else if (node.paint && node.kind === "fill") fillWith(c, piece, node.paint, { x: 0, y: 0, w: doc.width, h: doc.height });
+  for (const mask of masks(node)) cover(c, "destination-in", maskSheet(piece, mask));
+  return c;
+}
+function fillWith(c, piece, paint, box) {
+  if (paint.type === "color") { c.fillStyle = css(paint.color); c.fillRect(0, 0, piece.W, piece.H); }
+  else if (paint.type !== "pattern") { const g = gradient(piece, paint, box); if (g) c.drawImage(g, 0, 0); }
+}
+
+const inside = (c, sheet, mode, alpha) => { const before = copy({ sheet: () => { const o = document.createElement("canvas"); o.width = c.canvas.width; o.height = c.canvas.height; return o.getContext("2d"); } }, c); blend(c, sheet, mode, alpha); cover(c, "destination-in", before.canvas); };
+const silhouette = (piece, sheet, color) => { const c = piece.sheet(); c.drawImage(sheet, 0, 0); c.globalCompositeOperation = "source-in"; c.fillStyle = color; c.fillRect(0, 0, piece.W, piece.H); return c.canvas; };
+/** A shape made larger (or, with `less`, smaller) by a radius. */
+function thicker(piece, sheet, radius) {
+  const c = piece.sheet(), steps = Math.max(12, Math.min(72, Math.ceil(radius * 4)));
+  c.drawImage(sheet, 0, 0);
+  for (let i = 0; i < steps; i++) { const a = i / steps * 2 * Math.PI; c.drawImage(sheet, Math.cos(a) * radius, Math.sin(a) * radius); }
+  if (radius > 6) for (let i = 0; i < steps; i += 2) { const a = i / steps * 2 * Math.PI; c.drawImage(sheet, Math.cos(a) * radius / 2, Math.sin(a) * radius / 2); }
+  return c.canvas;
+}
+const reverse = (piece, sheet) => { const c = piece.sheet(); c.fillRect(0, 0, piece.W, piece.H); c.globalCompositeOperation = "destination-out"; c.drawImage(sheet, 0, 0); return c.canvas; };
+function shifted(piece, sheet, dx, dy, blur) { const c = piece.sheet(); if (blur > .1) c.filter = `blur(${blur}px)`; c.drawImage(sheet, dx, dy); return c.canvas; }
+
+/** Returns the layer with everything that belongs inside it. Shadows and glows behind it go straight to `c`. */
+function withEffects(node, own, c, piece, doc, alpha, ground) {
+  const fx = node.effects, k = (fx.scale > 0 ? fx.scale : 1) * piece.scale, shape = own.canvas, each = (list, work) => { for (const e of [].concat(list || []).reverse()) if (e.enabled) work(e); };
+  const turn = e => { const a = (e.useGlobalLight ? doc.angle ?? 120 : e.angle ?? 120) * Math.PI / 180, d = px(e.distance, k); return [-Math.cos(a) * d, Math.sin(a) * d]; };
+  const solid = silhouette(piece, shape, "#000");
+  const behind = (sheet, e, mode) => { const s = piece.sheet(); s.drawImage(sheet, 0, 0); if (e.layerConceals !== false) cover(s, "destination-out", solid); ground(s.canvas, e.blendMode || mode, (e.opacity ?? 1) * alpha); };
+  each(fx.dropShadow, e => { const size = px(e.size, k), spread = size * px(e.choke) / 100, base = spread > .5 ? thicker(piece, solid, spread) : solid; behind(silhouette(piece, shifted(piece, base, ...turn(e), (size - spread) / 2), css(e.color)), e, "multiply"); });
+  each(fx.outerGlow, e => { const size = px(e.size, k), spread = size * px(e.choke) / 100, base = spread > .5 ? thicker(piece, solid, spread) : solid; behind(silhouette(piece, shifted(piece, base, 0, 0, (size - spread) / 2), css(e.color || { r: 255, g: 255, b: 190 })), e, "screen"); });
+  const body = piece.sheet();
+  body.globalAlpha = node.fill ?? 1; body.drawImage(shape, 0, 0); body.globalAlpha = 1;
+  const inner = (sheet, e, mode) => { const s = piece.sheet(); s.drawImage(sheet, 0, 0); cover(s, "destination-in", solid); if ((node.fill ?? 1) >= 1) inside(body, s.canvas, e.blendMode || mode, e.opacity ?? 1); else blend(body, s.canvas, e.blendMode || mode, e.opacity ?? 1); };
+  const box = bounds(node) || { x: 0, y: 0, w: doc.width, h: doc.height };
+  each(fx.gradientOverlay, e => { const g = gradient(piece, e, e.align === false ? { x: 0, y: 0, w: doc.width, h: doc.height } : box); if (g) inner(g, e, "normal"); });
+  each(fx.solidFill, e => inner(silhouette(piece, solid, css(e.color)), e, "normal"));
+  each(fx.innerGlow, e => { const size = px(e.size, k), soft = shifted(piece, e.source === "center" ? solid : reverse(piece, solid), 0, 0, size / 2); inner(silhouette(piece, soft, css(e.color || { r: 255, g: 255, b: 190 })), e, "screen"); });
+  each(fx.innerShadow, e => inner(silhouette(piece, shifted(piece, reverse(piece, solid), ...turn(e), px(e.size, k) / 2), css(e.color)), e, "multiply"));
+  each(fx.stroke, e => {
+    const size = px(e.size, k), s = piece.sheet(), out = e.position === "outside" ? size : e.position === "center" ? size / 2 : 0, into = size - out;
+    s.drawImage(out ? thicker(piece, solid, out) : solid, 0, 0);
+    cover(s, "destination-out", into ? reverse(piece, thicker(piece, reverse(piece, solid), into)) : solid);
+    const color = e.fillType === "gradient" && e.gradient ? gradient(piece, e.gradient, { x: box.x - px(e.size), y: box.y - px(e.size), w: box.w + 2 * px(e.size), h: box.h + 2 * px(e.size) }) : null;
+    if (color) cover(s, "source-in", color);
+    blend(body, color ? s.canvas : silhouette(piece, s.canvas, css(e.color)), e.blendMode || "normal", e.opacity ?? 1);
+  });
+  return body;
+}
+
+function adjusted(node, c, piece, alpha) {
+  const whole = c.getImageData(0, 0, piece.W, piece.H), before = blendable(node.blend) ? null : copy(piece, c), d = whole.data;
+  adjust(d, node.adjustment);
+  for (let i = 3; i < d.length; i += 4) d[i] = d[i] ? 255 : 0;
+  const s = piece.sheet(true); s.putImageData(whole, 0, 0);
+  for (const mask of masks(node)) cover(s, "destination-in", maskSheet(piece, mask));
+  if (before) { blend(c, s.canvas, node.blend, alpha); cover(c, "destination-in", before.canvas); }
+  else { c.save(); c.globalAlpha = alpha; c.globalCompositeOperation = "source-atop"; c.drawImage(s.canvas, 0, 0); c.restore(); }
+}
+const blendable = mode => mode === "normal" || mode === "pass through";
+
+/** Draw a list of layers, from the bottom to the top, on what is already there. */
+export function compose(nodes, c, piece, doc) {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i], clipped = [];
+    while (nodes[i + 1]?.clip) clipped.push(nodes[++i]);
+    if (node.visible && node !== doc.hide) one(node, clipped.filter(n => n.visible && n !== doc.hide), c, piece, doc);
+  }
+}
+
+function one(node, clipped, c, piece, doc) {
+  const alpha = node.opacity;
+  if (node.kind === "adjustment") return adjusted(node, c, piece, alpha * (node.fill ?? 1));
+  const pad = extent(node.effects);
+  if (node.children && blendable(node.blend) && node.blend !== "normal" && !clipped.length && !pad) {
+    if (alpha >= 1 && !masks(node).length) return compose(node.children, c, piece, doc);
+    const s = copy(piece, c);
+    compose(node.children, s, piece, doc);
+    for (const mask of masks(node)) cover(s, "destination-in", maskSheet(piece, mask));
+    return blend(c, s.canvas, "normal", alpha);
+  }
+  if (!pad && !node.children && node.canvas && (node.x >= piece.x + piece.w || node.y >= piece.y + piece.h || node.x + node.canvas.width <= piece.x || node.y + node.canvas.height <= piece.y)) return;
+  const wide = pad ? piece.grow(pad) : piece, off = [(piece.x - wide.x) * piece.scale, (piece.y - wide.y) * piece.scale].map(Math.round);
+  const narrow = sheet => { if (wide === piece) return sheet; const s = piece.sheet(); s.drawImage(sheet, -off[0], -off[1]); return s.canvas; };
+  let own = pixels(node, wide, doc), alone = true;
+  if (pad) { own = withEffects(node, own, c, wide, doc, alpha, (sheet, mode, a) => blend(c, narrow(sheet), mode, a)); alone = false; }
+  if (clipped.length) {
+    const shape = copy(wide, own);
+    for (const top of clipped) {
+      if (top.kind === "adjustment") adjusted(top, own, wide, top.opacity * (top.fill ?? 1));
+      else blend(own, (extent(top.effects) ? withEffects(top, pixels(top, wide, doc), own, wide, doc, top.opacity, (sheet, mode, a) => blend(own, sheet, mode, a)) : pixels(top, wide, doc)).canvas, top.blend === "pass through" ? "normal" : top.blend, top.opacity * (extent(top.effects) ? 1 : top.fill ?? 1));
+    }
+    cover(own, "destination-in", shape.canvas);
+  }
+  blend(c, narrow(own.canvas), blendable(node.blend) ? "normal" : node.blend, alpha * (alone ? node.fill ?? 1 : 1));
+}
+
+/** The box around a layer, or around everything in a group. */
+export function bounds(node) {
+  if (node.children) {
+    const all = node.children.map(bounds).filter(Boolean); if (!all.length) return null;
+    const x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y));
+    return { x, y, w: Math.max(...all.map(b => b.x + b.w)) - x, h: Math.max(...all.map(b => b.y + b.h)) - y };
+  }
+  return node.canvas ? { x: node.x, y: node.y, w: node.canvas.width, h: node.canvas.height } : null;
+}
+
+/** The finished picture, or a part of it. `ink`: show print colors, from shared/files/color.js. */
+export function picture(doc, { x = 0, y = 0, w = doc.width, h = doc.height, scale = 1, nodes = doc.layers, ink = null, paper = false } = {}) {
+  const piece = new Piece(x, y, w, h, scale), special = doc.mode === "grey" || ink, c = piece.sheet(special || nodes.some(function deep(n) { return n.adjustment || n.children?.some(deep); }));
+  if (paper) { c.fillStyle = "#fff"; c.fillRect(0, 0, piece.W, piece.H); }
+  compose(nodes, c, piece, doc);
+  if (special) { const all = c.getImageData(0, 0, piece.W, piece.H); if (doc.mode === "grey") grey(all.data); else ink.preview(all.data); c.putImageData(all, 0, 0); }
+  return c.canvas;
+}
