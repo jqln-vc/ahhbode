@@ -253,7 +253,7 @@ body::before,.patterns i::before{-webkit-mask:var(--shape,linear-gradient(transp
 header{padding:7px 12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 22px var(--shade);color:var(--ink)}
 header .icon{color:inherit}header .icon:not(:disabled):hover{background:var(--soft)}
 /* color blocks: every panel and every tool has a color of its own */
-[data-panels=blocks]{& header{--c:#6d6a72}& #left{--c:#66733f}& #right{--c:#8c2540}& .timeline{--c:#1d3557}& header{--accent:#ffd0ba}& .glass{--accent:#ffd0ba;--body:color-mix(in srgb,var(--c) 62%,#0d0f14);--quiet:color-mix(in srgb,var(--c) 12%,#e3e4e8)}& header{--body:#232326}}
+[data-panels=blocks]{& header{--c:#6d6a72}& #left{--c:#66733f}& #right{--c:#8c2540}& :is(.timeline,#options,#rail){--c:#1d3557}& header{--accent:#ffd0ba}& .glass{--accent:#ffd0ba;--body:color-mix(in srgb,var(--c) 62%,#0d0f14);--quiet:color-mix(in srgb,var(--c) 12%,#e3e4e8)}& header{--body:#232326}}
 [data-theme=light][data-panels=blocks] .glass{--body:color-mix(in srgb,var(--c) 27%,#fff);--quiet:color-mix(in srgb,var(--c) 25%,#30333b);--accent:#6f2a10}
 [data-theme=light][data-panels=blocks]{& header{--accent:#8c3819;--body:#fdfcfa}& #left{--c:#75893a}& .timeline{--c:#2f5f9e}}
 [data-panels=blocks] .tools .tool.tool{color:#fff;background:var(--k);border:1px solid rgba(255,255,255,.2)}[data-panels=blocks] .tools .tool:not(:disabled):hover{filter:brightness(1.15)}
