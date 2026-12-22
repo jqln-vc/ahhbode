@@ -129,12 +129,11 @@ def extras_on_film(film, clip):
     check("looks for a person to cut out", "No person was found" in (job.get("error") or ""), f"{took} s {job['state']} {job.get('error', '')}")
 
 
-def shortcut_facts():
-    """What Windows itself reads from the shortcut."""
-    script = (f"$p='{LINK}';$l=(New-Object -ComObject WScript.Shell).CreateShortcut($p);"
-              "$i=(New-Object -ComObject Shell.Application).Namespace((Split-Path $p)).ParseName((Split-Path $p -Leaf));"
-              "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
-              "@{target=$l.TargetPath;words=$l.Arguments;icon=$l.IconLocation;id=$i.ExtendedProperty('System.AppUserModel.ID');"
+def shortcut_facts(link):
+    """What Windows itself reads from the shortcut. Not with WScript.Shell, which cannot open paths with Ukrainian letters."""
+    script = (f"$p='{link}';$i=(New-Object -ComObject Shell.Application).Namespace((Split-Path $p)).ParseName((Split-Path $p -Leaf));$l=$i.GetLink;"
+              "$icon='';$null=$l.GetIconLocation([ref]$icon);[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+              "@{target=$l.Path;words=$l.Arguments;icon=$icon;id=$i.ExtendedProperty('System.AppUserModel.ID');"
               "verbs=@($i.Verbs()|ForEach-Object{$_.Name})}|ConvertTo-Json")
     run = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", script],
                          capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -221,14 +220,19 @@ def use():
     check("finds the speech program", state["whisper"])
     time.sleep(4)
     picture("1-first-start")
-    facts = shortcut_facts()
+    facts = shortcut_facts(LINK)
     print("     shortcut:", facts)
-    check("makes a shortcut with the editor's icon", facts.get("target") == str(FOLDER / "tools/python/pythonw.exe") and "--update" in facts["words"]
+    check("makes a shortcut with the editor's icon", (facts.get("target") or "") == str(FOLDER / "tools/python/pythonw.exe") and "--update" in facts["words"]
           and facts["icon"].startswith(str(FOLDER / "web/icon.ico")))
     os.startfile(LINK)
     time.sleep(6)
     check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
     marks = taskbar_facts()
+    from PIL import ImageGrab  # temporary: the taskbar as text, to look at it from the log
+    import base64, io
+    shot, raw = ImageGrab.grab(), io.BytesIO()
+    shot.crop((0, shot.height - 60, shot.width, shot.height)).save(raw, "PNG")
+    print("TASKBAR", base64.b64encode(raw.getvalue()).decode())
     check("its windows belong to the shortcut in the taskbar", all(m["id"] == facts["id"] and m["id"].startswith("Ahhbode.Video.") and m["name"] == "Ahhbode Video"
           and str(FOLDER) in m["command"] and str(FOLDER) in m["icon"] for m in marks), str(marks))
 
@@ -329,9 +333,7 @@ def main():
     check("lets go of its folder", free)
     os.startfile(moved / "start.bat")
     check("opens after the folder was moved", until(editor_windows, 60))
-    script = f"(New-Object -ComObject WScript.Shell).CreateShortcut('{moved / LINK.name}').TargetPath"
-    check("repairs the shortcut after the folder was moved", until(lambda: "apps 2" in subprocess.run(
-        [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", script], capture_output=True, text=True, errors="replace").stdout, 20))
+    check("repairs the shortcut after the folder was moved", until(lambda: "apps 2" in (shortcut_facts(moved / LINK.name).get("target") or ""), 20))
     close_editor()
     until(lambda: not still_open(), 30)
     check("can be moved back", until(lambda: moved.rename(CLONE), 30))
