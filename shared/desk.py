@@ -250,6 +250,7 @@ def guard(handler, show, everything=True):
 
 
 class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # a page asks for many files at once, and with the usual 5 Windows may refuse one of them
     allow_reuse_address = False  # on Windows, "reuse" would let two programs share the port without an error
 
 

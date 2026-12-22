@@ -406,7 +406,7 @@ def all_apps():
         shown = until(lambda: [w for w in windows() if facts["name"] in w[1] and w[2] == "Chrome_WidgetWin_1"], 60)
         check(f"{facts['name']} opens from the start page", said == "open" and shown, f"{time.time() - began:.0f} s {said}")
         address = (folder / "data/address.txt").read_text()
-        check(f"the page of {facts['name']} has no error", not (wrong := page_errors(address)), wrong)
+        check(f"the page of {facts['name']} has no error", not (wrong := "".join(page_errors(address) for _ in range(5))), wrong)
         picture("app-" + folder.name)
     running = [facts["name"] for folder, facts in built if (folder / "data/address.txt").exists()]
     check("all apps are open at the same time", len(running) == len(built), str(running))
