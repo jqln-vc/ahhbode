@@ -24,6 +24,7 @@ async function layerFonts() {
 
 /* ---------- where and when ---------- */
 function frameSize() {
+  if (short) return TALL;
   const m = segs.length ? media[segs[0].m] : { width: 1280, height: 720 };
   return { w: m.width & ~1, h: m.height & ~1 };
 }
@@ -94,6 +95,8 @@ function paintText(l, W, H) {
 
 /* ---------- captions ---------- */
 let grouped = { key: null, list: [] };
+/** Share of the width that captions may use. In a vertical video, TikTok's buttons cover the right side. */
+const roomFor = (w, h) => h > w ? .68 : .82;
 const captionFont = px => `${px}px "Editor Text"`;
 /** Short caption lines in timeline time, broken at pauses, at sentence ends, and where the frame is full. */
 function captions() {
@@ -104,21 +107,21 @@ function captions() {
     const second = subs.second && media[l.seg.m].translations?.[subs.second]?.[media[l.seg.m].transcript.indexOf(l.line)], first = out.length; let now = null;
     for (const [a, b, word] of l.words) {
       const from = l.start + a - l.from, to = from + b - a, last = now?.words.at(-1);
-      const full = now && g.measureText([...now.words.map(x => x[2]), word].join(" ")).width > w * .82;
+      const full = now && g.measureText([...now.words.map(x => x[2]), word].join(" ")).width > w * roomFor(w, h);
       if (!now || full || now.words.length >= 9 || from - last[1] > .7 || /[.!?…]$/.test(last[2])) out.push(now = { from, words: [] });
       now.words.push([from, Math.max(from + .05, to), word]);
     }
-    if (second) share(second, out.slice(first), g, w);
+    if (second) share(second, out.slice(first), g, w, h);
   }
   out.forEach((c, i) => { c.to = Math.min(out[i + 1]?.from ?? total(), c.words.at(-1)[1] + .5); });
   grouped = { key, source: list, list: out }; return out;
 }
 /** Spread a translated sentence over the caption lines of the original, by length. */
-function share(text, parts, g, w) {
+function share(text, parts, g, w, h) {
   const words = text.split(/\s+/), all = parts.reduce((n, p) => n + p.words.length, 0); let used = 0, done = 0;
   const px = parseFloat(g.font), font = g.font;
   g.font = captionFont(px * .58);
-  for (const p of parts) { done += p.words.length; const end = p === parts.at(-1) ? words.length : Math.round(words.length * done / all); p.second = wrap(g, words.slice(used, end).join(" "), w * .82).filter(Boolean); used = end; }
+  for (const p of parts) { done += p.words.length; const end = p === parts.at(-1) ? words.length : Math.round(words.length * done / all); p.second = wrap(g, words.slice(used, end).join(" "), w * roomFor(w, h)).filter(Boolean); used = end; }
   g.font = font;
 }
 /** Where each line of a caption sits, in pixels of a W by H frame. `y` is the bottom of the text line. */

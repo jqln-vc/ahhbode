@@ -21,6 +21,9 @@ def _translator(pair):
 
 # name: {label, size, from, files: [(file name, address, sha256 or None)]}
 CATALOG = {f"translate-{pair}": _translator(pair) for pair in PAIRS}
+CATALOG["person"] = {"label": "Cutting out people", "size": "about 16 MB", "from": "Google, MediaPipe", "files": [(
+    "selfie_multiclass.tflite", "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite",
+    "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0")]}
 
 
 class Missing(Exception):

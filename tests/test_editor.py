@@ -11,12 +11,17 @@ import urllib.request
 from array import array
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("EDITOR_ENCODER", "libx264")
+import claude_link
 import engine
+import faces
 import overlays
 import server
+import shorts
+import thumbs
 
 RATE, FRAMES, W, H = 25, 1700, 384, 64
 
@@ -98,6 +103,77 @@ class Editor(unittest.TestCase):
     def test_neutral_color_changes_nothing(self):
         matrix = engine.color_matrix({})
         self.assertEqual([[round(v, 6) for v in row] for row in matrix], [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]])
+
+
+class Shorts(unittest.TestCase):
+    def test_frame_holds_still_then_follows_a_walk(self):
+        seated = [0.3 + 0.01 * (i % 3) for i in range(40)]
+        walk = [0.3 + 0.05 * i for i in range(1, 9)]
+        path = shorts.steer(seated + walk + [0.7] * 20, 10, 0.3164)
+        self.assertEqual(path[0][1], path[1][1])  # no movement while seated
+        self.assertGreater(path[1][0], 19)
+        self.assertAlmostEqual(path[-1][1], 0.7, delta=0.01)
+
+    def test_one_wrong_face_and_missing_faces_do_not_move_the_frame(self):
+        self.assertEqual(len(shorts.steer([0.4] * 10 + [0.9] + [None] * 6 + [0.4] * 10, 0, 0.3164)), 1)
+        self.assertEqual(shorts.steer([None] * 8, 5, 0.3164), [[5, 0.5]])
+
+    def test_answers_of_the_wrong_shape_give_no_shorts(self):
+        facts = {"usage": {}, "resets_at": None}
+        for message, shorts_found in (('```json\n{"shorts":[{"from":"S1"}],"thumbnail":["a"]}\n```', 1), ('{"shorts":"none"}', 0), ("No.", 0)):
+            with mock.patch.object(claude_link, "_send", return_value=(message, facts)):
+                answer = claude_link.find_shorts("text")
+            self.assertEqual(len(answer["shorts"]), shorts_found)
+            self.assertIsInstance(answer["thumbnail"], list)
+
+    def test_vertical_export_follows_a_long_path(self):
+        """The picture is a slope from black to white, so its brightness tells where the frame was."""
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            engine.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=640x360:r=25:d=20,format=gray,geq=lum='16+X*219/640'",
+                        "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", work / "slope.mp4"])
+            info = dict(engine.probe(work / "slope.mp4"), source=work / "slope.mp4")
+            path = [[i / 10, 0.2 + 0.6 * i / 200] for i in range(201)]  # far more points than FFmpeg can nest
+            seg = {"m": "a", "in": 0, "out": 20, "color": {}, "volume": 100, "crop": path}
+            engine.export([seg], {"a": info}, work, work / "out.mp4", lambda p: None, size=(90, 160))
+            raw = engine.run(["ffmpeg", "-v", "error", "-i", work / "out.mp4", "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"])
+        self.assertEqual(len(raw), 500)
+        for i in (0, 125, 250, 499):
+            self.assertAlmostEqual((raw[i] - 16) / 219, 0.2 + 0.6 * i / 500, delta=0.03)
+
+
+class Thumbnails(unittest.TestCase):
+    def test_moments_stay_inside_the_kept_parts(self):
+        spans = [("a", 10, 20), ("b", 100, 130)]
+        found = thumbs.moments(spans)
+        self.assertEqual(len(found), 20)
+        self.assertTrue(all(any(m == k and a <= at <= b for k, a, b in spans) for m, at in found))
+        self.assertEqual({m for m, _ in found}, {"a", "b"})
+
+    def test_good_moments_differ(self):
+        def face(place, score, mood):
+            return {"place": place, "score": score, "edges": 5, "mood": mood}
+        smile, calm = [1, 0, 0, 0], [0, 0, 0, 0]
+        first, twin, other, closed = face(0.5, 2, smile), face(0.51, 1.9, smile), face(0.9, 1, calm), face(0.1, -2, calm)
+        self.assertEqual(thumbs.pick([closed, twin, other, first], 3), [first, other, closed])
+        self.assertEqual(len(thumbs.pick([first, twin], 9)), 2)
+        self.assertEqual(thumbs.pick([]), [])
+
+    @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
+    def test_face_files_load_and_an_empty_wall_has_no_face(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wall = str(Path(folder) / "wall.mp4")
+            engine.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=gray:size=640x360:rate=10:duration=2", wall])
+            info = {"width": 640, "height": 360, "duration": 2, "source": wall}
+            self.assertFalse(any(faces.track(wall, info, 0, 2)))
+            self.assertEqual(len(thumbs.best([("a", 0, 2)], {"a": info}, lambda part: None)), 9)
+
+    def test_colors_match_the_export(self):
+        import numpy as np
+        color = {"brightness": 20, "contrast": 10, "saturation": -30, "temperature": 40, "tint": 5}
+        got = thumbs.recolor(np.array([[[200, 100, 50]]], np.uint8), color)[0, 0]
+        for value, row in zip(got, engine.color_matrix(color)):
+            self.assertAlmostEqual(value / 255, min(1, max(0, row[0] * 200 / 255 + row[1] * 100 / 255 + row[2] * 50 / 255 + row[3])), delta=0.003)
 
 
 class LocalServer(unittest.TestCase):
