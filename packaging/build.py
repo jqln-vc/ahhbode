@@ -2,19 +2,15 @@
 
     python packaging/build.py 2.1.0
 
-Every downloaded piece has a fixed version and checksum. The results are
-dist/VideoEditorSetup.exe and dist/VideoEditor.msix. The second is for the Microsoft Store, which signs it. Its name
-and publisher in packaging/store.json must be the ones Partner Center shows under "Product identity".
+Every downloaded piece has a fixed version and checksum. The result is dist/VideoEditorSetup.exe.
 """
 import hashlib
-import json
 import shutil
 import subprocess
 import sys
 import urllib.request
 import zipfile
 from pathlib import Path
-from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK, APP = ROOT / "build", ROOT / "build" / "app"
@@ -66,22 +62,6 @@ def main(version):
             shutil.copy(ROOT / name, APP / "editor" / name)
     subprocess.run([APP / "python" / "python.exe", "-m", "compileall", "-q", APP / "editor", packages], check=False)
     subprocess.run([INNO, "/Qp", f"/DVersion={version}", ROOT / "packaging" / "installer.iss"], check=True)
-    store_package(version)
-
-
-def store_package(version):
-    from PIL import Image
-    sheet = (ROOT / "packaging" / "AppxManifest.xml").read_text(encoding="utf-8")
-    facts = json.loads((ROOT / "packaging" / "store.json").read_text(encoding="utf-8"))
-    for key, value in dict(facts, version=version).items():
-        sheet = sheet.replace(f"@{key}@", escape(value, {'"': "&quot;"}))
-    (APP / "AppxManifest.xml").write_text(sheet, encoding="utf-8")
-    (APP / "images").mkdir(exist_ok=True)
-    logo = Image.open(ROOT / "web" / "icon.ico").convert("RGBA")
-    for name, size in (("store", 50), ("150", 150), ("44", 44), ("44.targetsize-44_altform-unplated", 44)):
-        logo.resize((size, size), Image.LANCZOS).save(APP / "images" / f"{name}.png")
-    tool = max(Path(r"C:\Program Files (x86)\Windows Kits\10\bin").glob("10.*/x64/makeappx.exe"))
-    subprocess.run([tool, "pack", "/o", "/d", APP, "/p", ROOT / "dist" / "VideoEditor.msix"], check=True, stdout=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":
