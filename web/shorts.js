@@ -23,6 +23,11 @@ function placeAt(x, seg, t) {
   const m = media[seg.m], share = Math.min(1, m.height * TALL.w / TALL.h / m.width); if (share > .999) return 50;
   return clamp(pathAt(pathOf(x, seg), t) + (seg.shift || 0) / 100 - share / 2, 0, 1 - share) / (1 - share) * 100;
 }
+/** What the vertical frame shows of the recording at a second: its left edge and its width, 0 to 1. The whole width when no short is open. */
+function shownPart(m, t) {
+  const seg = short && (segs.find(s => s.m === m && t >= s.in && t <= s.out) || segs.find(s => s.m === m)); if (!seg) return { left: 0, wide: 1 };
+  const wide = Math.min(1, media[m].height * TALL.w / TALL.h / media[m].width); return { left: placeAt(short, seg, t) / 100 * (1 - wide), wide };
+}
 function aim(node, seg, t) { node.style.objectPosition = short && seg ? `${placeAt(short, seg, t).toFixed(3)}% 50%` : ""; }
 
 /** Find the speaker in the background and let the frame follow. One short at a time, so the computer stays quick. */
@@ -153,7 +158,7 @@ function checkShorts(found, list) {
 async function findShorts() {
   if (finding) return; closeShort(); const { list, text } = shortsText(), state = segs; finding = "Claude is choosing moments"; drawShorts();
   try {
-    const got = await api("shorts", { text }); if (got.error) return toast(got.error + (HELP[got.kind] || ""));
+    const got = await api("shorts", { text }); if (["login", "missing"].includes(got.kind)) return setUpClaude(); if (got.error) return toast(got.error + (HELP[got.kind] || ""));
     const note = used(got.usage); meter();
     if (short || segs !== state) return toast("The timeline changed while Claude was choosing. Please try again.");
     ideas = got.thumbnail.filter(t => typeof t === "string" && t.trim()).map(t => t.trim().slice(0, 60)).slice(0, 5);

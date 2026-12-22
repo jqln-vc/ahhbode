@@ -4,11 +4,11 @@ A feature calls `require`. If its files are not here yet, the page asks, downloa
 """
 import hashlib
 import os
-import ssl
-import urllib.request
 from pathlib import Path
 
-FOLDER = Path(__file__).resolve().parent / "data" / "models"
+import extras
+
+FOLDER = extras.DATA / "models"
 HUB = "https://huggingface.co/quickmt/quickmt-{}/resolve/main/{}"
 PAIRS = {"uk-en": "Ukrainian to English", "en-uk": "English to Ukrainian", "pt-en": "Portuguese to English", "en-pt": "English to Portuguese"}
 
@@ -24,6 +24,9 @@ CATALOG = {f"translate-{pair}": _translator(pair) for pair in PAIRS}
 CATALOG["person"] = {"label": "Cutting out people", "size": "about 16 MB", "from": "Google, MediaPipe", "files": [(
     "selfie_multiclass.tflite", "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite",
     "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0")]}
+CATALOG["depth"] = {"label": "Seeing depth in pictures", "size": "about 95 MB", "from": "GitHub, Depth Anything V2 Small", "files": [(
+    "depth.onnx", "https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits_dynamic.onnx",
+    "46c4e8eeda3a27f34701831b6a2ec7753d7b38779b215acb5633424703deed8f")]}
 
 
 class Missing(Exception):
@@ -61,8 +64,7 @@ def fetch(names, progress):
         target.parent.mkdir(parents=True, exist_ok=True)
         part, seen, done = target.with_name(file + ".part"), hashlib.sha256(), 0
         try:
-            with urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "video-editor"}), timeout=30,
-                                        context=ssl.create_default_context()) as answer, part.open("wb") as handle:
+            with extras.connect(address) as answer, part.open("wb") as handle:
                 size = int(answer.headers.get("Content-Length") or 0)
                 while block := answer.read(1 << 20):
                     handle.write(block)

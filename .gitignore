@@ -16,3 +16,6 @@ __pycache__/
 *.m2ts
 *.wav
 *.part
+# Made by packaging/build.py
+/build/
+/dist/

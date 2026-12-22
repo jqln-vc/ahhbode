@@ -70,7 +70,7 @@ async function showThumbnail() {
     if (cut) { x.design = "plain"; drawThumbs(); }
   } finally { clearTimeout(note); }
 }
-function choice(label, options, now, set) {
+function segmented(label, options, now, set) {
   return el("div", { className: "choice", role: "group", ariaLabel: label }, ...Object.entries(options).map(([key, textContent]) => { const b = el("button", { textContent, onclick: () => set(key) }); b.setAttribute("aria-pressed", key === now); return b; }));
 }
 function drawThumbs() {
@@ -82,10 +82,10 @@ function drawThumbs() {
   const colors = el("div", { className: "paints", role: "group", ariaLabel: "Color" }, ...Object.entries(PAINTS).map(([key, p]) => { const b = el("button", { title: key[0].toUpperCase() + key.slice(1), ariaLabel: key, onclick: () => put({ paint: key }) }); b.style.background = `linear-gradient(135deg, ${p[2]} 50%, ${p[3]} 50%)`; b.setAttribute("aria-pressed", key === x.paint); return b; }));
   const flip = el("button", { className: "text", textContent: "Swap sides", onclick: () => put({ swap: !x.swap }) }); flip.hidden = tall;
   $("thumbs").replaceChildren(
-    el("div", { className: "thumbTop" }, el("h2", { textContent: "Thumbnail" }), choice("Shape", { wide: "Video", tall: "Short" }, x.shape, shape => put({ shape }))),
+    el("div", { className: "thumbTop" }, el("h2", { textContent: "Thumbnail" }), segmented("Shape", { wide: "Video", tall: "Short" }, x.shape, shape => put({ shape }))),
     el("div", { className: "thumbBody" },
       el("div", { className: "thumbView" + (tall ? " tall" : "") }, canvas, el("p", { id: "tWait", role: "status" })),
-      el("div", { className: "thumbSide" }, el("h3", { textContent: "Design" }), choice("Design", DESIGNS, x.design, design => put({ design, size: 100 })), el("div", { className: "row" }, colors, flip),
+      el("div", { className: "thumbSide" }, el("h3", { textContent: "Design" }), segmented("Design", DESIGNS, x.design, design => put({ design, size: 100 })), el("div", { className: "row" }, colors, flip),
         el("h3", { textContent: "Words" }), words, ...(hints.length ? [el("div", { className: "hints" }, ...hints.map(textContent => el("button", { textContent, onclick: () => put({ text: textContent }) })))] : []),
         el("label", { className: "zoom" }, "Size", grow))),
     el("div", { id: "tFrames" }),

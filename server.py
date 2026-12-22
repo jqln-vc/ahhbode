@@ -19,24 +19,33 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import claude_link
 import engine
+import extras
 import faces
+import living
+import looks
 import models
+import music
 import shorts
 import stock
 import thumbs
 import translate
 
 ROOT = Path(__file__).resolve().parent
-WEB, DATA = ROOT / "web", ROOT / "data"
+WEB, DATA = ROOT / "web", extras.DATA
+EXPORTS = Path(os.environ.get("EDITOR_EXPORTS") or DATA / "exports")
 PORT = 8420
 models.FOLDER = DATA / "models"
+looks.CACHE = DATA / "cache"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".woff2": "font/woff2", ".jpg": "image/jpeg", ".json": "application/json", ".mp4": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm",
-         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp",
+         ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac"}
 LOCK, PREVIEWS, DIALOG = threading.Lock(), threading.Semaphore(1), threading.Lock()
+SHOW = [lambda: {"ok": False}]  # desktop.py adds a way to open one more window
 JOBS, WORK = {}, {}  # WORK: background steps per recording, {id: {step: {"progress", "left"}}}
 VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts")
 PICTURES = (".png", ".jpg", ".jpeg", ".webp")
+MUSIC = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac")
 SOUND_OK = {None, "aac", "mp3", "opus", "vorbis", "flac"}  # what browsers can play
 
 
@@ -167,10 +176,6 @@ def add_recording(name, path=None, copied=None):
 PICKER = """
 import json, sys, tkinter
 from tkinter import filedialog
-try:
-    import ctypes; ctypes.windll.shcore.SetProcessDpiAwareness(1)
-except Exception:
-    pass
 root = tkinter.Tk(); root.withdraw(); root.attributes("-topmost", True)
 kinds = [("Videos", " ".join("*" + k for k in sys.argv[1:])), ("All files", "*.*")]
 print(json.dumps(filedialog.askopenfilenames(parent=root, title="Choose recordings", filetypes=kinds) or []))
@@ -181,8 +186,9 @@ def pick(body):
     """Open the system's own file window. The page never sends a path, so it cannot open other files."""
     if not DIALOG.acquire(blocking=False):
         raise RuntimeError("The file window is already open. It may be behind this one.")
+    code = [str(ROOT / "picker.py")] if sys.platform == "win32" else ["-c", PICKER]
     try:
-        done = subprocess.run([sys.executable, "-c", PICKER, *VIDEOS], capture_output=True, text=True)
+        done = subprocess.run([sys.executable, *code, *VIDEOS], capture_output=True, text=True)
     finally:
         DIALOG.release()
     if done.returncode:
@@ -250,17 +256,18 @@ def clean_segments(raw):
 
 
 def asset_path(name):
-    """An added picture, by the name the server gave it."""
+    """An added picture or music, by the name the server gave it."""
     path = DATA / "assets" / str(name)
     if not re.fullmatch(r"\w+\.\w+", str(name)) or not path.is_file():
-        raise ValueError("A picture in this project is missing.")
+        raise ValueError("A picture or music in this project is missing.")
     return path
 
 
 def add_asset(name, part):
-    """Check a new picture and keep it under a name of its own."""
-    size = engine.picture_size(part)
-    kept = part.with_name(uuid.uuid4().hex[:12] + Path(name).suffix.lower())
+    """Check a new picture or music and keep it under a name of its own."""
+    size = {"duration": engine.sound_length(part)} if name.lower().endswith(MUSIC) else engine.picture_size(part)
+    # Words painted by the page are made again when needed, so the same ones share a file and old ones are cleared at the start.
+    kept = part.with_name(("t" + hashlib.sha256(part.read_bytes()).hexdigest()[:16] if name == "text.png" else uuid.uuid4().hex[:12]) + Path(name).suffix.lower())
     part.replace(kept)
     return {"asset": kept.name, "name": Path(name).stem[:80], **size}
 
@@ -283,17 +290,39 @@ def clean_box(raw):
     return [x, y, w, h, number(raw[4], 0, 0.5)]
 
 
+def clean_look(x):
+    if x["style"] not in looks.STYLES or not re.fullmatch(r"#[0-9a-f]{6}", x["color"]):
+        raise ValueError("Unknown look.")
+    look = {"kind": "look", "style": x["style"], "color": x["color"], "m": str(x["m"]), "s": number(x["s"], 0, 1e6)}
+    if x.get("asset"):
+        look.update(words=asset_path(x["asset"]), x=number(x["x"], -2, 3), y=number(x["y"], -2, 3), wide=number(x["wide"], 0, 20), high=number(x["high"], 0, 20))
+    return look
+
+
 def clean_layers(raw):
     """Accept only known files and sane numbers from the page."""
     result = []
     for x in raw:
+        if x["kind"] == "look":
+            result.append(dict(clean_look(x), **{k: number(x[k], 0, 1e6) for k in ("from", "to")}))
+            continue
+        if x["kind"] == "zoom":
+            result.append({"kind": "zoom", **{k: number(x[k], 0, 1e6) for k in ("from", "to")}, **{k: number(x[k], 1, 4) for k in ("k0", "k1")},
+                           **{k: number(x[k], 0, 1) for k in ("x", "y")}})
+            continue
+        if x["kind"] == "music":
+            result.append({"kind": "music", "source": asset_path(x["asset"]), "from": number(x["from"], 0, 1e6), "to": number(x["to"], 0, 1e6),
+                           "src": number(x["src"], 0, 1e6), "volume": number(x["volume"], 0, 100), "gain": [number(v, 0, 1) for v in x["gain"]] or [1.0]})
+            continue
         layer = {"kind": x["kind"], "from": number(x["from"], 0, 1e6), "to": number(x["to"], 0, 1e6), "box": clean_box(x["box"]),
                  "move": x["move"] if x["move"] in ("fade", "rise", "slide") else "none"}
         if x["kind"] == "video":
             item = MEDIA[x["media"]]
             layer.update(source=source_of(item), matrix=item["matrix"], audio=item["audio"], src=number(x["src"], 0, item["duration"]),
                          volume=number(x["volume"], 0, 200), speaker=clean_box(x["speaker"]) if x.get("speaker") else None)
-        elif x["kind"] == "picture":
+        elif x["kind"] == "picture" and x.get("clip"):  # a living photo
+            layer.update(kind="video", source=asset_path(x["clip"]), matrix="bt709", audio=False, src=0, volume=0, speaker=None, loop=living.SECONDS)
+        elif x["kind"] in ("picture", "frames"):
             layer["source"] = asset_path(x["asset"])
         else:
             raise ValueError("Unknown layer.")
@@ -371,6 +400,66 @@ def translate_job(body):
     return start_job(work)
 
 
+def look_job(body):
+    """A small clip of a look for the preview."""
+    item, look = MEDIA[body["media"]], clean_look(body["look"])
+    start, end = number(body["from"], 0, 1e6), number(body["to"], 0, 1e6)
+    looks.ready()
+
+    def work(progress):
+        name, first = looks.preview(item, source_of(item), start, end, look, progress)
+        return {"url": f"/looks/{name}", "from": first}
+    return start_job(work)
+
+
+def living_job(body):
+    """Turn an added picture into a clip that moves a little."""
+    source = asset_path(body["asset"])
+    models.require("depth")
+
+    def work(progress):
+        out = DATA / "assets" / f"{source.stem}_moves.mp4"
+        if not out.exists():
+            part = new_part()
+            try:
+                living.make(source, part, progress).replace(out)
+            finally:
+                part.unlink(missing_ok=True)
+        return {"clip": out.name}
+    return start_job(work)
+
+
+def music_job(body):
+    words, seconds = str(body["words"]).strip()[:400], number(body["seconds"], 1, 600)
+    if not music.running():
+        return {"absent": True}
+
+    def work(progress):
+        part = new_part()
+        try:
+            return add_asset((re.sub(r"[^\w ]", "", words)[:40].strip() or "Music") + ".mp3", music.make(words, seconds, part, progress))
+        finally:
+            part.unlink(missing_ok=True)
+    return start_job(work)
+
+
+def draw(body):
+    try:
+        return claude_link.draw(str(body["wish"])[:600])
+    except claude_link.ClaudeError as error:
+        return {"error": str(error), "kind": error.kind}
+
+
+def face(body):
+    """The middle of the speaker's face near a moment, or None."""
+    item, at = MEDIA[body["media"]], number(body["at"], 0, 1e6)
+    if not faces.available():
+        return {"face": None}
+    seen = [f for f in faces.track(source_of(item), item, at, min(item["duration"], at + 1.5)) if f]
+    middle = seen[len(seen) // 2] if seen else None
+    return {"face": middle and [round(middle[1], 4), round(middle[2], 4)]}
+
+
 def clean_name(name, otherwise):
     return re.sub(r"[^\w\- ]", "", name).strip()[:120] or otherwise
 
@@ -378,15 +467,17 @@ def clean_name(name, otherwise):
 def export_job(body):
     segments = clean_segments(body["segments"])
     layers, captions = clean_layers(body.get("layers") or []), clean_captions(body.get("captions"))
+    if any(x["kind"] == "look" for x in layers):
+        looks.ready()
     name = clean_name(body.get("name", ""), "video") + ".mp4"
     size = shorts.TALL if body.get("tall") else None
 
     def work(progress):
-        (DATA / "exports").mkdir(parents=True, exist_ok=True)
+        EXPORTS.mkdir(parents=True, exist_ok=True)
         media = {k: dict(v, source=source_of(v)) for k, v in MEDIA.items()}
         with tempfile.TemporaryDirectory(dir=DATA) as folder:
-            engine.export(segments, media, Path(folder), DATA / "exports" / name, progress, layers, captions, size)
-        return {"name": name, "path": str(DATA / "exports" / name)}
+            engine.export(segments, media, Path(folder), EXPORTS / name, progress, layers, captions, size)
+        return {"name": name, "path": str(EXPORTS / name)}
     return dict(start_job(work), device=engine.CARDS[engine.encoder()])
 
 
@@ -417,6 +508,25 @@ def transcribe_job(body):
         save_meta(item)
         return {"transcript": item["transcript"], "language": item["language"]}
     return start_job(work)
+
+
+def speech(body):
+    """What transcription in this language still has to download, and the download itself."""
+    model = engine.whisper_model(body.get("language"))
+    if not body.get("get"):
+        return {"need": extras.speech_needs(model)}
+    return start_job(lambda progress: extras.get_speech(model, progress))
+
+
+def claude_setup(body):
+    """Steps the person starts with a button: get Claude Code from Anthropic, then sign in on Anthropic's page."""
+    if body.get("do") == "install":
+        return start_job(claude_link.install)
+    if body.get("do") == "login":
+        claude_link.login()
+    if body.get("do") == "cancel":
+        claude_link.cancel_login()
+    return claude_link.status()
 
 
 def follow_job(body):
@@ -562,6 +672,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(engine.frame(source_of(item), max(0.0, float(query["at"][0]))), "image/jpeg")
             except Exception:
                 return self.reply({"error": "Not found"}, 404)
+        if path == "/api/voice":
+            item = MEDIA.get(query.get("m", [""])[0])
+            try:
+                return self.send_bytes(engine.voice_sample(source_of(item), max(0.0, float(query["at"][0]))), "audio/wav")
+            except Exception:
+                return self.reply({"error": "Not found"}, 404)
         match = re.fullmatch(r"/media/(\w+)/original", path)
         if match and match[1] in MEDIA:
             source = source_of(MEDIA[match[1]])
@@ -570,10 +686,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(DATA / "media", path[7:])
         if path.startswith("/assets/"):
             return self.send_file(DATA / "assets", path[8:])
+        if path.startswith("/looks/"):
+            return self.send_file(DATA / "cache" / "looks", path[7:])
         if path == "/api/stock":
             return self.reply({"key": bool(settings().get("pexels"))})
         if path.startswith("/exports/"):
-            return self.send_file(DATA / "exports", path[9:], download=True)
+            return self.send_file(EXPORTS, path[9:], download=True)
         self.send_file(WEB, path.lstrip("/") or "index.html")
 
     def receive(self, path):
@@ -587,9 +705,9 @@ class Handler(BaseHTTPRequestHandler):
                 left -= len(chunk)
 
     def take_asset(self, name, suffix):
-        if suffix not in PICTURES:
+        if suffix not in PICTURES + MUSIC:
             self.close_connection = True
-            return self.reply({"error": "Please choose a PNG, JPEG, or WebP picture."}, 400)
+            return self.reply({"error": "Please choose a PNG, JPEG, or WebP picture, or an MP3, M4A, WAV, OGG, or FLAC sound."}, 400)
         part = new_part()
         try:
             self.receive(part)
@@ -606,9 +724,9 @@ class Handler(BaseHTTPRequestHandler):
         part = new_part()
         try:
             self.receive(part)
-            (DATA / "exports").mkdir(parents=True, exist_ok=True)
-            os.replace(part, DATA / "exports" / name)
-            self.reply({"name": name, "path": str(DATA / "exports" / name)})
+            EXPORTS.mkdir(parents=True, exist_ok=True)
+            os.replace(part, EXPORTS / name)
+            self.reply({"name": name, "path": str(EXPORTS / name)})
         except Exception as error:
             traceback.print_exc()
             part.unlink(missing_ok=True)
@@ -621,6 +739,12 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlparse(self.path).query)
         name = Path(query.get("name", ["clip.mp4"])[0].replace("\\", "/")).name
         suffix = Path(name).suffix.lower()
+        if urlparse(self.path).path == "/api/frames":  # a painted drawing: many PNG pictures, one after another
+            part = new_part()
+            self.receive(part)
+            kept = part.with_name("t" + uuid.uuid4().hex[:12] + ".frames")
+            part.replace(kept)
+            return self.reply({"asset": kept.name})
         if urlparse(self.path).path == "/api/thumbnail":
             return self.take_thumbnail(name)
         if urlparse(self.path).path == "/api/asset":
@@ -645,7 +769,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/follow": follow_job, "/api/shorts": find_shorts, "/api/moments": moments_job, "/api/still": still_job}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face, "/api/living": living_job, "/api/music": music_job, "/api/draw": draw,
+                      "/api/follow": follow_job, "/api/shorts": find_shorts, "/api/moments": moments_job, "/api/still": still_job,
+                      "/api/speech": speech, "/api/claude": claude_setup, "/api/show": lambda body: SHOW[-1]()}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:
@@ -661,10 +787,14 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"error": str(error)}, 400)
 
 
-def main():
-    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        sys.exit("FFmpeg is needed. Windows: winget install Gyan.FFmpeg   Mac: brew install ffmpeg")
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+class Server(ThreadingHTTPServer):
+    # On Windows, "reuse" would let two programs share the port without an error.
+    allow_reuse_address = sys.platform != "win32"
+
+
+def start(port=PORT):
+    """Open the port and pick up unfinished background work. The caller then runs `serve_forever`."""
+    server = Server(("127.0.0.1", port), Handler)
 
     def look():  # before it is needed, and visible in this window
         print(f"Previews and exports use the {engine.CARDS[engine.encoder()]}. "
@@ -672,6 +802,15 @@ def main():
     threading.Thread(target=look, daemon=True).start()
     for item in list(MEDIA.values()):
         start_steps(item)
+    for old in (DATA / "assets").glob("t*.*"):
+        old.unlink(missing_ok=True)
+    return server
+
+
+def main():
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        sys.exit("FFmpeg is needed. Windows: winget install Gyan.FFmpeg   Mac: brew install ffmpeg")
+    server = start()
     url = f"http://127.0.0.1:{PORT}/"
     print(f"Editor ready at {url}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv:

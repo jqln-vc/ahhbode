@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +13,7 @@ from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 
+import extras
 
 # Encoders in order of preference: settings for the light preview, then for the export.
 ENCODERS = {
@@ -226,6 +228,11 @@ def contact_sheet(shots, out):
     return Path(out).read_bytes()
 
 
+def whisper_model(language):
+    """The model for a language. See `transcribe` for the reason."""
+    return os.environ.get("EDITOR_WHISPER_MODEL") or ("small" if language in ("en", "pt") else "turbo")
+
+
 def transcribe(source, duration, language, progress):
     """Speech to timed words, on this computer.
 
@@ -234,11 +241,11 @@ def transcribe(source, duration, language, progress):
     Ukrainian and automatic detection use the larger turbo model.
     """
     from faster_whisper import WhisperModel
-    name = os.environ.get("EDITOR_WHISPER_MODEL") or ("small" if language in ("en", "pt") else "turbo")
+    name = whisper_model(language)
 
     def attempt(device):
         lines = []
-        model = WhisperModel(name, device=device, compute_type="auto")
+        model = WhisperModel(extras.model_path(name) or name, device=device, compute_type="auto")
         options = {"language": language or None, "word_timestamps": True, "vad_filter": True}
         if device == "cuda":  # several passages at once
             from faster_whisper import BatchedInferencePipeline
@@ -268,15 +275,33 @@ def whisper_card():
         names = ("libcublas.so.12", "libcudnn.so.9")
         if sys.platform == "win32":
             names = ("cublas64_12.dll", "cudnn64_9.dll")
-            extra = Path(__file__).resolve().parent / "gpu"
-            if extra.is_dir():
-                os.add_dll_directory(str(extra))
-                os.environ["PATH"] = f"{extra}{os.pathsep}{os.environ['PATH']}"
+            for extra in (extras.ROOT / "gpu", extras.GPU):
+                if extra.is_dir():
+                    os.add_dll_directory(str(extra))
+                    os.environ["PATH"] = f"{extra}{os.pathsep}{os.environ['PATH']}"
         for library in names:
             ctypes.CDLL(library)
         return True
     except (ImportError, OSError, AttributeError):
         return False
+
+
+# FFmpeg's speech cleaner (RNNoise) with a model made for speech over the noise of a recording. It works 10 ms late.
+VOICE_MODEL = Path(__file__).resolve().parent / "assets" / "voice.rnnn"
+VOICE = "aformat=sample_fmts=fltp:sample_rates=48000,arnndn=m=voice.rnnn,atrim=start_sample=480,asetpts=PTS-STARTPTS"
+
+
+def voice_sample(source, start, seconds=6):
+    """A few seconds of cleaned sound, to hear the difference before an export."""
+    return run(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", seconds, "-i", source, "-vn", "-af", VOICE, "-c:a", "pcm_s16le", "-f", "wav", "-"], cwd=VOICE_MODEL.parent)
+
+
+def sound_length(path):
+    """Seconds of a sound file. Fails if it holds no sound."""
+    found = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index:format=duration", "-of", "json", path]))
+    if not found.get("streams") or float(found["format"].get("duration", 0)) < 0.1:
+        raise ValueError("This file has no sound that can be played.")
+    return float(found["format"]["duration"])
 
 
 def crop_filter(path, shift, info, size, start, seconds):
@@ -307,8 +332,6 @@ def crop_filter(path, shift, info, size, start, seconds):
     return f"crop={w}:{h}:x='{moves(points)}':y=(ih-oh)/2,"
 
 
-
-
 def export(segments, media, work, out, progress, layers=(), captions=None, size=None):
     """Render, with the graphics card when it works, otherwise with the processor.
 
@@ -329,7 +352,10 @@ def render(segments, media, work, out, progress, codec, layers=(), captions=None
 
     Short pieces let several run at once, also in an uncut hour. Sound is not split, so no clicks appear.
     """
+    import looks
     import overlays
+    if any(seg.get("denoise") for seg in segments):
+        shutil.copyfile(VOICE_MODEL, work / "voice.rnnn")
     first = media[segments[0]["m"]]
     width, height = size or (first["width"] // 2 * 2, first["height"] // 2 * 2)
     rate = Fraction(first["fps"]).limit_denominator(1001)
@@ -352,20 +378,26 @@ def render(segments, media, work, out, progress, codec, layers=(), captions=None
         # Start on a real frame of the recording, a tenth early, so no frame is skipped or repeated where pieces meet.
         start = max(0, round(seg["in"] * item["fps"]) / item["fps"] + at / fps - 0.1 / item["fps"])
         crop = crop_filter(seg.get("crop"), seg.get("shift", 0), item, size, start, frames / fps) if size else ""
+        moment = (seg["begin"] + at) / fps
+        cover = looks.of(layers, moment)
+        if cover:  # these frames are redrawn around the speaker first, then treated like the recording
+            item, zero = looks.full(item, item["source"], start, frames / fps + 0.5, cover, work / f"look-{name}")
+            start = max(0, start - zero)
         base = (f"fps={rate},{crop}scale={width}:{height}:force_original_aspect_ratio=decrease:"
                 f"in_color_matrix={item['matrix']}:out_color_matrix=bt709:out_range=tv,"
-                f"pad={width}:{height}:-1:-1,setsar=1,{look}tpad=stop_mode=clone:stop=5")
-        moment = (seg["begin"] + at) / fps
+                f"pad={width}:{height}:-1:-1,setsar=1,{look}tpad=stop_mode=clone:stop=5{overlays.zoom(layers, moment, fps)}")
         inputs, graph = overlays.draw(work, name, base, layers, captions, moment, frames, rate, width, height)
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.5f}", "-t", f"{frames / fps + 0.5:.4f}", "-i", item["source"], *inputs, "-an",
              "-filter_complex", graph, "-map", "[out]", "-frames:v", frames, "-c:v", codec, *ENCODERS[codec][1], "-video_track_timescale", "90000",
              "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", name], cwd=work)
+        if cover:
+            Path(item["source"]).unlink()  # large, and no longer needed
 
     def sound(name, seg, at, frames):
         item, length = media[seg["m"]], frames / fps
         source = ["-ss", f"{seg['in']:.4f}", "-t", f"{length + 0.5:.4f}", "-i", item["source"], "-map", "0:a:0"] if item["audio"] \
             else ["-f", "lavfi", "-t", "1", "-i", "anullsrc=r=48000:cl=stereo"]
-        clean = "afftdn=nf=-25," if seg.get("denoise") else ""
+        clean = f"{VOICE}," if seg.get("denoise") else ""
         fade = min(0.008, length / 4)  # avoids clicks at cuts
         run(["ffmpeg", "-v", "error", "-y", *source, "-vn",
              "-af", f"{clean}volume={seg['volume'] / 100:.3f},alimiter=limit=0.95:level=0,"
@@ -385,6 +417,6 @@ def render(segments, media, work, out, progress, codec, layers=(), captions=None
             raise
     for kind in ("sound", "picture"):
         (work / f"{kind}.txt").write_text("".join(f"file '{j[1]}'\nduration {j[4] / fps:.6f}\n" for j in jobs if j[0] == kind))
-    extra, graph = overlays.mix(layers) or ([], None)
+    extra, graph = overlays.mix(layers, work) or ([], None)
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "picture.txt", "-f", "concat", "-safe", "0", "-i", "sound.txt", *extra,
          *(["-filter_complex", graph] if graph else []), "-map", "0:v", "-map", "[sound]" if graph else "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], cwd=work)

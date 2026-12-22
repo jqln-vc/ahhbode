@@ -5,7 +5,8 @@ https://www.pexels.com/api/documentation/
 import json
 import urllib.error
 import urllib.parse
-import urllib.request
+
+import extras
 
 API = "https://api.pexels.com/v1/"
 HOSTS = ("images.pexels.com", "videos.pexels.com")
@@ -13,9 +14,8 @@ LARGEST = 500_000_000
 
 
 def ask(address, key):
-    request = urllib.request.Request(address, headers={"Authorization": key, "User-Agent": "video-editor"})
     try:
-        with urllib.request.urlopen(request, timeout=20) as answer:
+        with extras.connect(address, {"Authorization": key}, timeout=20) as answer:
             return json.load(answer)
     except urllib.error.HTTPError as error:
         error.close()
@@ -45,8 +45,7 @@ def download(address, out, progress):
     where = urllib.parse.urlparse(address)
     if where.scheme != "https" or where.hostname not in HOSTS:
         raise ValueError("Only files from Pexels can be downloaded here.")
-    request = urllib.request.Request(address, headers={"User-Agent": "video-editor"})
-    with urllib.request.urlopen(request, timeout=30) as answer, open(out, "wb") as handle:
+    with extras.connect(address, timeout=30) as answer, open(out, "wb") as handle:
         size, done = int(answer.headers.get("Content-Length") or 0), 0
         while block := answer.read(1 << 20):
             done += len(block)

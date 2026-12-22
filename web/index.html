@@ -81,9 +81,11 @@
           <video id="videoA" playsinline preload="auto"></video>
           <video id="videoB" playsinline preload="auto"></video>
           <img id="still" alt="" hidden>
+          <video id="lookVideo" playsinline muted preload="auto" hidden></video>
         </div>
         <div id="layers"></div>
         <canvas id="subs"></canvas>
+        <div id="lookNote" role="status" hidden></div>
         <div id="covered" aria-hidden="true"><i></i><i></i><i></i></div>
       </div>
       <div id="wait" role="status" hidden></div>
@@ -114,7 +116,8 @@
       <div id="colorSliders"></div>
       <h3>Sound <button class="text" id="level">Auto level</button></h3>
       <div id="soundSliders"></div>
-      <label class="switch"><input type="checkbox" id="denoise"><i></i><span>Reduce background noise<small>Applied when you export</small></span></label>
+      <label class="switch"><input type="checkbox" id="denoise"><i></i><span>Cleaner voice<small>Less background noise, in the export</small></span></label>
+      <button class="text" id="hear">Hear 6 seconds of it</button>
       <button class="text reset" id="reset">Reset adjustments</button>
       </div>
     </div>
@@ -166,6 +169,9 @@
 <dialog id="thumbs" aria-label="Thumbnail"></dialog>
 <script src="app.js"></script>
 <script src="layers.js"></script>
+<script src="looks.js"></script>
+<script src="story.js"></script>
+<script src="drawings.js"></script>
 <script src="shorts.js"></script>
 <script src="thumbs.js"></script>
 <script>begin().catch(e => toast(e.message));</script>

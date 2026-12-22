@@ -5,6 +5,7 @@
 - Main goal: spend as few Claude tokens as possible. Do work locally first, send transcript text instead of video, and accept only the listed edit operations back. All Claude code stays in `claude_link.py`.
 - The preview (`colorMatrix` in `web/app.js`) and the export (`color_matrix` in `engine.py`) must give the same colors. Change both together.
 - What lies over the video is drawn twice: `web/layers.js` for the preview and `overlays.py` for the export. Change both together. Places are fractions of the frame, so any output size works.
+- Looks around the speaker are drawn only in `looks.py`. The preview plays a small clip from it, so there is no second version to keep equal. What moves in a look depends only on the frame number.
 - The vertical frame of a short is placed twice: `placeAt` in `web/shorts.js` for the preview and `crop_filter` in `engine.py` for the export. Change both together.
 - Files a feature downloads go through `models.py`, which asks the person first.
 - Long work runs in the background with progress. Opening an hour-long recording must stay almost immediate.
@@ -13,3 +14,4 @@
 - Look: burgundy, moss green, terracotta, and deep blue lead; glass, leather, and curves; dark and light themes; neutral grey around the preview. Colors are variables at the top of `web/style.css`.
 - Interface text: short, plain sentences, no emoji, no em dashes.
 - New Python packages go in `requirements.txt`, which `update.bat` installs.
+- The installer packages every tracked file and everything in `requirements.txt`. Write files only under `extras.DATA`, because the program folder may be read-only. Do not use tkinter or start a visible terminal. Downloads need a question and a progress bar first. List new bundled programs in `packaging/THIRD_PARTY.txt`.

@@ -38,7 +38,7 @@ Cutting can start at once. The waveform and thumbnails appear while you work. If
 
 The terminal window says what is used, for example "Previews and exports use the NVIDIA graphics card. Transcription uses the processor." Export and previews need only a current graphics driver, and fall back to the processor if the card fails.
 
-Transcription on an NVIDIA card also needs two NVIDIA libraries. faster-whisper points to this archive for Windows: https://github.com/Purfview/whisper-standalone-win/releases/tag/libs. Take the CUDA 12 version with cuDNN 9, create a folder named `gpu` beside `server.py`, and put the `.dll` files in it.
+Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the editor offers them together with the speech model, before the first transcription.
 
 ## Shortcuts, the same as in CapCut where both exist
 
@@ -63,6 +63,23 @@ Captions are in the "Looks" tab and use the transcript. A second language is tra
 
 Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in `data/settings.json`.
 
+## Looks around the speaker
+
+The "Looks" tab can put a title behind the speaker, leave color only on them, cut them out of paper, or draw around them. Click one to put it at the playhead, then change its color and words under "Adjust". A small clip is prepared for the preview; the export draws the same look in full size. The first use downloads about 16 MB (Google's selfie multiclass model, Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter). Everything runs on this computer.
+
+## Movement and sound
+
+"Add" also holds zooms and music. A zoom looks for the speaker's face and moves toward it; drag the ring on the preview to choose another point. "Gentle zooms" covers the whole film: the picture changes a little at each cut, which hides the jump, and drifts slowly in long shots. Music gets quieter just before someone speaks and comes back slowly after.
+
+"Cleaner voice" under "Adjust" uses FFmpeg's `arnndn` filter with a model for speech over recording noise (`assets/voice.rnnn`, the model "somnolent-hogwash" from https://github.com/GregorR/rnnoise-models, which its author states is not subject to copyright). It works in the export, and a button plays a sample.
+
+## Experiments
+
+- **Voice ribbon** ("Looks"): colored bands behind the speaker that move with the voice.
+- **Living photos**: "Bring it to life" on an added picture. Near parts move more than far ones. The first use downloads about 95 MB (Depth Anything V2 Small, Apache 2.0, https://github.com/DepthAnything/Depth-Anything-V2).
+- **Drawing** ("Add"): Claude answers once with a short list of shapes. The page paints and moves them, so using a drawing again costs no tokens.
+- **New music** ("Add", "Music"): made on this computer by ACE-Step 1.5 (MIT, https://github.com/ace-step/ACE-Step-1.5). It is a separate program and needs a graphics card. Start it with `start_api_server.bat` and keep it open. The editor only talks to `127.0.0.1:8001`; `EDITOR_ACE_STEP` changes the address.
+
 ## Shorts
 
 Drag along the time ruler or select words in the transcript, then press "Make short". The short opens as a small vertical video with captions, and every tool works on it. "Full video" goes back. The frame holds still while the speaker sits and follows when they walk. "Position" moves it by hand, and "App buttons" shows what TikTok covers. The "Shorts" tab exports several at once, at 1080 x 1920. None of this uses tokens.
@@ -79,7 +96,7 @@ Press "Thumbnail". The editor looks at up to 96 moments, scores open eyes, expre
 
 ## Transcription
 
-The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
+The first transcription offers to download a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
 
 ## Files
 
@@ -88,14 +105,32 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | `server.py` | Serves the page and saves the project, on this computer only |
 | `engine.py` | FFmpeg and Whisper work |
 | `overlays.py` | Draws captions, text, pictures, and a second video into an export |
-| `faces.py`, `shorts.py` | Finding the speaker's face, and the vertical frame |
+| `looks.py` | Finds the speaker and draws the looks around them |
+| `faces.py`, `shorts.py` | Finding the speaker's face, for zooms and the vertical frame |
 | `thumbs.py`, `person.py` | Good moments for a thumbnail, and cutting out the person |
+| `living.py`, `music.py` | Living photos, and the connection to ACE-Step |
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
 | `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
+| `extras.py` | Speech models and NVIDIA libraries, downloaded when first needed |
+| `desktop.py`, `picker.py` | The installed Windows program: its window and its file window |
+| `packaging/` | Builds and tries the installer |
 | `web/` | The page |
 | `tests/` | Checks for the engine and the local server. Run `python -m unittest discover tests` |
 | `data/` | Thumbnails, light previews, the project, and exports. Created on first use |
+
+## The installer, for someone who should never see a terminal
+
+`VideoEditorSetup.exe` contains Python, FFmpeg, and the editor. It needs no administrator password, adds an icon to the desktop and the Start menu, and opens the editor in its own window without a terminal. Two large parts are fetched only when they are first used, after a question and with a progress bar: speech to text, and Claude Code with its sign-in in the browser. On a computer with an NVIDIA card, the speech download includes NVIDIA's libraries, so nothing has to be copied by hand.
+
+To make one: on GitHub open Actions, `installer`, Run workflow, and enter a version number. The finished run has the file under Artifacts. The same run installs it on a clean Windows machine and uses it. A newer installer updates an older one and keeps projects and downloads.
+
+| Kept in | What |
+| --- | --- |
+| `%LOCALAPPDATA%\VideoEditor` | The project, previews, speech models, and `log.txt` for finding problems |
+| `Videos\Video editor` | Exported videos |
+
+The installer has no code signature, so Windows shows "Windows protected your PC" when it was downloaded from the internet. Microsoft Store distribution avoids this: https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation
 
 ## Before handing it to someone else
 

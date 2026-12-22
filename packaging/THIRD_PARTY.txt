@@ -1,0 +1,29 @@
+Video editor includes these separate programs and libraries. Each keeps its own license.
+
+FFmpeg 9.1, "essentials" build by Gyan Doshi, not modified. GNU General Public License, version 3.
+  License text: ffmpeg-LICENSE in this folder.
+  Build and the list of source versions: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+  Source code: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  The editor starts ffmpeg.exe and ffprobe.exe as separate programs.
+
+Python 3.13.17, Python Software Foundation License. python-LICENSE.txt in this folder.
+  https://www.python.org/downloads/release/python-31317/
+
+Python packages. Each license is in the package's ".dist-info" folder in python\Lib\site-packages.
+
+Comfortaa and Nunito fonts, SIL Open Font License 1.1. Texts are in editor\web\fonts.
+  The "Editor" fonts there are fixed weights made from these two, under the same license.
+
+MediaPipe face detector and face landmarks models by Google, Apache License 2.0, in editor\assets.
+  https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+
+RNNoise model "somnolent-hogwash" by Gregor Richards, in editor\assets\voice.rnnn.
+  Not subject to copyright, as its author states: https://github.com/GregorR/rnnoise-models
+
+Not included, and downloaded only when the person chooses to:
+  Speech models faster-whisper small and large-v3-turbo, MIT license, from https://huggingface.co
+  NVIDIA cuBLAS and cuDNN, under NVIDIA's own license, from https://pypi.org
+  Claude Code, under Anthropic's terms, from https://downloads.claude.ai
+  MediaPipe selfie multiclass model by Google, Apache License 2.0, from https://storage.googleapis.com
+  Depth Anything V2 Small, Apache License 2.0, from https://github.com/fabio-sim/Depth-Anything-ONNX
+  quickmt translation models, under the license on each model's page, from https://huggingface.co/quickmt

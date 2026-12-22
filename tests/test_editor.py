@@ -1,4 +1,6 @@
 """Checks for the engine and the local server. Run: python -m unittest discover tests"""
+import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -17,8 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("EDITOR_ENCODER", "libx264")
 import claude_link
 import engine
+import extras
 import faces
+import looks
 import overlays
+import picker
 import server
 import shorts
 import thumbs
@@ -96,6 +101,45 @@ class Editor(unittest.TestCase):
         self.assertLess(loud[0], 50)
         self.assertGreater(loud[1], 1000)
         self.assertLess(loud[2], 50)
+
+    @unittest.skipUnless(importlib.util.find_spec("cv2"), "OpenCV is not installed")
+    def test_look_keeps_every_frame(self):
+        import numpy
+        item, before = dict(self.info, id="a"), (looks._see, looks.CACHE)
+        looks._see, looks.CACHE = lambda picture: numpy.ones((256, 256), "float32"), self.folder / "cache"  # the speaker fills the frame
+        try:
+            look = {"kind": "look", "style": "outline", "color": "#b5573a", "m": "a", "s": 10.0, "from": .6, "to": 1.6}
+            with tempfile.TemporaryDirectory(dir=self.folder) as work:
+                engine.export([{"m": "a", "in": a, "out": b, "color": {}, "volume": 100} for a, b in ((2, 3), (10, 11))], {"a": item}, Path(work), Path(work) / "out.mp4", lambda p: None, [look])
+                self.assertEqual(frame_numbers(Path(work) / "out.mp4"), [*range(50, 75), *range(250, 275)])
+            name, first = looks.preview(item, self.video, 4, 6, look, lambda p: None)
+            self.assertEqual(looks.preview(item, self.video, 4.5, 5, look, lambda p: self.fail("made again")), (name, first))
+        finally:
+            looks._see, looks.CACHE = before
+
+    def test_zoom_and_music_keep_every_frame(self):
+        music = self.folder / "tune.wav"
+        engine.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=r=44100", "-t", "0.7", music])
+        layers = [{"kind": "zoom", "from": .4, "to": 1.4, "k0": 1.0, "k1": 1.04, "x": .5, "y": .5},
+                  {"kind": "music", "source": music, "from": .5, "to": 2, "src": 0, "volume": 100, "gain": [1.0] * 10 + [0.0] * 30}]
+        segments = [{"m": "a", "in": a, "out": b, "color": {}, "volume": 0, "denoise": True} for a, b in ((2, 3), (10, 11))]
+        with tempfile.TemporaryDirectory(dir=self.folder) as work:
+            out = Path(work) / "out.mp4"
+            engine.export(segments, {"a": self.info}, Path(work), out, lambda p: None, layers)
+            self.assertEqual(frame_numbers(out), [*range(50, 75), *range(250, 275)])
+            raw = array("h", engine.run(["ffmpeg", "-v", "error", "-i", out, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]))
+        loud = [max(map(abs, raw[int(t * 8000):int(t * 8000) + 800])) for t in (.2, .8, 1.5)]
+        self.assertLess(loud[0], 50)
+        self.assertGreater(loud[1], 1000)
+        self.assertLess(loud[2], 50)
+
+    def test_drawing_plays_in_step_across_a_cut(self):
+        frames = self.folder / "drawing.frames"  # 25 a second: clear for one second, then white
+        frames.write_bytes(engine.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black@0:s=32x64:r=25:d=1,format=rgba", "-f", "lavfi",
+                                       "-i", "color=white:s=32x64:r=25:d=1,format=rgba", "-filter_complex", "concat=n=2", "-c:v", "png", "-f", "image2pipe", "-"]))
+        layer = {"kind": "frames", "source": frames, "from": .4, "to": 1.8, "move": "none", "box": [11 / 12, 0, 1 / 12, 1, 0]}
+        numbers, _ = self.export((2, 3), (10, 11), layers=[layer])
+        self.assertEqual(numbers, [n | 2048 if 35 <= i < 45 else n for i, n in enumerate([*range(50, 75), *range(250, 275)])])
 
     def test_speech_cannot_act_as_a_caption_command(self):
         self.assertEqual(overlays.plain("{\\an8} one\\N two\n"), "(/an8) one/N two")
@@ -210,6 +254,24 @@ class LocalServer(unittest.TestCase):
         self.assertEqual(self.status("/api/state", Origin="http://example.test"), 403)
         self.assertEqual(self.status("/..%2fserver.py"), 404)
         self.assertEqual(self.status("/media/..%2f..%2fserver.py"), 404)
+
+    def test_an_interrupted_download_continues_and_is_checked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page = (server.WEB / "app.js").read_bytes()
+            out, url = Path(folder) / "app.js", f"http://127.0.0.1:{self.server.server_address[1]}/app.js"
+            (Path(folder) / "app.js.part").write_bytes(page[:1000])
+            seen = []
+            extras.download(url, out, hashlib.sha256(page).hexdigest(), seen.append)
+            self.assertEqual(out.read_bytes(), page)
+            self.assertEqual(seen[-1], len(page))
+            with self.assertRaises(RuntimeError):
+                extras.download(url, Path(folder) / "wrong", "0" * 64)
+            self.assertEqual([p.name for p in Path(folder).iterdir()], ["app.js"])
+
+    def test_file_window_answers(self):
+        self.assertEqual(picker.split("C:\\a b\\one.mp4\0\0\0"), ["C:\\a b\\one.mp4"])
+        self.assertEqual(picker.split("C:\\\0one.mp4\0two.mov\0\0"), ["C:\\one.mp4", "C:\\two.mov"])
+        self.assertEqual(picker.split("\0\0"), [])
 
 
 if __name__ == "__main__":

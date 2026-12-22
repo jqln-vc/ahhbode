@@ -1,0 +1,41 @@
+# Builds the Windows installer and tries it on a clean Windows machine.
+# To make one: Actions, "installer", "Run workflow". The file is under "Artifacts" on the finished run.
+name: installer
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, for example 2.1.0
+        default: 2.1.0
+  pull_request:
+    paths: ["*.py", assets/**, web/**, packaging/**, tests/**, requirements.txt, .github/workflows/installer.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python packaging/build.py "${{ inputs.version || '2.1.0' }}"
+      - name: Run the checks with the packaged Python and FFmpeg
+        shell: pwsh
+        run: |
+          $env:PATH = "$pwd\build\app\ffmpeg;$env:PATH"
+          build\app\python\python.exe tests\test_editor.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: VideoEditorSetup
+          path: dist/VideoEditorSetup.exe
+          compression-level: 0
+      - run: pip install --quiet pillow
+      - name: Install and use it
+        run: python -X utf8 packaging/try_installer.py dist/VideoEditorSetup.exe
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pictures
+          path: build/pictures
