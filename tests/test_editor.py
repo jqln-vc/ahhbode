@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("EDITOR_ENCODER", "libx264")
 import engine
+import overlays
 import server
 
 RATE, FRAMES, W, H = 25, 1700, 384, 64
@@ -49,11 +50,11 @@ class Editor(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
-    def export(self, *parts):
+    def export(self, *parts, layers=(), captions=None):
         segments = [{"m": "a", "in": a, "out": b, "color": {}, "volume": 100} for a, b in parts]
         with tempfile.TemporaryDirectory(dir=self.folder) as work:
             out = Path(work) / "out.mp4"
-            engine.export(segments, {"a": self.info}, Path(work), out, lambda p: None)
+            engine.export(segments, {"a": self.info}, Path(work), out, lambda p: None, layers, captions)
             data = json.loads(engine.run(["ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of", "json", out]))
             return frame_numbers(out), [float(s["duration"]) for s in data["streams"]]
 
@@ -66,6 +67,20 @@ class Editor(unittest.TestCase):
     def test_cuts_join_at_the_right_frames(self):
         numbers, _ = self.export((2, 3), (10, 11))
         self.assertEqual(numbers, [*range(50, 75), *range(250, 275)])
+
+    def test_layers_keep_every_frame_and_show_only_in_their_time(self):
+        picture = self.folder / "white.png"
+        engine.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:s=32x64", "-frames:v", "1", picture])
+        layer = {"kind": "picture", "source": picture, "from": 1.0, "to": 1.52, "move": "none", "box": [11 / 12, 0, 1 / 12, 1, 0]}
+        captions = {"style": "fill", "color": "#e2a865", "px": 1, "lines": [
+            {"from": 0.2, "to": 1.9, "y": 0, "wide": 5, "rows": [], "words": [[0.2, 1, "{\\an8}"], [1, 1.8, "text"]]}]}
+        numbers, lengths = self.export((2, 3), (10, 11), layers=[layer], captions=captions)
+        plain = [*range(50, 75), *range(250, 275)]
+        self.assertEqual(numbers, [n | 2048 if 25 <= i < 38 else n for i, n in enumerate(plain)])
+        self.assertAlmostEqual(lengths[0], lengths[1], delta=0.03)
+
+    def test_speech_cannot_act_as_a_caption_command(self):
+        self.assertEqual(overlays.plain("{\\an8} one\\N two\n"), "(/an8) one/N two")
 
     def test_neutral_color_changes_nothing(self):
         matrix = engine.color_matrix({})
@@ -91,6 +106,12 @@ class LocalServer(unittest.TestCase):
         except urllib.error.HTTPError as error:
             error.close()
             return error.code
+
+    def test_layers_from_the_page_are_checked(self):
+        good = {"kind": "picture", "asset": "x.png", "from": 0, "to": 1, "move": "fade", "box": [0, 0, 1, 1, 0]}
+        for bad in ({"asset": "../server.py"}, {"asset": "none.png"}, {"to": float("nan")}, {"kind": "other"}, {"box": [0, 0, 0, 1, 0]}):
+            with self.assertRaises((ValueError, KeyError)):
+                server.clean_layers([{**good, **bad}])
 
     def test_page_loads(self):
         self.assertEqual(self.status("/"), 200)

@@ -18,16 +18,21 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import claude_link
 import engine
+import models
+import stock
+import translate
 
 ROOT = Path(__file__).resolve().parent
 WEB, DATA = ROOT / "web", ROOT / "data"
 PORT = 8420
+models.FOLDER = DATA / "models"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".woff2": "font/woff2", ".jpg": "image/jpeg", ".json": "application/json", ".mp4": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm",
-         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain"}
+         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 LOCK, PREVIEWS, DIALOG = threading.Lock(), threading.Semaphore(1), threading.Lock()
 JOBS, WORK = {}, {}  # WORK: background steps per recording, {id: {step: {"progress", "left"}}}
 VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts")
+PICTURES = (".png", ".jpg", ".jpeg", ".webp")
 SOUND_OK = {None, "aac", "mp3", "opus", "vorbis", "flac"}  # what browsers can play
 
 
@@ -58,7 +63,7 @@ def save_meta(item):
 
 def public(item, words=True):
     """What the page may know. The transcript is long, so progress checks leave it out."""
-    shown = {k: v for k, v in dict(item).items() if k != "path" and (words or k != "transcript")}
+    shown = {k: v for k, v in dict(item).items() if k != "path" and (words or k not in ("transcript", "translations"))}
     return dict(shown, work=dict(WORK.get(item["id"], {})), missing=not source_of(item).is_file())
 
 
@@ -238,15 +243,138 @@ def clean_segments(raw):
     return result
 
 
+def asset_path(name):
+    """An added picture, by the name the server gave it."""
+    path = DATA / "assets" / str(name)
+    if not re.fullmatch(r"\w+\.\w+", str(name)) or not path.is_file():
+        raise ValueError("A picture in this project is missing.")
+    return path
+
+
+def add_asset(name, part):
+    """Check a new picture and keep it under a name of its own."""
+    size = engine.picture_size(part)
+    kept = part.with_name(uuid.uuid4().hex[:12] + Path(name).suffix.lower())
+    part.replace(kept)
+    return {"asset": kept.name, "name": Path(name).stem[:80], **size}
+
+
+def new_part():
+    (DATA / "assets").mkdir(parents=True, exist_ok=True)
+    return DATA / "assets" / (uuid.uuid4().hex + ".part")
+
+
+def number(value, low, high):
+    value = float(value)
+    if not low <= value <= high:  # also refuses "not a number"
+        raise ValueError("A layer has a value that is out of range.")
+    return value
+
+
+def clean_box(raw):
+    x, y = (number(v, -20, 20) for v in raw[:2])
+    w, h = (number(v, 0.001, 20) for v in raw[2:4])
+    return [x, y, w, h, number(raw[4], 0, 0.5)]
+
+
+def clean_layers(raw):
+    """Accept only known files and sane numbers from the page."""
+    result = []
+    for x in raw:
+        layer = {"kind": x["kind"], "from": number(x["from"], 0, 1e6), "to": number(x["to"], 0, 1e6), "box": clean_box(x["box"]),
+                 "move": x["move"] if x["move"] in ("fade", "rise", "slide") else "none"}
+        if x["kind"] == "video":
+            item = MEDIA[x["media"]]
+            layer.update(source=source_of(item), matrix=item["matrix"], audio=item["audio"], src=number(x["src"], 0, item["duration"]),
+                         volume=number(x["volume"], 0, 200), speaker=clean_box(x["speaker"]) if x.get("speaker") else None)
+        elif x["kind"] == "picture":
+            layer["source"] = asset_path(x["asset"])
+        else:
+            raise ValueError("Unknown layer.")
+        if layer["to"] - layer["from"] > 0.02:
+            result.append(layer)
+    return result
+
+
+def clean_captions(raw):
+    if not raw:
+        return None
+    if raw["style"] not in ("fill", "word", "build", "quiet") or not re.fullmatch(r"#[0-9a-f]{6}", raw["color"]):
+        raise ValueError("Unknown caption style.")
+    second = lambda v: number(v, 0, 1e6)
+    return {"style": raw["style"], "color": raw["color"], "px": number(raw["px"], 1, 4000), "lines": [
+        {"from": second(c["from"]), "to": second(c["to"]), "y": number(c["y"], -1e5, 1e5), "wide": number(c["wide"], 0, 1e5),
+         "words": [[second(a), second(b), str(w)] for a, b, w in c["words"]],
+         "rows": [{"text": str(q["text"]), "y": number(q["y"], -1e5, 1e5)} for q in c["rows"]]} for c in raw["lines"] if c["words"]]}
+
+
+def settings(**change):
+    """Small choices that outlive a project, such as the Pexels key."""
+    path = DATA / "settings.json"
+    kept = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if change:
+        kept.update(change)
+        DATA.mkdir(exist_ok=True)
+        path.write_text(json.dumps(kept), encoding="utf-8")
+    return kept
+
+
+def stock_job(body):
+    if body.get("find"):
+        key = str(body.get("key") or settings().get("pexels") or "")
+        found = stock.search(str(body["find"])[:200], "videos" if body.get("kind") == "videos" else "photos", key)
+        settings(pexels=key)  # it worked, so keep it
+        return {"found": found}
+    address, name = str(body["get"]), re.sub(r"[^\w ]", "", str(body.get("name", "Pexels")))
+    is_video = urlparse(address).hostname == "videos.pexels.com"
+
+    def work(progress):
+        if not is_video:
+            part = new_part()
+            stock.download(address, part, progress)
+            return add_asset(name + (Path(urlparse(address).path).suffix or ".jpg"), part)
+        item = {"id": uuid.uuid4().hex[:10], "name": name + ".mp4", "file": "source.mp4"}
+        folder_of(item).mkdir(parents=True)
+        try:
+            stock.download(address, source_of(item), progress)
+            return {"media": public(add_recording(item["name"], copied=item))}
+        except Exception:
+            shutil.rmtree(folder_of(item), ignore_errors=True)
+            raise
+    return start_job(work)
+
+
+def fetch_job(body):
+    """Download what the person just agreed to."""
+    names = [n for n in body["names"] if n in models.CATALOG]
+    return start_job(lambda progress: models.fetch(names, progress))
+
+
+def translate_job(body):
+    item, to = MEDIA[body["media"]], body["to"]
+    if to not in ("uk", "en", "pt") or not item.get("transcript"):
+        raise ValueError("Make the transcript first.")
+    steps = translate.route(item.get("language"), to)
+    models.require(*steps)
+
+    def work(progress):
+        lines = [" ".join(w[2] for w in line["words"]) for line in item["transcript"]]
+        item.setdefault("translations", {})[to] = translate.translate(lines, steps, progress)
+        save_meta(item)
+        return {"translations": item["translations"]}
+    return start_job(work)
+
+
 def export_job(body):
     segments = clean_segments(body["segments"])
+    layers, captions = clean_layers(body.get("layers") or []), clean_captions(body.get("captions"))
     name = (re.sub(r"[^\w\- ]", "", body.get("name", "")).strip() or "video") + ".mp4"
 
     def work(progress):
         (DATA / "exports").mkdir(parents=True, exist_ok=True)
         media = {k: dict(v, source=source_of(v)) for k, v in MEDIA.items()}
         with tempfile.TemporaryDirectory(dir=DATA) as folder:
-            engine.export(segments, media, Path(folder), DATA / "exports" / name, progress)
+            engine.export(segments, media, Path(folder), DATA / "exports" / name, progress, layers, captions)
         return {"name": name, "path": str(DATA / "exports" / name)}
     return dict(start_job(work), device=engine.CARDS[engine.encoder()])
 
@@ -273,9 +401,10 @@ def transcribe_job(body):
     def work(progress):
         if importlib.util.find_spec("faster_whisper") is None:
             raise RuntimeError("Transcription is not installed. Run: pip install faster-whisper")
-        item["transcript"] = engine.transcribe(source_of(item), item["duration"], language, progress) if item["audio"] else []
+        item["transcript"], item["language"] = engine.transcribe(source_of(item), item["duration"], language, progress) if item["audio"] else ([], None)
+        item["translations"] = {}
         save_meta(item)
-        return {"transcript": item["transcript"]}
+        return {"transcript": item["transcript"], "language": item["language"]}
     return start_job(work)
 
 
@@ -388,9 +517,37 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(source.parent, source.name)
         if path.startswith("/media/"):
             return self.send_file(DATA / "media", path[7:])
+        if path.startswith("/assets/"):
+            return self.send_file(DATA / "assets", path[8:])
+        if path == "/api/stock":
+            return self.reply({"key": bool(settings().get("pexels"))})
         if path.startswith("/exports/"):
             return self.send_file(DATA / "exports", path[9:], download=True)
         self.send_file(WEB, path.lstrip("/") or "index.html")
+
+    def receive(self, path):
+        left = int(self.headers.get("Content-Length", 0))
+        with path.open("wb") as handle:
+            while left > 0:
+                chunk = self.rfile.read(min(4194304, left))
+                if not chunk:
+                    raise RuntimeError("The copy was interrupted.")
+                handle.write(chunk)
+                left -= len(chunk)
+
+    def take_asset(self, name, suffix):
+        if suffix not in PICTURES:
+            self.close_connection = True
+            return self.reply({"error": "Please choose a PNG, JPEG, or WebP picture."}, 400)
+        part = new_part()
+        try:
+            self.receive(part)
+            self.reply(add_asset(name, part))
+        except Exception as error:
+            traceback.print_exc()
+            part.unlink(missing_ok=True)
+            self.close_connection = True
+            self.reply({"error": str(error)}, 400)
 
     def do_PUT(self):
         if not self.allowed():
@@ -398,20 +555,15 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlparse(self.path).query)
         name = Path(query.get("name", ["clip.mp4"])[0].replace("\\", "/")).name
         suffix = Path(name).suffix.lower()
+        if urlparse(self.path).path == "/api/asset":
+            return self.take_asset(name, suffix)
         if suffix not in VIDEOS:
             self.close_connection = True
             return self.reply({"error": "Please choose a video file."}, 400)
         item = {"id": uuid.uuid4().hex[:10], "name": name, "file": "source" + suffix}
         folder_of(item).mkdir(parents=True)
-        left = int(self.headers.get("Content-Length", 0))
         try:
-            with source_of(item).open("wb") as handle:
-                while left > 0:
-                    chunk = self.rfile.read(min(4194304, left))
-                    if not chunk:
-                        raise RuntimeError("The copy was interrupted.")
-                    handle.write(chunk)
-                    left -= len(chunk)
+            self.receive(source_of(item))
             self.reply(public(add_recording(name, copied=item)))
         except Exception as error:
             traceback.print_exc()
@@ -425,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:
@@ -434,6 +586,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path not in routes:
                 return self.reply({"error": "Not found"}, 404)
             self.reply(routes[self.path](body))
+        except models.Missing as wanted:
+            self.reply({"error": str(wanted), "need": models.describe(wanted.names)}, 409)
         except Exception as error:
             traceback.print_exc()
             self.reply({"error": str(error)}, 400)

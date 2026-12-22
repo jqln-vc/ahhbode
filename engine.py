@@ -107,6 +107,18 @@ def probe(path):
             "codec": video["codec_name"], "pix": video.get("pix_fmt", "")}
 
 
+def picture_size(path):
+    """Width and height of a still picture. Anything else is refused."""
+    try:
+        data = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "json", path]))
+        stream = data["streams"][0]
+        if stream["codec_name"] in ("png", "mjpeg", "webp") and stream["width"] and stream["height"]:
+            return {"width": stream["width"], "height": stream["height"]}
+    except (RuntimeError, LookupError):
+        pass
+    raise RuntimeError("This picture could not be opened.")
+
+
 def frame(source, at):
     """One picture, shown while a preview is still being made."""
     return run(["ffmpeg", "-v", "error", "-ss", f"{at:.3f}", "-i", source, "-frames:v", "1", "-an",
@@ -230,14 +242,14 @@ def transcribe(source, duration, language, progress):
         options = {"language": language or None, "word_timestamps": True, "vad_filter": True}
         if device == "cuda":  # several passages at once
             from faster_whisper import BatchedInferencePipeline
-            segments, _ = BatchedInferencePipeline(model=model).transcribe(str(source), batch_size=8, **options)
+            segments, facts = BatchedInferencePipeline(model=model).transcribe(str(source), batch_size=8, **options)
         else:
-            segments, _ = model.transcribe(str(source), **options)
+            segments, facts = model.transcribe(str(source), **options)
         for s in segments:  # the model works while this loop runs
             lines.append({"start": round(s.start, 2), "end": round(s.end, 2),
                           "words": [[round(w.start, 2), round(w.end, 2), w.word.strip()] for w in s.words]})
             progress(min(1, s.end / duration))
-        return lines
+        return lines, facts.language
     if whisper_card():
         try:
             return attempt("cuda")
@@ -267,27 +279,28 @@ def whisper_card():
         return False
 
 
-def export(segments, media, work, out, progress):
+def export(segments, media, work, out, progress, layers=(), captions=None):
     """Render, with the graphics card when it works, otherwise with the processor."""
     try:
-        return render(segments, media, work, out, progress, encoder())
+        return render(segments, media, work, out, progress, encoder(), layers, captions)
     except RuntimeError as error:
         if encoder() == "libx264":
             raise
         print("Exporting on the processor instead:", error)
         progress(0)
-        return render(segments, media, work, out, progress, "libx264")
+        return render(segments, media, work, out, progress, "libx264", layers, captions)
 
 
-def render(segments, media, work, out, progress, codec):
+def render(segments, media, work, out, progress, codec, layers=(), captions=None):
     """Pictures in pieces of up to 30 seconds with exact frame counts, sound per clip, then join.
 
     Short pieces let several run at once, also in an uncut hour. Sound is not split, so no clicks appear.
     """
+    import overlays
     first = media[segments[0]["m"]]
     width, height = first["width"] // 2 * 2, first["height"] // 2 * 2
     rate = Fraction(first["fps"]).limit_denominator(1001)
-    fps, cubes, jobs = float(rate), {}, []
+    fps, cubes, jobs, begin = float(rate), {}, [], 0  # begin: where this clip starts, in frames of the finished video
     for i, seg in enumerate(segments):
         key = json.dumps(seg["color"], sort_keys=True)
         if any(seg["color"].values()) and key not in cubes:
@@ -295,7 +308,9 @@ def render(segments, media, work, out, progress, codec):
             write_lut(work / cubes[key], seg["color"])
         frames, step = max(1, round((seg["out"] - seg["in"]) * fps)), round(30 * fps)
         jobs.append(("sound", f"s{i:04d}.wav", seg, 0, frames))
-        jobs += [("picture", f"p{i:04d}_{at // step:03d}.mov", seg, at, min(step, frames - at)) for at in range(0, frames, step)]
+        parts = overlays.pieces(begin, frames, fps, layers, step)
+        jobs += [("picture", f"p{i:04d}_{k:04d}.mov", dict(seg, begin=begin), at, count) for k, (at, count) in enumerate(parts)]
+        begin += frames
 
     def picture(name, seg, at, frames):
         item = media[seg["m"]]
@@ -303,12 +318,13 @@ def render(segments, media, work, out, progress, codec):
         look = f"format=gbrp,lut3d={cube}," if cube else ""  # untouched color skips two conversions
         # Start on a real frame of the recording, a tenth early, so no frame is skipped or repeated where pieces meet.
         start = max(0, round(seg["in"] * item["fps"]) / item["fps"] + at / fps - 0.1 / item["fps"])
-        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.5f}", "-t", f"{frames / fps + 0.5:.4f}", "-i", item["source"], "-an",
-             "-vf", f"fps={rate},scale={width}:{height}:force_original_aspect_ratio=decrease:"
-                    f"in_color_matrix={item['matrix']}:out_color_matrix=bt709:out_range=tv,"
-                    f"pad={width}:{height}:-1:-1,setsar=1,{look}"
-                    "tpad=stop_mode=clone:stop=5,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-             "-frames:v", frames, "-c:v", codec, *ENCODERS[codec][1], "-video_track_timescale", "90000",
+        base = (f"fps={rate},scale={width}:{height}:force_original_aspect_ratio=decrease:"
+                f"in_color_matrix={item['matrix']}:out_color_matrix=bt709:out_range=tv,"
+                f"pad={width}:{height}:-1:-1,setsar=1,{look}tpad=stop_mode=clone:stop=5")
+        moment = (seg["begin"] + at) / fps
+        inputs, graph = overlays.draw(work, name, base, layers, captions, moment, frames, rate, width, height)
+        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.5f}", "-t", f"{frames / fps + 0.5:.4f}", "-i", item["source"], *inputs, "-an",
+             "-filter_complex", graph, "-map", "[out]", "-frames:v", frames, "-c:v", codec, *ENCODERS[codec][1], "-video_track_timescale", "90000",
              "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", name], cwd=work)
 
     def sound(name, seg, at, frames):
@@ -335,5 +351,6 @@ def render(segments, media, work, out, progress, codec):
             raise
     for kind in ("sound", "picture"):
         (work / f"{kind}.txt").write_text("".join(f"file '{j[1]}'\nduration {j[4] / fps:.6f}\n" for j in jobs if j[0] == kind))
-    run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "picture.txt", "-f", "concat", "-safe", "0", "-i", "sound.txt",
-         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], cwd=work)
+    extra, graph = overlays.mix(layers) or ([], None)
+    run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "picture.txt", "-f", "concat", "-safe", "0", "-i", "sound.txt", *extra,
+         *(["-filter_complex", graph] if graph else []), "-map", "0:v", "-map", "[sound]" if graph else "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], cwd=work)

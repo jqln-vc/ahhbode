@@ -69,9 +69,15 @@
 
   <section class="stage" aria-label="Preview">
     <div class="screen" id="screen">
-      <video id="videoA" playsinline preload="auto"></video>
-      <video id="videoB" playsinline preload="auto"></video>
-      <img id="still" alt="" hidden>
+      <div id="frame">
+        <div id="base">
+          <video id="videoA" playsinline preload="auto"></video>
+          <video id="videoB" playsinline preload="auto"></video>
+          <img id="still" alt="" hidden>
+        </div>
+        <div id="layers"></div>
+        <canvas id="subs"></canvas>
+      </div>
       <div id="wait" role="status" hidden></div>
       <button class="welcome" id="welcome"><span class="ring play"><svg><use href="#i-plus"/></svg></span><b id="wTitle">Drop a recording here</b><span id="wText">or click to choose a video</span><span id="wBar"></span></button>
     </div>
@@ -88,9 +94,12 @@
   <section class="glass side" id="right" aria-label="Adjustments and assistant">
     <div class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="adjust">Adjust</button>
-      <button role="tab" aria-selected="false" data-tab="ask">Ask Claude</button>
+      <button role="tab" aria-selected="false" data-tab="looks">Looks</button>
+      <button role="tab" aria-selected="false" data-tab="ask">Claude</button>
     </div>
     <div class="pane" id="adjust">
+      <div id="layerPane" hidden></div>
+      <div id="clipPane">
       <p class="scope" id="scope">All clips</p>
       <h3>Color <button class="text" id="balance">Auto balance</button></h3>
       <div id="colorSliders"></div>
@@ -98,7 +107,9 @@
       <div id="soundSliders"></div>
       <label class="switch"><input type="checkbox" id="denoise"><i></i><span>Reduce background noise<small>Applied when you export</small></span></label>
       <button class="text reset" id="reset">Reset adjustments</button>
+      </div>
     </div>
+    <div class="pane" id="looks" hidden></div>
     <div class="pane chat" id="ask" hidden>
       <div id="log" aria-live="polite"></div>
       <div class="chips" id="chips"></div>
@@ -114,7 +125,8 @@
 
 <section class="glass timeline" aria-label="Timeline">
   <div class="tools">
-    <button class="tool" id="add2" title="Add a video"><svg><use href="#i-plus"/></svg>Add</button>
+    <button class="tool" id="add2" title="Add a video"><svg><use href="#i-plus"/></svg>Video</button>
+    <button class="tool" id="more" aria-haspopup="menu" aria-expanded="false" title="Put something over the video"><svg><use href="#i-plus"/></svg>Add</button>
     <button class="tool" id="split" title="Split at the playhead (Ctrl+B)"><svg><use href="#i-split"/></svg>Split</button>
     <button class="tool" id="cutLeft" title="Delete left of the playhead (Q)" aria-label="Delete left"><svg viewBox="0 0 24 24"><path d="M12 3v18M16 7h4v10h-4"/><path d="M8 7H4v10h4" stroke-dasharray="2 2.6"/></svg></button>
     <button class="tool" id="cutRight" title="Delete right of the playhead (W)" aria-label="Delete right"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7H4v10h4"/><path d="M16 7h4v10h-4" stroke-dasharray="2 2.6"/></svg></button>
@@ -126,6 +138,7 @@
   <div class="scroll" id="scroll">
     <div class="track" id="track">
       <canvas id="ruler" height="26"></canvas>
+      <div id="lane"></div>
       <div id="strip"></div>
       <div id="marks"></div>
       <div id="range" hidden></div>
@@ -135,7 +148,12 @@
 </section>
 
 <div id="toast" role="status"></div>
+<div id="menu" role="menu" hidden></div>
+<input type="file" id="asset" hidden>
 <dialog id="dialog"><h2 id="dTitle"></h2><p id="dText"></p><div class="bar"><i id="dBar"></i></div><div class="row" id="dRow"></div></dialog>
+<dialog id="sheet"></dialog>
 <script src="app.js"></script>
+<script src="layers.js"></script>
+<script>begin().catch(e => toast(e.message));</script>
 </body>
 </html>

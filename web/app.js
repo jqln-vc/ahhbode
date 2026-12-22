@@ -11,14 +11,28 @@ const COLOR = [["brightness", "Brightness"], ["contrast", "Contrast"], ["saturat
   ["temperature", "Warmth", "linear-gradient(90deg,#6f93c4,#8b8178,#dd9a55)"], ["tint", "Tint", "linear-gradient(90deg,#7f9a5a,#8b8178,#b0618a)"]];
 const media = {};
 let segs = [], selected = null, range = null, head = 0, playing = false, pps = 40;
+let layers = [], subs = { on: false }, picked = null; // what lies over the video, see layers.js
 let undoStack = [], redoStack = [], proposal = null, caps = {}, spent = { calls: 0, tokens: 0 }, lastTurn = "";
 
 /* ---------- server ---------- */
 async function api(path, body) {
   const res = await fetch("/api/" + path, body ? { method: "POST", body: JSON.stringify(body) } : {});
   const data = await res.json();
+  if (data.need) { await agree(data.need); return api(path, body); }
   if (!res.ok) throw new Error(data.error || "Something went wrong.");
   return data;
+}
+/** Some features need files once. Ask first, then download and go on. */
+function agree(need) {
+  return new Promise((yes, no) => {
+    const stop = () => { $("dialog").close(); no(new Error("Nothing was downloaded.")); };
+    const go = el("button", { className: "primary", textContent: "Download" }), later = el("button", { className: "discard", textContent: "Not now", onclick: stop });
+    go.onclick = async () => {
+      dialog("Downloading", "This is needed only once.", 0);
+      try { await follow(await api("models", { names: need.map(n => n.name) }), p => $("dBar").style.width = p * 100 + "%"); $("dialog").close(); yes(); } catch (e) { $("dialog").close(); no(e); }
+    };
+    dialog("A one-time download is needed", need.map(n => `${n.label}: ${n.size}, from ${n.from}.`).join("\n") + "\nAfter that it works without the internet and uses no tokens.", null, later, go);
+  });
 }
 async function follow(job, onProgress) {
   while (job.state === "running") {
@@ -32,7 +46,7 @@ async function follow(job, onProgress) {
 let toastTimer;
 function toast(text) { $("toast").textContent = text; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3800); }
 let saveTimer;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => api("project", { name: $("name").value, segs }).catch(() => toast("The project could not be saved.")), 500); }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => api("project", { name: $("name").value, segs, layers, subs }).catch(() => toast("The project could not be saved.")), 500); }
 
 /* ---------- timeline model: pure functions on lists of segments ---------- */
 const len = s => s.out - s.in;
@@ -57,17 +71,18 @@ function cutSpans(list, spans) {
     return parts.filter(([a, b]) => b - a > 0.04).map(([a, b], i) => ({ ...s, id: i ? uid() : s.id, in: a, out: b }));
   });
 }
-function commit(next, keepRange) {
-  undoStack.push(JSON.stringify(segs)); if (undoStack.length > 200) undoStack.shift();
-  redoStack = []; restore(next, keepRange);
-}
-function restore(next, keepRange) {
-  pause(); segs = next; if (!keepRange) range = null;
+const snapshot = () => JSON.stringify({ segs, layers, subs });
+function remember(state = snapshot()) { undoStack.push(state); if (undoStack.length > 200) undoStack.shift(); redoStack = []; }
+/** New clips, or with an object also new layers or captions: one step that can be undone. */
+function commit(next, keepRange) { remember(); restore({ segs, layers, subs, ...(Array.isArray(next) ? { segs: next } : next) }, keepRange || !Array.isArray(next)); }
+function restore(state, keepRange) {
+  pause(); ({ segs, layers, subs } = state); if (!keepRange) range = null;
   if (!segs.some(s => s.id === selected)) selected = null;
+  if (!layers.some(l => l.id === picked)) picked = null;
   dropProposal(); draw(); seek(Math.min(head, total())); save();
 }
-function undo() { if (undoStack.length) { redoStack.push(JSON.stringify(segs)); restore(JSON.parse(undoStack.pop())); } }
-function redo() { if (redoStack.length) { undoStack.push(JSON.stringify(segs)); restore(JSON.parse(redoStack.pop())); } }
+function undo() { if (undoStack.length) { redoStack.push(snapshot()); restore(JSON.parse(undoStack.pop())); } }
+function redo() { if (redoStack.length) { undoStack.push(snapshot()); restore(JSON.parse(redoStack.pop())); } }
 
 /* ---------- player: two videos, the hidden one waits at the next cut ---------- */
 const players = ["A", "B"].map(k => ({ v: $("video" + k), matrix: document.querySelector(`#look${k} feColorMatrix`), seg: null, gain: null }));
@@ -122,7 +137,7 @@ function play() {
   seek(head >= total() - 0.06 ? 0 : head); playIcon(); requestAnimationFrame(tick);
 }
 function pause() { playing = false; players.forEach(p => p.v.pause()); playIcon(); }
-function playIcon() { $("play").querySelector("use").setAttribute("href", playing ? "#i-pause" : "#i-play"); $("play").setAttribute("aria-label", playing ? "Pause" : "Play"); }
+function playIcon() { $("play").querySelector("use").setAttribute("href", playing ? "#i-pause" : "#i-play"); $("play").setAttribute("aria-label", playing ? "Pause" : "Play"); if (segs.length) drawLayers(); }
 function tick() {
   if (!playing) return;
   const p = players[live], i = segs.findIndex(s => s.id === p.seg?.id);
@@ -143,12 +158,12 @@ function fit() { return Math.max(.02, ($("scroll").clientWidth - PAD * 2 - 24) /
 function draw() {
   const base = fit(); pps = base * Math.pow(Math.max(1, 160 / base), $("zoom").value / 100);
   $("track").style.width = Math.max($("scroll").clientWidth, total() * pps + PAD * 2) + "px";
-  drawStrip();
+  fitFrame(); drawLane(); drawStrip();
   $("welcome").hidden = segs.length > 0;
   $("total").textContent = fine(total());
   $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length;
-  for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "compare", "balance", "level", "reset"]) $(id).disabled = !segs.length;
-  drawRuler(); drawRange(); drawMarks(); drawPanel(); drawWords(); drawHead(); drawContext();
+  for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "compare", "balance", "level", "reset", "more"]) $(id).disabled = !segs.length;
+  drawRuler(); drawRange(); drawMarks(); drawPanel(); if (!$("looks").hidden && !gesture) drawLooks(); drawWords(); drawHead(); drawContext();
 }
 /** Only the visible part is drawn, so an hour with hundreds of cuts stays smooth. */
 function drawStrip() {
@@ -187,19 +202,19 @@ function drawRuler() {
   }
 }
 function drawHead(follow) {
-  const x = head * pps + PAD; $("head").style.left = x + "px"; $("now").textContent = fine(head);
+  const x = head * pps + PAD; $("head").style.left = x + "px"; $("now").textContent = fine(head); drawLayers();
   const box = $("scroll"); if (follow && (x > box.scrollLeft + box.clientWidth - 40 || x < box.scrollLeft)) box.scrollLeft = x - 80;
   let a = 0, b = spoken.length; while (a < b) { const c = (a + b) >> 1; if (spoken[c].t <= head + .02) a = c + 1; else b = c; }
   const word = spoken[a - 1]?.node; if (word !== lit) { lit?.classList.remove("on"); word?.classList.add("on"); lit = word; if (playing && word && !$("words").hidden) word.scrollIntoView({ block: "nearest" }); }
   if (!playing) drawHint();
 }
 function drawRange() {
-  $("range").hidden = !range; $("cut").disabled = !range && !selected;
+  $("range").hidden = !range; $("cut").disabled = !range && !selected && !picked;
   if (range) $("range").style.cssText = `left:${range[0] * pps + PAD}px;width:${(range[1] - range[0]) * pps}px`;
   drawHint();
 }
 function drawHint() {
-  $("hint").textContent = !segs.length ? "" : range ? `Selected ${fine(range[0])} to ${fine(range[1])}` : selected ? "Drag the edges to trim, or drag the clip to move it" : "Drag along the time ruler to select a part";
+  $("hint").textContent = !segs.length ? "" : range ? `Selected ${fine(range[0])} to ${fine(range[1])}` : selected || picked ? "Drag the edges to trim, or drag it to move it" : "Drag along the time ruler to select a part";
 }
 function drawMarks() {
   const spans = proposal?.spans || [];
@@ -247,7 +262,7 @@ function lines() {
     if (line.end < s.in - 1 || line.start > s.out + 1) continue;
     const words = line.words.filter(w => (w[0] + w[1]) / 2 >= s.in && (w[0] + w[1]) / 2 < s.out); if (!words.length) continue;
     const next = line.words[line.words.indexOf(words.at(-1)) + 1];
-    out.push({ id: "L" + (out.length + 1), seg: s, words, start: at0 + Math.max(0, words[0][0] - s.in), from: words[0][0], to: next ? next[0] : words.at(-1)[1], text: words.map(w => w[2]).join(" ") });
+    out.push({ id: "L" + (out.length + 1), seg: s, line, words, start: at0 + Math.max(0, words[0][0] - s.in), from: words[0][0], to: next ? next[0] : words.at(-1)[1], text: words.map(w => w[2]).join(" ") });
   } at0 += len(s); }
   return out;
 }
@@ -272,9 +287,9 @@ function drawWords() {
 }
 async function transcribe(ids, button, language) {
   button.disabled = true; button.textContent = "Listening";
-  try { for (const id of ids) media[id].transcript = (await follow(await api("transcribe", { media: id, language }), p => button.textContent = p ? `Listening ${Math.round(p * 100)}%` : "Listening")).transcript; }
+  try { for (const id of ids) Object.assign(media[id], { translations: {} }, await follow(await api("transcribe", { media: id, language }), p => button.textContent = p ? `Listening ${Math.round(p * 100)}%` : "Listening")); }
   catch (e) { toast(e.message); }
-  known.segs = null; drawWords(); drawContext();
+  known.segs = null; drawWords(); drawContext(); drawLayers();
 }
 function wordSpans() {
   const pick = getSelection(); if (pick.isCollapsed || !$("words").contains(pick.anchorNode)) return [];
@@ -289,8 +304,8 @@ const inputs = {};
 function slider(key, label, min, max, tint) {
   const input = el("input", { type: "range", min, max }), out = el("output"); if (tint) input.style.setProperty("--t", tint);
   let before = null;
-  input.oninput = () => { before ??= JSON.stringify(segs); set(key, +input.value); out.textContent = input.value; };
-  input.onchange = () => { if (before) { undoStack.push(before); redoStack = []; before = null; } draw(); save(); };
+  input.oninput = () => { before ??= snapshot(); set(key, +input.value); out.textContent = input.value; };
+  input.onchange = () => { if (before) { remember(before); before = null; } draw(); save(); };
   input.ondblclick = () => { input.value = key === "volume" ? 100 : 0; input.oninput(); input.onchange(); };
   inputs[key] = { input, out }; return el("label", { className: "slider", title: "Double-click to reset" }, el("span", { textContent: label }), out, input);
 }
@@ -298,6 +313,7 @@ function set(key, value) { for (const s of targets()) if (key in NEUTRAL) s.colo
 $("colorSliders").append(...COLOR.map(([k, l, t]) => slider(k, l, -100, 100, t)));
 $("soundSliders").append(slider("volume", "Volume", 0, 200));
 function drawPanel() {
+  if (drawLayerPanel()) return;
   const s = targets()[0] || { color: NEUTRAL, volume: 100 }, i = segs.indexOf(s);
   $("scope").textContent = selected ? `Clip ${i + 1} of ${segs.length}` : "All clips. Select one to adjust it alone.";
   for (const [k, { input, out }] of Object.entries(inputs)) { input.value = k in NEUTRAL ? s.color[k] : s[k]; out.textContent = input.value; input.disabled = !segs.length; }
@@ -336,6 +352,7 @@ function trimAt(left) {
 }
 function zoomBy(step) { const z = $("zoom"); z.value = +z.value + step; z.oninput(); }
 function remove() {
+  if (picked) return dropLayer(picked);
   const words = wordSpans();
   if (words.length) { getSelection().removeAllRanges(); return commit(cutSpans(segs, words)); }
   if (range) { const a = range[0]; commit(cutSpans(segs, spansOf(...range))); return seek(a); }
@@ -360,11 +377,11 @@ function drag(e, move, done) {
 const timeAt = ev => clamp((ev.clientX - $("strip").getBoundingClientRect().left) / pps, 0, total());
 $("ruler").onpointerdown = e => {
   if (!segs.length) return; const a = timeAt(e); pause(); range = null; seek(a); drawRange();
-  drag(e, ev => { const b = timeAt(ev); range = [Math.min(a, b), Math.max(a, b)]; drawRange(); }, () => { if (range && range[1] - range[0] < .05) range = null; if (range) { selected = null; seek(range[0]); } draw(); });
+  drag(e, ev => { const b = timeAt(ev); range = [Math.min(a, b), Math.max(a, b)]; drawRange(); }, () => { if (range && range[1] - range[0] < .05) range = null; if (range) { selected = picked = null; seek(range[0]); } draw(); });
 };
-$("track").onpointerdown = e => { if (e.target === $("track") && segs.length) { selected = null; range = null; seek(timeAt(e)); draw(); } };
+$("track").onpointerdown = e => { if (e.target === $("track") && segs.length) { selected = picked = null; range = null; seek(timeAt(e)); draw(); } };
 $("strip").onpointerdown = e => {
-  const node = e.target.closest(".seg"); if (!node || e.button) return;
+  const node = e.target.closest(".seg"); if (!node || e.button) return; picked = null;
   const i = segs.findIndex(s => s.id === node.dataset.id), s = segs[i], x0 = e.clientX;
   if (e.target.tagName === "U") {
     const left = e.target === node.querySelector("u"), before = segs; let next = segs; pause();
@@ -395,7 +412,7 @@ addEventListener("keydown", e => {
   if (key === " " && !e.target.matches("button, input")) { e.preventDefault(); playing ? pause() : play(); }
   else if (key === "q" || key === "w") trimAt(key === "q");
   else if (key === "delete" || key === "backspace") { e.preventDefault(); remove(); }
-  else if (key === "escape") { range = null; selected = null; draw(); }
+  else if (key === "escape") { range = selected = picked = null; draw(); }
   else if ((key === "arrowleft" || key === "arrowright") && !e.target.matches("input,[role=tab]")) { e.preventDefault(); pause(); seek(head + (key === "arrowleft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); }
 });
 
@@ -430,6 +447,7 @@ const mb = n => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)}
 async function bringIn(files) {
   for (const f of files) {
     try {
+      if (/^(image|audio)\//.test(f.type)) { await dropAsset(f); continue; }
       opening(`Opening ${f.name}`);
       const found = await api("find", { name: f.name, size: f.size, modified: f.lastModified });
       const list = found.media.length ? found.media : [await new Promise((yes, no) => {
@@ -489,12 +507,12 @@ function dialog(title, text, progress, ...buttons) {
   $("dTitle").textContent = title; $("dText").textContent = text; $("dBar").parentElement.hidden = progress == null; $("dBar").style.width = (progress || 0) * 100 + "%";
   $("dRow").replaceChildren(...buttons); if (!$("dialog").open) $("dialog").showModal();
 }
-$("dialog").oncancel = e => { if (!$("dRow").children.length) e.preventDefault(); };
+$("dialog").oncancel = e => { e.preventDefault(); $("dRow").querySelector(".discard")?.click(); };
 $("export").onclick = async () => {
   pause(); const close = el("button", { className: "discard", textContent: "Close", onclick: () => $("dialog").close() });
   dialog("Exporting", "Your original recordings are not changed.", 0);
   try {
-    const job = await api("export", { name: $("name").value, segments: segs }), began = performance.now();
+    const job = await api("export", { name: $("name").value, segments: segs, ...await layersForExport() }), began = performance.now();
     const done = await follow(job, p => { const s = (performance.now() - began) / 1000; $("dBar").style.width = p * 100 + "%"; $("dText").textContent = `${Math.round(p * 100)}%${p > .02 && s > 3 ? wait(Math.round(s * (1 - p) / p)) : ""}. Using the ${job.device}. Your original recordings are not changed.`; });
     dialog("Your video is ready", done.path, null, close, el("a", { className: "primary", textContent: "Save a copy", href: "/exports/" + encodeURIComponent(done.name) }));
   } catch (e) { dialog("The export did not finish", e.message, null, close); }
@@ -584,10 +602,11 @@ async function submit(ask) {
 $("form").onsubmit = e => { e.preventDefault(); submit($("prompt").value.trim()); };
 /** Check Claude's operations. Anything unknown or out of range is ignored. */
 function read(ops, list) {
-  const spans = [], look = {}, autos = [], steps = [], byId = new Map(list.map(l => [l.id, l]));
+  const spans = [], look = {}, autos = [], steps = [], adds = [], byId = new Map(list.map(l => [l.id, l]));
   const span = l => ({ seg: l.seg.id, from: l.from, to: l.to }), num = v => typeof v === "number" && isFinite(v);
   for (const o of ops) {
     if (!o || typeof o !== "object") continue;
+    const over = readLayerOp(o, byId); if (over) { steps.push(over[0]); adds.push(over[1]); continue; }
     const ids = Array.isArray(o.ids) ? o.ids.flatMap(i => { const m = /^L(\d+)-L?(\d+)$/.exec(i); return m ? list.slice(Math.max(0, m[1] - 1), +m[2]) : byId.get(i) || []; }) : [];
     if (o.op === "remove_lines" && ids.length) { spans.push(...ids.map(span)); steps.push(`Cut ${ids.length} transcript line${ids.length > 1 ? "s" : ""}`); }
     else if (o.op === "keep_only" && ids.length) {
@@ -597,7 +616,7 @@ function read(ops, list) {
     else if (o.op === "adjust") for (const k of [...Object.keys(NEUTRAL), "volume"]) if (num(o[k])) { look[k] = k === "volume" ? clamp(Math.round(o[k]), 0, 200) : clamp(Math.round(o[k]), -100, 100); steps.push(`${k === "temperature" ? "Warmth" : k[0].toUpperCase() + k.slice(1)} to ${look[k]}`); }
     if (o.op === "auto" && ["silence", "balance", "level"].includes(o.kind)) { autos.push(o.kind); steps.push({ silence: "Remove silence", balance: "Correct white balance", level: "Level the volume" }[o.kind]); }
   }
-  return { spans, look, autos, steps };
+  return { spans, look, autos, steps, adds };
 }
 function offer(p, reply, note, ask) {
   const n = say(reply || (p.steps.length ? "Here is a suggestion." : "No change is needed."), false, note);
@@ -612,6 +631,7 @@ function offer(p, reply, note, ask) {
   yes.onclick = async () => {
     const ids = new Set(targets().map(s => s.id)), { volume, ...color } = p.look; proposal = null; row.remove();
     commit(cutSpans(segs.map(s => ids.has(s.id) ? { ...s, color: { ...s.color, ...color }, volume: volume ?? s.volume } : s), p.spans));
+    for (const add of p.adds) restore({ segs, layers, subs, ...add() }, true);
     try { for (const kind of p.autos) await auto(kind); } catch (e) { toast(e.message); }
     lastTurn = lastTurn.replace("Not applied.", "Applied."); toast("Applied. Undo brings it back.");
   };
@@ -631,12 +651,12 @@ document.querySelector(".layouts").onclick = e => { const b = e.target.closest("
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 
 /* ---------- tabs and start ---------- */
-for (const bar of document.querySelectorAll(".tabs")) bar.onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; for (const t of bar.children) { t.setAttribute("aria-selected", t === b); $(t.dataset.tab).hidden = t !== b; } if (b.dataset.tab === "ask" && e.isTrusted) $("prompt").focus(); };
+for (const bar of document.querySelectorAll(".tabs")) bar.onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; for (const t of bar.children) { t.setAttribute("aria-selected", t === b); $(t.dataset.tab).hidden = t !== b; } if (b.dataset.tab === "looks") drawLooks(); if (b.dataset.tab === "ask" && e.isTrusted) $("prompt").focus(); };
 theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
-(async () => {
-  caps = await api("state"); await document.fonts.ready;
+async function begin() {
+  caps = await api("state"); await layerFonts(); await document.fonts.ready;
   for (const m of caps.media) await enlist(m);
-  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); }
+  if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; }
   say(caps.claude ? "Tell me what to change. Simple edits happen on your computer. I ask Claude only when judgment is needed, and nothing changes until you apply it." : "Claude Code is not installed here, so I can only do simple edits. The rest of the editor works normally.");
   drawBin(); layout(localStorage.layout || "classic"); seek(0);
-})().catch(e => toast(e.message));
+}

@@ -55,6 +55,14 @@ Transcription on an NVIDIA card also needs two NVIDIA libraries. faster-whisper 
 
 CapCut's list: https://www.capcut.com/resource/capcut-desktop-tutorial
 
+## Putting things over the video
+
+"Add" above the timeline holds text, pictures, free stock from Pexels, a second video, and captions. Drag an item on the preview to place it and drag its corner to resize it. On the timeline, drag it to move it in time and drag its edges to change its length. An item stays with the moment of the recording it was put on, also after cuts.
+
+Captions are in the "Looks" tab and use the transcript. A second language is translated on this computer. It needs a one-time download of about 210 MB for each direction (quickmt, CC BY 4.0, https://huggingface.co/quickmt), and Ukrainian to Portuguese goes through English, so it needs two.
+
+Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in `data/settings.json`.
+
 ## Transcription
 
 The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
@@ -65,6 +73,9 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | --- | --- |
 | `server.py` | Serves the page and saves the project, on this computer only |
 | `engine.py` | FFmpeg and Whisper work |
+| `overlays.py` | Draws captions, text, pictures, and a second video into an export |
+| `stock.py`, `translate.py` | Pexels search, translation on this computer |
+| `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |
 | `web/` | The page |
 | `tests/` | Checks for the engine and the local server. Run `python -m unittest discover tests` |
@@ -74,4 +85,4 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 
 The chat starts the installed Claude Code with that person's own sign-in. The editor never reads or stores the sign-in. Anthropic's terms do not clearly settle whether an app with its own chat may work this way, so ask Anthropic first: https://code.claude.com/docs/en/legal-and-compliance
 
-Fonts: Comfortaa and Nunito, SIL Open Font License, texts in `web/fonts/`.
+Fonts: Comfortaa and Nunito, SIL Open Font License, texts in `web/fonts/`. `EditorText.ttf` and the two `EditorRound` files are fixed weights made from them, renamed as the license asks.
