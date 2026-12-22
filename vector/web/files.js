@@ -79,15 +79,37 @@ async function openPsd(file) {
       if (l.effects && Object.keys(l.effects).length) notes.add("Layer effects such as shadows are left out.");
       if (l.kind === "group") n = { ...base(l), type: "group", children: await convert(l.children || []) };
       else if (l.kind === "adjustment") notes.add("Adjustment layers are left out. Open the file in the image editor to work with them.");
-      else if (l.kind === "text" && l.text?.text?.trim()) {
-        const t = l.text, b = t.box, m0 = t.matrix || [1, 0, 0, 1, l.x, l.y + (t.size || 12)], m = b ? [...m0.slice(0, 4), ...at(m0, b[0], b[1])] : m0; const node = { ...base(l), type: "text", text: t.text.replace(/\r\n?/g, "\n"), size: r3(t.size || 12), font: { name: (t.font || "Arial") + (t.bold ? " Bold" : "") + (t.italic ? " Italic" : "") }, align: t.align || "left", tracking: t.tracking || 0, leading: t.leading ? r3(t.leading / t.size) : 1.2, ...(b ? { wrap: r3(b[2] - b[0]), height: r3(b[3] - b[1]), top: 0 } : {}), m: mul(m, [s, 0, 0, s, 0, 0]), fill: { rgb: colorText(rgb, t.color) }, stroke: null };
-        const r = await api("text", { ...node, key: k }); n = { ...node, d: r.d, box: r.box, font: r.font }; notes.add("Text can be edited. It looks different if its font is not on this computer.");
-      } else if (l.kind === "shape" && l.paths?.length && l.paint?.type === "color" && !l.line) n = { ...base(l), type: "path", rule: "evenodd", fill: { rgb: colorText(rgb, l.paint.color) }, stroke: null, shape: l.paths.map(p => ({ closed: !p.open, p: p.knots.map(({ points: q }) => [q[2], q[3], q[0], q[1], q[4], q[5]].map(v => r3(v * s))) })) };
+      else if (l.kind === "text" && l.text?.text?.trim() && !((l.text.warp || l.text.warped) && l.canvas)) {
+        const node = { ...base(l), ...psdText(l, s, rgb) }, r = await api("text", { ...node, key: k }); n = { ...node, ...Object.fromEntries(["d", "bits", "box", "rest", "font", "runs"].filter(x => r[x] != null).map(x => [x, r[x]])) }; notes.add("Text can be edited. It looks different if its font is not on this computer.");
+        if (l.text.vertical) notes.add("Vertical text runs from left to right now.");
+      } else if (l.kind === "shape" && l.paths?.length && l.paint?.type === "color" && !l.line) n = { ...base(l), type: "path", rule: "evenodd", fill: { rgb: colorText(rgb, l.paint.color) }, stroke: null, shape: psdShape(l.paths, s) };
       else if (l.canvas) n = await upload(cut(l, below), l.x, l.y, l);
+      if (l.kind === "text" && (l.text?.warp || l.text?.warped) && n?.type === "image") notes.add("Warped text became a picture, so that it looks the same.");
       if (n) { if (n.type !== "group" && !l.canvas === false && l.kind === "smart") notes.add("Smart objects became pictures."); out.push(n); }
     } return out; };
-  const kids = await convert(psd.layers); drawing.layers = kids.length ? [newLayer("Photoshop", kids)] : [newLayer("Layer 1")]; for (const t of psd.notes || []) notes.add(t);
+  const kids = await convert(psd.layers), saved = (psd.paths || []).filter(p => p.paths?.some(q => q.knots?.length)).map(p => ({ id: newId(), name: p.name, type: "path", rule: "evenodd", fill: null, stroke: null, opacity: 1, shape: psdShape(p.paths, s) }));
+  drawing.layers = [newLayer(...(kids.length ? ["Photoshop", kids] : ["Layer 1"])), ...(saved.length ? [newLayer("Paths", saved)] : [])]; if (saved.length) notes.add("The saved paths are in the layer \"Paths\". They have no color yet. View > Outline shows them."); for (const t of psd.notes || []) notes.add(t);
   take(k, drawing); changed(); note(notes.size ? "Open. Please note:\n" + [...notes].join("\n") : "Open. Your original file stays as it is.");
+}
+const psdShape = (paths, s) => paths.filter(p => p.knots?.length).map(p => ({ closed: !p.open, p: p.knots.map(({ points: q }) => [q[2], q[3], q[0], q[1], q[4], q[5]].map(v => r3(v * s))) }));
+/** A text of a Photoshop file as a text object. Its styles have nearly the same names there (../shared/files/psd.js). */
+function psdText(l, s, rgb) {
+  const t = l.text, words = t.text.replace(/\r\n?/g, "\n"), pick2 = (o, names) => Object.fromEntries(names.filter(k => o[k] != null).map(k => [k, o[k]]));
+  const letter = o => ({ ...pick2(o, ["autoLeading", "leading", "tracking", "baselineShift", "horizontalScale", "verticalScale", "fauxBold", "fauxItalic", "fontCaps", "fontBaseline", "underline", "strikethrough", "ligatures", "dLigatures", "noBreak"]), ...(o.autoKerning === false ? { kerning: o.kerning || 0 } : {}), fontSize: r3(o.fontSize || 12), font: { name: o.font?.name || "Arial" }, fill: { rgb: colorText(rgb, o.fillColor) } });
+  const looks = (t.styleRuns?.length ? t.styleRuns.map(r => ({ n: r.length, s: letter(r.style) })) : [{ n: words.length, s: letter({ ...pick2(t, ["leading", "tracking"]), autoLeading: !t.leading, fontSize: t.size, fauxBold: t.bold, fauxItalic: t.italic, font: { name: t.font }, fillColor: t.color }) }]), first = looks[0].s;
+  // "first" is the look of the whole object. The others keep only what differs from it.
+  const differs = (o, usual, from) => Object.fromEntries([...new Set([...Object.keys(o), ...Object.keys(from)])].map(k => [k, o[k] ?? usual[k] ?? null]).filter(([k, v]) => !same2(v, from[k] ?? usual[k] ?? null)));
+  const { fontSize, font, fill, tracking = 0, ...rest } = first; let at0 = 0; const runs = runsOf(looks.map(r => ({ a: at0, b: Math.min(at0 += r.n, words.length), s: differs(r.s, LETTER_USUAL, first) })));
+  const para = o => pick2(o, ["justification", "autoLeading", ...Object.keys(PARA_USUAL).filter(k => k !== "everyLine" && k !== "tabs")]), blocks = t.paragraphRuns?.length ? t.paragraphRuns : [{ length: words.length, style: { justification: t.align || "left" } }];
+  let from = 0; const each = words.split("\n").map(line => { let end = 0; const i = from, found = blocks.find(r => i < (end += r.length)) || blocks[blocks.length - 1]; from += line.length + 1; return para(found.style); }), whole = each[0], paras = cleanParas(each.map(o => differs(o, { justification: "left", autoLeading: 1.2, ...PARA_USUAL }, whole)));
+  const kind = whole.justification || "left", out = { type: "text", text: words, size: fontSize, font, fill, stroke: null, tracking, leading: r3(whole.autoLeading || 1.2), align: kind.startsWith("justify") ? "justify" : kind, style: some2(differs(rest, LETTER_USUAL, {})), runs, para: some2(differs(whole, { justification: "left", autoLeading: 1.2, ...PARA_USUAL }, {})), paras };
+  const m0 = t.matrix || [1, 0, 0, 1, l.x, l.y + (t.size || 12)], b = t.box && !t.path ? t.box : null, m = b ? [...m0.slice(0, 4), ...at(m0, b[0], b[1])] : m0; out.m = mul(m, [s, 0, 0, s, 0, 0]);
+  if (b) Object.assign(out, { wrap: r3(b[2] - b[0]), height: r3(b[3] - b[1]), top: 0 });
+  if (t.path) { // Photoshop's place on the path is where the straight text has its zero: the start, the middle, or the end of the words
+    const along = { path: psdShape([t.path], 1), flip: t.path.flip || undefined }, track = trackOf(along), long = track[track.length - 1][2] || 1, open = !along.path[0].closed, share = (t.path.start || 0) / long, u = open ? clamp(share, 0, 1) : (share % 1 + 1) % 1, z = t.path.flip ? 1 - u : u, half = Math.min(z, 1 - z);
+    const [start, end] = open ? kind === "center" ? [z - half, z + half] : kind === "right" ? [0, z] : [z, 1] : kind === "center" ? [(z + .5) % 1, (z + .5) % 1] : [z % 1, z % 1]; out.along = { ...along, start, end };
+  }
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
 }
 const colorText = (rgb, c) => { const v = Array.isArray(c) ? c : rgb(c || { r: 0, g: 0, b: 0 }); return typeof v === "string" ? v : toHex(Array.isArray(v) ? v : [v.r, v.g, v.b]); };
 
