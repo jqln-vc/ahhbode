@@ -1,7 +1,8 @@
 /* The panels at the right: Color, Swatches, Properties, Adjustments, History, Layers. */
 import { state, onChange, changed, commit, pick, active, chosen, picked, listOf, layer, remove, walk, redraw, copy, newCanvas, place, steps, goTo } from "./model.js";
 import { bounds } from "./render.js";
-import { FONTS, ready, allFonts } from "./letters.js";
+import { plainStyle } from "./write.js";
+import { character, paragraph, drawPanel, follow } from "./typepanel.js";
 import { ADJUST, adjusting, addAdjustment } from "./adjusting.js";
 import { FX, layerStyle, effectsOf, switchEffect, blendList } from "./styles.js";
 import { colorPanel, swatchPanel, swatch } from "./color.js";
@@ -10,23 +11,7 @@ import { MODES } from "./files.js";
 import { addMask, group, discard, newLayer, pixelsOfLayer, setMode, imageSize, canvasSize, cropToSelection, trim, clip, lock } from "./commands.js";
 import { $, el, icon, button, slider, choice, check, pull, mini, hex, unhex, menu, say } from "./ui.js";
 
-/* ---------- text and shapes ---------- */
-let fonts = FONTS;
-export const fontList = () => fonts;
-async function loadFonts() { try { const found = await allFonts(); if (found.length) { fonts = [...FONTS.filter(f => f.ours), ...found]; properties(); document.dispatchEvent(new Event("writing")); } } catch { say("The browser did not allow it."); } }
-document.addEventListener("fonts", loadFonts);
-function lettering(node) {
-  const t = node.text, draw = async change => { node.text = { ...node.text, ...change }; if (change.font) await ready(change.font); redraw(node); changed("live"); }, end = () => commit("Edit Type Layer");
-  const known = fonts.some(f => f.name === t.font), list = [...(known ? [] : [{ family: t.font, name: t.font }]), ...fonts], out = [];
-  out.push(el("div", { class: "row" }, pull(list.map(f => [f.name, f.family]), t.font, async font => { if (!await ready(font)) say("This font is not on this computer. Another one is shown in its place, but the file keeps the name."); await draw({ font }); end(); }, "Font"), window.queryLocalFonts && fonts === FONTS && el("button", { type: "button", class: "text", onclick: loadFonts }, "Load all fonts")));
-  if (!known) ready(t.font).then(good => { if (!good) out[0].after(el("small", {}, `The font "${t.font}" is not on this computer. The picture of the text stays right until you change it.`)); });
-  out.push(slider("Size", [1, 1000, 60, 1, " px"], t.size, v => draw({ size: v, leading: Math.round(v * (t.leading / t.size || 1.2)) }), end), slider("Leading", [1, 1500, Math.round(t.size * 1.2), 1, " px"], t.leading, v => draw({ leading: v }), end), slider("Tracking", [-100, 1000, 0], t.tracking, v => draw({ tracking: v }), end));
-  out.push(choice({ left: ["textL", "Left align text"], center: ["textC", "Center text"], right: ["textR", "Right align text"] }, t.align, align => { draw({ align }); end(); }, "Paragraph"), swatch("Color", "#" + t.color.map(v => Math.round(v).toString(16).padStart(2, "0")).join(""), v => { const c = unhex(v); draw({ color: [c.r, c.g, c.b] }); }, end));
-  out.push(el("div", { class: "row" }, check("Faux Bold", t.bold, bold => { draw({ bold }); end(); }), check("Faux Italic", t.italic, italic => { draw({ italic }); end(); })));
-  if (t.runs?.length > 1) out.push(el("small", {}, "This text has several styles. When you change its words, it gets one style."));
-  if (t.warped) out.push(el("small", {}, "This text is bent in Photoshop. When you change it, it becomes straight here."));
-  return out;
-}
+/* ---------- shapes ---------- */
 const shaping = node => [node.paint?.type === "color" ? swatch("Fill", hex(node.paint.color), v => { node.paint = { type: "color", color: unhex(v) }; if (node.kind === "shape") redraw(node); changed("live"); }, () => commit("Fill Color")) : el("p", {}, "This one has a gradient or a pattern. It stays as it is.")];
 
 
@@ -48,17 +33,17 @@ export function properties() {
     out = [el("div", { class: "kind" }, icon(kind?.icon || "adjust"), kind?.name || node.name), ...adjusting(node, properties), el("div", { class: "row foot" }, button("clip", node.clip ? "This adjustment affects the layer below. Click to affect all layers below." : "This adjustment affects all layers below. Click to clip to the layer.", clip, { "aria-pressed": String(node.clip) }), kind && button("reset", "Reset to adjustment defaults", () => { node.adjustment = first; commit("Reset Adjustment"); properties(); }), button(node.visible ? "eye" : "noeye", "Toggle layer visibility", () => { node.visible = !node.visible; commit("Layer Visibility"); }), button("trash", "Delete this adjustment layer", () => { state.onMask = false; discard(); }))];
   } else {
     const what = node.children ? ["folder", "Group"] : { pixels: ["picture", "Pixel Layer"], text: ["text", "Type Layer"], shape: ["rect", "Shape"], fill: ["fill", "Fill Layer"], smart: ["copy", "Smart Object"] }[node.kind] || ["picture", "Layer"];
-    out = [el("div", { class: "kind" }, icon(what[0]), what[1]), transformBox(chosen()), node.kind === "text" && section("Character and Paragraph", ...lettering(node)), ["shape", "fill"].includes(node.kind) && section("Appearance", ...shaping(node)), section("Align", aligns())];
+    out = [el("div", { class: "kind" }, icon(what[0]), what[1]), node.kind === "text" && !panelOn("character") && section("Character", character()), node.kind === "text" && !panelOn("paragraph") && section("Paragraph", paragraph()), transformBox(chosen()), ["shape", "fill"].includes(node.kind) && section("Appearance", ...shaping(node)), section("Align", aligns())];
   }
-  box.replaceChildren(...out.filter(Boolean)); box.dataset.for = key; if (same) box.scrollTop = top;
+  box.replaceChildren(...out.filter(Boolean)); box.dataset.for = key; if (same) box.scrollTop = top; follow();
 }
 const adjustments = () => { const box = $("adjustments"); if (!box.children.length) box.append(el("small", {}, "Add an adjustment layer. The pixels below stay as they are."), el("div", { class: "kinds" }, Object.entries(ADJUST).map(([type, a]) => button(a.icon, a.name, () => addAdjustment(type), {}, a.name)))); };
 function history() { const box = $("history"), { list, at } = steps(); if (!state.doc) return box.replaceChildren(); box.replaceChildren(el("ol", {}, list.map((name, i) => el("li", {}, el("button", { type: "button", class: i > at ? "off" : "", "aria-current": String(i === at), onclick: () => goTo(i) }, name))))); box.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" }); }
 
 /* ---------- the groups of tabs ---------- */
-const GROUPS = { color: { color: "Color", swatches: "Swatches" }, change: { properties: "Properties", adjustments: "Adjustments", history: "History" }, layers: { layers: "Layers" } }, DRAW = { color: () => $("color").replaceChildren(...colorPanel()), swatches: () => $("swatches").replaceChildren(...swatchPanel()), properties, adjustments, history, layers: () => layers() };
-const place0 = { on: { color: "color", change: "properties", layers: "layers" }, folded: {}, off: {} }, desk = structuredClone(place0);
-try { const kept = JSON.parse(localStorage.imagePanels || "{}"); for (const [g, tabs] of Object.entries(GROUPS)) { if (Object.hasOwn(tabs, kept.on?.[g])) desk.on[g] = kept.on[g]; desk.folded[g] = !!kept.folded?.[g]; } for (const g of Object.values(GROUPS)) for (const t of Object.keys(g)) desk.off[t] = !!kept.off?.[t]; } catch { /* as at the start */ }
+const GROUPS = { color: { color: "Color", swatches: "Swatches" }, change: { properties: "Properties", adjustments: "Adjustments", history: "History" }, letters: { character: "Character", paragraph: "Paragraph" }, layers: { layers: "Layers" } }, DRAW = { color: () => $("color").replaceChildren(...colorPanel()), swatches: () => $("swatches").replaceChildren(...swatchPanel()), properties, adjustments, history, layers: () => layers(), character: () => drawPanel("character", character), paragraph: () => drawPanel("paragraph", paragraph) };
+const place0 = { on: { color: "color", change: "properties", letters: "character", layers: "layers" }, folded: {}, off: { character: true, paragraph: true } }, desk = structuredClone(place0);
+try { const kept = JSON.parse(localStorage.imagePanels || "{}"); for (const [g, tabs] of Object.entries(GROUPS)) { if (Object.hasOwn(tabs, kept.on?.[g])) desk.on[g] = kept.on[g]; desk.folded[g] = !!kept.folded?.[g]; } for (const g of Object.values(GROUPS)) for (const t of Object.keys(g)) desk.off[t] = !!(kept.off?.[t] ?? place0.off[t]); } catch { /* as at the start */ }
 export const PANELS = Object.assign({}, ...Object.values(GROUPS));
 const groupOf = name => Object.keys(GROUPS).find(g => name in GROUPS[g]);
 export const panelOn = name => !desk.off[name] && desk.on[groupOf(name)] === name && !desk.folded[groupOf(name)];
@@ -69,11 +54,12 @@ export function arrangePanels() {
   localStorage.imagePanels = JSON.stringify(desk); let any = false;
   for (const [g, tabs] of Object.entries(GROUPS)) {
     const box = $("group-" + g), seen = Object.keys(tabs).filter(t => !desk.off[t]); box.hidden = !seen.length; if (!seen.length) continue; any = true; if (!seen.includes(desk.on[g])) desk.on[g] = seen[0]; box.classList.toggle("folded", !!desk.folded[g]);
-    box.querySelector(".heads").replaceChildren(...seen.map(t => el("button", { type: "button", role: "tab", "aria-selected": String(desk.on[g] === t), onclick: () => { if (desk.on[g] === t) desk.folded[g] = !desk.folded[g]; else { desk.on[g] = t; desk.folded[g] = false; } arrangePanels(); } }, tabs[t])), el("span", { class: "gap" }), button("more", "Panel options", e => menu(e.currentTarget, [...(g === "layers" ? [["Blending Options...", () => layerStyle(), "", !!active()], null] : []), ["Close", () => switchPanel(desk.on[g])], ["Reset panels", resetPanels]]), { class: "icon small" }));
+    box.querySelector(".heads").replaceChildren(...seen.map(t => el("button", { type: "button", role: "tab", "aria-selected": String(desk.on[g] === t), onclick: () => { if (desk.on[g] === t) desk.folded[g] = !desk.folded[g]; else { desk.on[g] = t; desk.folded[g] = false; } arrangePanels(); } }, tabs[t])), el("span", { class: "gap" }), button("more", "Panel options", e => menu(e.currentTarget, [...(g === "layers" ? [["Blending Options...", () => layerStyle(), "", !!active()], null] : g === "letters" ? [["Reset Character", plainStyle], null] : []), ["Close", () => switchPanel(desk.on[g])], ["Reset panels", resetPanels]]), { class: "icon small" }));
     for (const t of Object.keys(tabs)) $(t).hidden = desk.on[g] !== t || desk.folded[g]; if (!desk.folded[g]) DRAW[desk.on[g]]();
   }
   document.querySelector("aside").hidden = !any;
 }
+document.addEventListener("character", () => showPanel("character"));
 document.addEventListener("adjusting", () => showPanel("properties"));
 document.addEventListener("color", () => { if (panelOn("swatches") && !document.querySelector(".picking")) DRAW.swatches(); });
 
@@ -135,5 +121,5 @@ export const adjustMenu = () => [["Solid Color...", async () => { const { solid 
 /** The menu of a layer, at the pointer. */
 export const actions = async at => { const { layerMenu } = await import("./menus.js"); menu(at, layerMenu()); };
 onChange(what => {
-  if (what === "live" || what === "view" || what === "tabs") return; layers(); if (what !== "sel" || !active()) { const at = document.activeElement; if (!($("properties").contains(at) && at.matches("textarea, input[type=range], input[type=number]"))) properties(); } if (panelOn("history")) history();
+  if (what === "live" || what === "view" || what === "tabs") return; layers(); if (what !== "sel" || !active()) { const at = document.activeElement; if (!($("properties").contains(at) && (at.matches("textarea, input[type=range], input[type=number]") || at.closest(".lettering") && $("properties").dataset.for === String(active()?.id)))) properties(); } if (panelOn("history")) history();
 });

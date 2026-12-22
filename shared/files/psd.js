@@ -11,6 +11,8 @@
      mask      { canvas, x, y, outside, on, linked }: opaque where the layer shows. `outside`: whether it shows beyond the canvas.
      children, open    of a group
      text      { text, font, size, color, align, bold, italic, leading, tracking, matrix, runs }, sizes in pixels before `matrix`
+               and, for several styles in one text, styleRuns and paragraphRuns: [{ length, style }], a style with the names of ag-psd.
+               They win over the simple values. Leave them out to write a text with one style.
      paths     [{ open, operation, knots: [{ linked, points: [in x, in y, x, y, out x, out y] }] }] in pixels, with
      paint     { type: "color", color } or a gradient or a pattern, and `line`, the stroke, both as ag-psd names them
      effects, adjustment    as ag-psd names them
@@ -87,8 +89,9 @@ export function rgb(color) {
 
 function textIn(text) {
   const style = { ...text.style, ...text.styleRuns?.[0]?.style }, size = style.fontSize || 12;
+  const words = text.text.replace(/\r\n?|\u0003/g, "\n"), full = (runs, base) => (runs?.length ? runs : [{ length: words.length }]).map(r => ({ length: r.length, style: { ...base, ...r.style } }));
   return {
-    text: text.text.replace(/\r\n?|\u0003/g, "\n"), font: style.font?.name || "", size, color: rgb(style.fillColor),
+    text: words, styleRuns: full(text.styleRuns, text.style), paragraphRuns: full(text.paragraphStyleRuns, text.paragraphStyle), font: style.font?.name || "", size, color: rgb(style.fillColor),
     align: (text.paragraphStyleRuns?.[0]?.style.justification || text.paragraphStyle?.justification || "left").replace("justify-", ""),
     bold: !!style.fauxBold, italic: !!style.fauxItalic, leading: style.autoLeading === false && style.leading ? style.leading : size * 1.2,
     tracking: style.tracking || 0, matrix: text.transform || [1, 0, 0, 1, 0, 0], box: text.shapeType === "box" ? text.boxBounds : null,
@@ -99,7 +102,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function textOut(text, keep) {
   if (keep) {
     const before = textIn(keep), { matrix: m1, ...now } = text, { matrix: m2, ...was } = before;
+    if (!now.styleRuns) { delete was.styleRuns; delete was.paragraphRuns; } // a text from an earlier version, or with one style
     if (same(now, was)) return [{ ...keep, transform: text.matrix }, same(m1, m2)];
+  }
+  if (text.styleRuns) { // several styles in one text
+    const { bounds, boundingBox, textPath, style, paragraphStyle, ...rest } = keep || {}, list = runs => runs.map(r => ({ length: r.length, style: { ...r.style } }));
+    return [{ antiAlias: "smooth", orientation: "horizontal", ...rest, text: text.text, transform: text.matrix, shapeType: text.box ? "box" : "point", ...(text.box ? { boxBounds: text.box } : {}), style: { ...text.styleRuns[0].style }, styleRuns: list(text.styleRuns), paragraphStyle: { ...text.paragraphRuns[0].style }, paragraphStyleRuns: list(text.paragraphRuns) }, false];
   }
   const [r, g, b] = text.color, align = { left: "left", center: "center", right: "right", all: "justify-all" }[text.align] || "left";
   const first = { ...keep?.style, ...keep?.styleRuns?.[0]?.style };

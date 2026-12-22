@@ -35,7 +35,7 @@ Limits:
 
 - Bevel, satin, and pattern effects and color lookup layers stay in a Photoshop file but are not shown.
 - Brightness, vibrance, color balance, and shadows and highlights come close to Photoshop, but their numbers are not the same.
-- A text with several styles gets one style when its words are changed. Photoshop then asks to update the text layer.
+- Text keeps the style of every letter: font, size, leading, kerning, tracking, scale, baseline shift, caps, and lines. Photoshop asks to update a text layer that was changed here. A manual kerning belongs to the letter before the gap. Optical kerning, hyphens at the end of lines, and warped text are not redrawn here. The file keeps them, and Photoshop shows them.
 - Lab, multichannel, and duotone files are refused, with a message about what to do.
 - An AI file saved without "Create PDF Compatible File" is refused. Adobe about this option: https://helpx.adobe.com/illustrator/using/saving-artwork.html
 - The largest picture is 16384 pixels on each side.

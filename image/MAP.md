@@ -13,10 +13,12 @@
 | Layer Style window | `web/styles.js` |
 | Color panel, swatches, Color Picker | `web/color.js` |
 | Properties, Adjustments, History, and Layers panels | `web/panels.js` |
-| Typing on the picture | `web/write.js` |
+| Typing on the picture: cursor, selection, boxes, keys | `web/write.js` |
+| Character and Paragraph panels, text fields in the options bar | `web/typepanel.js` |
+| The style of every letter and paragraph of a text | `web/type.js` |
 | Drawing: blend modes, masks, shadow, glow, outline | `web/render.js` |
 | Layers in memory, open pictures, history, selection | `web/model.js` |
-| Drawing text and shapes, list of fonts | `web/letters.js` |
+| Where every letter stands, drawing text and shapes, list of fonts | `web/letters.js` |
 | Zoom, what is seen, the moving line of a selection | `web/view.js` |
 | Opening, saving, projects, New Document, export, print | `web/files.js` |
 | Writing PDF | `web/pdf.js` |
