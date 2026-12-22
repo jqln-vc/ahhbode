@@ -253,7 +253,7 @@ def thing(source, info, at, x, y, file):
         spot = np.zeros((512, 512), np.float32)
         cv2.circle(spot, (int((px - left) * 512 / (right - left)), int((py - top) * 512 / (bottom - top))), 3, 1.0, -1)
         seen = cv2.resize(part, (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
-        finder = cv2.dnn.readNetFromTFLite(str(models.path("object")))
+        finder = cv2.dnn.readNetFromTFLite(np.frombuffer(models.path("object").read_bytes(), np.uint8))  # OpenCV cannot open a path with other letters on Windows
         finder.setInput(np.dstack([seen, spot]).transpose(2, 0, 1)[None])
         rough = cv2.resize(finder.forward().reshape(512, 512), (right - left, bottom - top), interpolation=cv2.INTER_LINEAR)
         fine = cv2.ximgproc.guidedFilter(guide=part, src=rough, radius=max(4, (bottom - top) // 180), eps=60.0)
