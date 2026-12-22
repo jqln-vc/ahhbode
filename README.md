@@ -1,10 +1,10 @@
-# Creative apps
+# Ahhbode
 
-Apps that run on one's own computer and keep everything there. Each app has its own folder. The shared name is still to be chosen, and nothing in the code depends on the name of this repository.
+Apps that run on one's own computer and keep everything there. Each app has its own folder. Nothing in the code depends on the name of this repository.
 
 | Folder | App | State |
 | --- | --- | --- |
-| [`video`](video/README.md) | Video editor | In use |
+| [`video`](video/README.md) | Ahhbode Video, the video editor | In use |
 | [`vector`](vector/README.md) | Vector drawing, in the manner of Illustrator | Planned |
 | [`image`](image/README.md) | Image editor, in the manner of Photoshop | Planned |
 

@@ -1,4 +1,4 @@
-# Video editor
+# Ahhbode Video
 
 A video editor that runs on one computer and opens in the browser. Cutting, color, sound, silence removal, transcription, and export run locally and use no Claude tokens. The chat sends Claude text from the transcript, not the video, and Claude answers with a short list of edits to apply or discard.
 
