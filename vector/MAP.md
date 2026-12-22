@@ -10,8 +10,9 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 | `pdf_read.py` | PDF and AI into a drawing. What it cannot take apart stays as an unchanged original with a picture |
 | `ai_native.py` | Illustrator's own data, for AI files without a PDF inside |
 | `pdf_write.py` | A drawing into a PDF or AI: layers, inks, gradients, fonts, crop marks |
-| `pdf_fonts.py`, `inside_text.py` | Fonts inside an opened file, and new words set in them |
-| `fonts.py` | Fonts of the computer, and how letters are placed |
+| `words.py` | Text objects: what their fields mean (first lines), and what is shown of them |
+| `pdf_fonts.py` | Fonts inside an opened file |
+| `../shared/text` | Sets text, for the image app too: `engine.py` (lines, justification, frames, paths; its first lines name every value), `fonts.py` (fonts of the computer), `hyphen.py` (dividing words) |
 | `colors.py`, `color_mode.py` | Color spaces of PDF files, and RGB to CMYK or gray with the print profile |
 | `svg_write.py` | SVG |
 | `tracing.py` | Image Trace: scans, artwork, and photographs into shapes |
@@ -29,7 +30,9 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 | `paths.js` | Tools and commands that cut, join, and smooth paths |
 | `tracing.js` | Image Trace: the panel, and the group that remembers its picture and settings |
 | `brushes.js` | Brushes: how a path becomes a painted shape (`inkOf`), and the panel. `finished` gives the drawing for files |
-| `actions.js` | What happens to selected objects, and text |
+| `actions.js` | What happens to selected objects |
+| `type.js` | Text: looks of letters and paragraphs (`setLetter`, `setPara`), writing on the page. Every change goes through `retypeAll` |
+| `typeset.js` | Text in shapes, on paths, in linked frames, Touch Type, styles, glyphs, Find and Replace, and the rows of the Character and Paragraph panels |
 | `frame.js` | Everything around the drawing: menus with their keys (`MENUS`), tool strip (`TOOLBOX`), tabs of open drawings, workspaces (`SPACES`), docked panels, rulers, guides, status line |
 | `panels.js` | What is in each panel (`DOCK`), and the control bar |
 | `dialogs.js` | Dialogs with fields (`formDialog`): move, rotate, reflect, scale, exact shapes, new document, document setup, list of keys |
@@ -46,5 +49,6 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 - A new tool: an entry in `TOOLS`, a place in `TOOLBOX` in `frame.js` with its key, one line in `HELP`.
 - A new panel: an entry in `DOCK` in `panels.js`, and its place in `HOME_OF` in `frame.js`.
 - Which panels a workspace shows: `SPACES` in `frame.js`.
-- Writing on the page: a hidden text box takes the keys, and `drawCaret` in `actions.js` draws the mark over the letters. Python says where it can stand (`lines`).
+- Writing on the page: a hidden text box takes the keys, and `drawCaret` in `type.js` draws the mark over the letters. Python says where it can stand (`lines`).
+- A new value for letters or paragraphs: its name in `LETTER` or `PARAGRAPH` of `../shared/text/engine.py`, and a field in `characterRows` or `paragraphRows` in `typeset.js`.
 - New document sizes: `PRESETS` in `dialogs.js`.

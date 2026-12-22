@@ -12,10 +12,11 @@ from fontTools.ttLib import TTFont
 from PIL import Image
 from pikepdf import Array, Dictionary, Name, String
 
-import fonts
+import words
 from color_mode import Inks
 from pdf_read import nums, path_words
 from shapes import ONE, box_of, inverse, moved, mul, rect
+from text import engine
 
 BLEND = {v: "/" + k for k, v in __import__("pdf_read").BLEND.items()}
 MARK = 14.17  # crop marks are 5 mm long and stand 3 mm away from the page or its bleed
@@ -40,6 +41,12 @@ def bounds(node):
     return box_of(moved([rect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad)], node["m"]))
 
 
+def every(nodes):
+    for node in nodes:
+        yield node
+        yield from every(node.get("children", ()))
+
+
 class Writer:
     def __init__(self, drawing, keep, mode=None, marks=False, bleed=False):
         self.drawing, self.keep, self.marks, self.use_bleed = drawing, keep, marks, bleed
@@ -50,6 +57,7 @@ class Writer:
         path = keep / "originals.pdf"
         self.originals = pikepdf.open(io.BytesIO(path.read_bytes())) if path.exists() else None
         self.notes = set()
+        self.texts, self.laid = {n["id"]: n for n in every(drawing["layers"]) if n["type"] == "text"}, {}
 
     def named(self, kind, letter, key, make):
         """The short name of a shared part of the file, made on first use."""
@@ -238,60 +246,91 @@ class Writer:
     # ---- text
 
     def text(self, node, m):
-        fill, stroke = node.get("fill"), node.get("stroke")
-        if not (fill or stroke):
-            return ""
-        words = "q " + self.look(node, node.get("fillOpacity", 1), node.get("strokeOpacity", 1))
-        words += self.color(fill, False, m, node) if fill else ""
-        words += self.color(stroke, True, m, node) + self.pen(node) if stroke else ""
-        full, size = mul(node["m"], m), node["size"]
-        start = lambda x, y: nums((full[0], full[1], -full[2], -full[3], full[0] * x + full[2] * y + full[4], full[1] * x + full[3] * y + full[5])) + " Tm "
-        out = [f"BT {2 if fill and stroke else 0 if fill else 1} Tr "]
-        if node.get("codes") and self.originals:
+        look = "q " + self.look(node, node.get("fillOpacity", 1), node.get("strokeOpacity", 1))
+        full = mul(node["m"], m)
+        if node.get("codes") and self.originals:  # the letters of an opened file, untouched
+            fill, stroke, size = node.get("fill"), node.get("stroke"), node["size"]
+            if not (fill or stroke):
+                return ""
+            look += (self.color(fill, False, m, node) if fill else "") + (self.color(stroke, True, m, node) + self.pen(node) if stroke else "")
             key = node["font"]["inside"]
-            name = self.named("Font", "T", ("inside", key), lambda: self.pdf.copy_foreign(self.originals.Root.AhhFonts["/" + key]))
-            out.append(f"{name} {nums([size])} Tf ")
-            out += [start(run[0] * size, run[2] * size if len(run) > 2 else 0) + f"<{run[1]}> Tj " for run in node["codes"]]
-        else:
-            key = node["font"]["key"]
-            if fonts.LIST[key]["locked"]:
-                self.notes.add(f"The font {fonts.LIST[key]['family']} does not allow use inside files. Its text was saved as shapes")
-                return self.path({**node, "type": "path", "shape": moved(fonts.draw(node)["parts"], node["m"]), "rule": "nonzero"}, m)
-            used = self.used.setdefault(key, {})
-            name = self.named("Font", "T", ("own", key), lambda: self.fonts_out.setdefault(key, self.pdf.make_indirect(Dictionary())))
-            out.append(f"{name} {nums([size])} Tf ")
-            for line in fonts.lay_out(node):
-                x, codes, end = None, "", 0
-                for glyph, _, place, letters, up in line["glyphs"]:
-                    if letters or glyph not in used:
-                        used[glyph] = used.get(glyph) or letters
-                    if x is None or abs(place - end) > .002 * size or up:
-                        if codes:
-                            out.append(start(line["x"] + x, line["y"]) + f"<{codes}> Tj ")
-                        x, codes = place, ""
-                        if up:
-                            out.append(start(line["x"] + place, line["y"] - up) + f"<{glyph:04x}> Tj ")
-                            x = None
-                            continue
-                    codes += f"{glyph:04x}"
-                    end = place + self.advance(key, glyph) * size
-                if codes:
-                    out.append(start(line["x"] + x, line["y"]) + f"<{codes}> Tj ")
-        return words + "".join(out) + "ET Q"
+            out = [f"BT {2 if fill and stroke else 0 if fill else 1} Tr {self.own_font(key)} {nums([size])} Tf "]
+            out += [nums(mul((1, 0, 0, -1, run[0] * size, run[2] * size if len(run) > 2 else 0), full)) + f" Tm <{run[1]}> Tj " for run in node["codes"]]
+            return look + "".join(out) + "ET Q"
+        head = self.texts.get(node.get("from"), node)
+        if head["id"] not in self.laid:
+            self.laid[head["id"]] = words.lay_out(head, self.keep, [self.texts[i] for i in head.get("next") or [] if i in self.texts])[0]
+        laid = self.laid[head["id"]]
+        number = 0 if head is node else [i for i in head["next"] if i in self.texts].index(node["id"]) + 1
+        locked = {f.info["family"] for f in laid["faces"] if f.kind == "own" and f.info["locked"]}
+        if locked:
+            self.notes.add(f"The font {', '.join(sorted(locked))} does not allow use inside files. Its text was saved as shapes")
+        out, now, bars = [], None, {}
+        for bar in laid["bars"]:
+            if bar["frame"] == number:
+                bars.setdefault(bar["style"], []).append(bar["p"])
+        for style in dict.fromkeys([g["style"] for g in laid["glyphs"] if g["frame"] == number]):
+            s = laid["styles"][style]
+            fill, stroke = s["fill"] or node.get("fill"), s["stroke"] or node.get("stroke")
+            bold = s["fontSize"] * words.BOLD if s["fauxBold"] and fill and not stroke else 0
+            if not (fill or stroke):
+                continue
+            pen = {**node, "width": s["strokeWidth"] or node.get("width", 1)}
+            color = (self.color(fill, False, m, node) if fill else "") + (self.color(stroke, True, m, node) + self.pen(pen) if stroke else self.color(fill, True, m, node) + self.pen({"width": bold, "join": "round"}) if bold else "")
+            glyphs = [g for g in laid["glyphs"] if g["frame"] == number and g["style"] == style]
+            if locked:
+                parts = [p for piece in engine.pieces({**laid, "bars": [], "glyphs": glyphs}) for p in piece["parts"]]
+                out.append(color + path_words(moved(parts, full)) + ("B " if fill and (stroke or bold) else "f " if fill else "S "))
+            else:
+                out.append(color + f"BT {2 if fill and (stroke or bold) else 0 if fill else 1} Tr " + self.letters(glyphs, laid["faces"], full) + "ET ")
+            if bars.get(style):
+                out.append(path_words(moved([{"closed": True, "p": [[*q] * 3 for q in bar]} for bar in bars[style]], full)) + ("f " if fill else "S "))
+        return look + "".join(out) + "Q" if out else ""
 
-    @staticmethod
-    def advance(key, glyph):
-        font, _, em = fonts.load(key)
-        return font["hmtx"][font.getGlyphName(glyph)][0] / em
+    def own_font(self, key):
+        return self.named("Font", "T", ("inside", key), lambda: self.pdf.copy_foreign(self.originals.Root.AhhFonts["/" + key]))
+
+    def letters(self, glyphs, faces, full):
+        """Glyphs that follow each other at their usual distance are one piece."""
+        out, codes, at_, last, font = [], "", None, None, None
+        for g in glyphs:
+            face, (a, b, c, d, x, y) = faces[g["face"]], g["m"]
+            if g["glyph"] is None:
+                continue
+            size = math.hypot(c, d) or 1
+            joined = last and last[0] is face and max(abs(p - q) for p, q in zip(last[1], (a, b, c, d))) < 1e-6 * size and math.dist(at_, (x, y)) < .002 * size
+            if not joined:
+                if codes:
+                    out.append(f"<{codes}> Tj ")
+                if font != (face.id, round(size, 3)):
+                    font = face.id, round(size, 3)
+                    if face.kind == "own":
+                        self.used.setdefault(face.id, {})
+                        name = self.named("Font", "T", ("own", face.id), lambda: self.fonts_out.setdefault(face.id, (self.pdf.make_indirect(Dictionary()), face))[0])
+                    else:
+                        name = self.own_font(face.key)
+                    out.append(f"{name} {nums([font[1]])} Tf ")
+                out.append(nums(mul((a / size, b / size, c / size, d / size, x, y), full)) + " Tm ")
+                codes = ""
+            if face.kind == "own":
+                used = self.used[face.id]
+                used[g["glyph"]] = used.get(g["glyph"]) or g["text"].replace("\u00ad", "-")
+                codes += f"{g['glyph']:04x}"
+                wide = face.width(g["glyph"])
+            else:
+                codes += f"{g['glyph']:0{4 if face.wide else 2}x}"
+                wide = face.advance(g["glyph"])
+            last, at_ = (face, (a, b, c, d)), (x + a * wide, y + b * wide)
+        return "".join(out) + (f"<{codes}> Tj " if codes else "")
 
     def finish_fonts(self):
         """Put the used letters of each font into the file."""
-        for key, holder in self.fonts_out.items():
-            info, used = fonts.LIST[key], self.used[key]
+        for key, (holder, face) in self.fonts_out.items():
+            info, used = face.info, self.used[key]
             font = TTFont(info["path"], fontNumber=info["number"])
             if "fvar" in font:
                 from fontTools.varLib import instancer
-                font = instancer.instantiateVariableFont(font, {a.axisTag: a.defaultValue for a in font["fvar"].axes})
+                font = instancer.instantiateVariableFont(font, {a.axisTag: face.axes.get(a.axisTag, a.defaultValue) for a in font["fvar"].axes})
             options = subset.Options(retain_gids=True, notdef_outline=True, layout_features=[], name_IDs=[], hinting=False, drop_tables=["FFTM", "GSUB", "GPOS", "GDEF", "kern", "DSIG", "SVG ", "COLR", "CPAL", "CBDT", "CBLC", "sbix", "STAT", "avar", "MVAR", "HVAR", "meta", "BASE", "JSTF", "MATH", "vhea", "vmtx", "VORG"])
             cut = subset.Subsetter(options)
             cut.populate(gids=[0, *used])

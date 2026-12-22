@@ -29,7 +29,7 @@ function arrange(parent, nodes, seen) {
   for (const node of nodes) {
     seen.add(node.id);
     let m = made.get(node.id); if (m && node.type === "path" && !node.brush !== (m.item.tagName === "path")) { m.item.remove(); m = null; }
-    if (!m) { m = { node: null, item: svg({ path: node.brush ? "g" : "path", text: "path", image: "image" }[node.type] || "g", { "data-id": node.id }) }; made.set(node.id, m); }
+    if (!m) { m = { node: null, item: svg({ path: node.brush ? "g" : "path", image: "image" }[node.type] || "g", { "data-id": node.id }) }; made.set(node.id, m); }
     if (m.node !== node) { dress(m.item, node); m.node = node; if (node.children) inner.push([m.item, node.children]); }
     else if (node.children) for (const n of walk(node.children)) seen.add(n.id);
     if (m.item !== spot) parent.insertBefore(m.item, spot); else spot = spot.nextSibling;
@@ -63,7 +63,8 @@ function dress(item, n) {
     if (!item.firstChild) item.append(svg("path"), svg("path")); const [body, ink] = item.childNodes, paint2 = n.stroke ? color(n, "stroke") : "none";
     put(body, { d: pathData(n.shape), fill: color(n, "fill"), "fill-rule": n.rule || null, "fill-opacity": n.fillOpacity ?? null }); return put(ink, { d: n.stroke ? pathData(inkOf(n)) : "M0 0", fill: paint2, "fill-rule": n.brush.kind === "art" ? "evenodd" : "nonzero", "fill-opacity": n.strokeOpacity ?? null });
   }
-  put(item, { d: n.type === "text" ? n.d || "M0 0" : pathData(n.shape), transform: n.type === "text" ? matrix(n.m) : null, fill: color(n, "fill", n.type === "text" && n.m), stroke: color(n, "stroke", n.type === "text" && n.m),
+  if (n.type === "text") dressText(item, n);
+  put(item, { d: n.type === "text" ? null : pathData(n.shape), transform: n.type === "text" ? matrix(n.m) : null, fill: color(n, "fill", n.type === "text" && n.m), stroke: color(n, "stroke", n.type === "text" && n.m),
     "fill-rule": n.rule || null, "fill-opacity": n.fillOpacity ?? null, "stroke-opacity": n.strokeOpacity ?? null, "stroke-width": n.stroke ? n.width || 1 : null, "stroke-linecap": n.cap || null, "stroke-linejoin": n.join || null,
     "stroke-miterlimit": n.stroke ? n.miter || 10 : null, "stroke-dasharray": n.stroke && n.dash?.length ? n.dash.join(" ") : null });
   if (n.type === "text" && !n.locked) item.setAttribute("pointer-events", "bounding-box");
@@ -97,7 +98,7 @@ let showLines = true;
 /* ---- selection, points, and guides over the drawing ---- */
 const toScreen = (x, y) => [x * view.z + view.x, y * view.z + view.y];
 const outline = (shape, cls, m) => svg("path", { d: pathData(moveShape(shape, m ? mul(m, [view.z, 0, 0, view.z, view.x, view.y]) : [view.z, 0, 0, view.z, view.x, view.y])), class: cls });
-function shapesIn(node) { return node.children ? [...(node.clip ? [node.clip.shape] : []), ...node.children.slice(0, 200).flatMap(shapesIn)] : [node.type === "path" ? node.shape : boxShape(node.type === "image" ? [0, 0, node.w, node.h] : node.box || [0, 0, 1, 1], node.m)]; }
+function shapesIn(node) { return node.children ? [...(node.clip ? [node.clip.shape] : []), ...node.children.slice(0, 200).flatMap(shapesIn)] : [node.type === "path" ? node.shape : node.area ? moveShape(node.area, node.m) : node.along ? moveShape(node.along.path, node.m) : boxShape(node.type === "image" ? [0, 0, node.w, node.h] : node.box || [0, 0, 1, 1], node.m)]; }
 const GRIPS = [[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1], [.5, 1], [0, 1], [0, .5]];
 function drawOver() {
   const out = [], nodes = picked();
@@ -128,7 +129,7 @@ function drawOver() {
   if (tool === "page") { const b = board(), [x, y] = toScreen(b.x, b.y), w = b.w * view.z, h = b.h * view.z;
     out.push(svg("rect", { x, y, width: w, height: h, class: "pageframe" }), ...[[1, .5], [1, 1], [.5, 1]].map(([gx, gy]) => svg("rect", { x: x + w * gx - 6, y: y + h * gy - 6, width: 12, height: 12, rx: 3, class: "grip", "data-page": `${gx},${gy}` }))); }
   for (const [way, v] of guides) { const p = toScreen(v, v); out.push(svg("line", way === "x" ? { x1: p[0], x2: p[0], y1: 0, y2: 9999, class: "guide" } : { x1: 0, x2: 9999, y1: p[1], y2: p[1], class: "guide" })); }
-  if (typing) out.push(...drawCaret());
+  out.push(...typeOver(nodes)); if (typing) out.push(...drawCaret());
   if (extra) out.push(...extra());
   $("over").replaceChildren(...out);
 }

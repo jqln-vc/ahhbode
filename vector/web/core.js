@@ -148,6 +148,7 @@ const newLayer = (name, children = []) => ({ id: newId(), type: "layer", name, v
 let past = [], future = [], saveTimer = 0, saving = null, dirty = false, lastLabel = "", lastTime = 0;
 /** Take over a changed drawing. Changes with the same label within a moment count as one step. */
 function commit(next, label = "", before = doc) {
+  next = mendThreads(next, before);
   if (next === before) { doc = next; return draw(); }
   if (!(label && label === lastLabel && Date.now() - lastTime < 900 && past.length)) { past.push({ doc: before, sel: [...sel] }); if (past.length > 200) past.shift(); }
   lastLabel = label; lastTime = Date.now(); future = []; doc = next; changed(); draw();

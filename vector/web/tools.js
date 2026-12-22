@@ -13,7 +13,7 @@ let lastPick = "select";
 function setTool(name) {
   if (name !== "pen") pen = null; if (name !== "curvature" && bow) endBow(); builder = null;
   if (!POINT_TOOLS.includes(name)) points.clear(); if (name !== tool) pivot = null; if (name === "select" || name === "points") lastPick = name;
-  stopTyping(); extra = null; guides = []; tool = name;
+  stopTyping(); touched = null; extra = null; guides = []; tool = name;
   if (POINT_TOOLS.includes(name)) { const only = [...sel].flatMap(id => [...walk([find(id).node])].filter(n => n.type === "path").map(n => n.id)); if (only.length && only.length < 60) { sel.clear(); only.forEach(id => sel.add(id)); } }
   $("canvas").dataset.tool = name; draw();
 }
@@ -102,6 +102,7 @@ function rounding([rx, ry]) {
 const TOOLS = {
   select: {
     down(p, e) {
+      const port = e.target.dataset?.port, ride = e.target.dataset?.ride; if (port) return portClick(port); if (ride) return riding(ride, p);
       const grip = e.target.dataset?.grip, round = e.target.dataset?.round, pulled = e.target.dataset?.guide;
       if (pulled != null) return pullGuide(doc.guides[pulled][0], +pulled, e); if (round) return rounding(round.split(",").map(Number));
       if (grip) return grip === "turn" ? turning(p) : stretching(p, grip.split(",").map(Number));
@@ -170,18 +171,6 @@ const TOOLS = {
       extra = () => [outline([{ closed: false, p: [[...a], corner(p[0], p[1])] }], "soon"), ...(ends ? [svg("circle", { cx: toScreen(...p)[0], cy: toScreen(...p)[1], r: 9, class: "soon" })] : [])]; drawOver();
     },
   },
-  text: {
-    twice(p) { if (typing) wordAt(letterAt(p)); },
-    down(p, e) {
-      const id = hit(e); if (id && find(id).node.type === "text") { sel.clear(); sel.add(id); draw();
-        if (typing === id) { const a = letterAt(p); $("typing").focus(); markLetters(a, a); return { move(q) { markLetters(a, letterAt(q)); } }; }
-        startTyping(id, p); return; }
-      if (typing) return stopTyping();
-      collectMarks(); const from = snapPoint(p, e);
-      return { move(q) { const b = [Math.min(from[0], q[0]), Math.min(from[1], q[1]), Math.max(from[0], q[0]), Math.max(from[1], q[1])]; extra = () => [outline(boxShape(b, ONE), "marquee")]; drawOver(); },
-        up(q, moved) { extra = null; guides = []; const wide = Math.abs(q[0] - from[0]), size = textStyle.size; moved && wide > 10 ? newText(Math.min(from[0], q[0]), Math.min(from[1], q[1]) + size, wide) : newText(from[0], from[1]); } };
-    },
-  },
   gradient: {
     down(p) {
       const before = doc, ids = new Set(picked().filter(n => n.type === "path" || n.type === "text").map(n => n.id));
@@ -191,7 +180,7 @@ const TOOLS = {
     },
   },
   dropper: {
-    down(p, e) { const id = hit(e), n = id && find(id).node; if (!n || n.type === "image") return; const look = { fill: n.fill, stroke: n.stroke, width: n.width || 1, cap: n.cap, join: n.join, dash: n.dash, brush: n.brush };
+    down(p, e) { const id = hit(e), n = id && find(id).node; if (!n || n.type === "image") return; if (n.type === "text" && takeType(n)) return; const look = { fill: n.fill, stroke: n.stroke, width: n.width || 1, cap: n.cap, join: n.join, dash: n.dash, brush: n.brush };
       Object.assign(style, { fill: n.fill, stroke: n.stroke, width: n.width || style.width }); if (sel.size) restyle(look); else draw(); },
   },
   addpoint: { down(p, e) { for (const n of picked()) if (n.type === "path") { const c = closest(n.shape, p); if (c.d * view.z < 8) { points.clear(); points.add(`${n.id}:${c.s}:${c.i + 1}`); return commit(patched(new Set([n.id]), x => reshape(x, splitAt(x.shape, c)))); } } const id = hit(e), n = id && find(id).node; if (n?.type === "path") { choose([id]); adoptStyle(); draw(); } } },
@@ -259,17 +248,18 @@ function moving(from, copy) {
   }, up(p, moved) { guides = []; if (moved) commit(doc, "", origin); else draw(); } };
 }
 function stretching(from, [gx, gy]) {
-  const before = doc, ids = new Set(sel), b = pickedBox(), nodes = picked(), keepShape = nodes.every(n => n.type === "text" || n.type === "image"), frameText = nodes.length === 1 && nodes[0].type === "text" && gy === .5 && !nodes[0].m[1] ? nodes[0] : null;
+  let pulled = null;
+  const before = doc, ids = new Set(sel), b = pickedBox(), nodes = picked(), keepShape = nodes.every(n => n.type === "text" || n.type === "image"), one = nodes.length === 1 && nodes[0].type === "text" && !nodes[0].m[1] && !nodes[0].area && !nodes[0].along ? nodes[0] : null, frameText = one && (one.height ? one : gy === .5 ? one : null);
   collectMarks(ids);
   return { move(p, e) {
     p = snapPoint(p, e);
-    if (frameText) { const w = Math.max(20, (gx === 1 ? p[0] - b[0] : b[2] - p[0]) / scaleOf(frameText.m)); extra = () => [outline(boxShape(gx === 1 ? [b[0], b[1], p[0], b[3]] : [p[0], b[1], b[2], b[3]], ONE), "marquee")]; frameText.next = w; return drawOver(); }
+    if (frameText) { const q = [gx === 0 ? Math.min(p[0], b[2] - 6) : b[0], gy === 0 ? Math.min(p[1], b[3] - 6) : b[1], gx === 1 ? Math.max(p[0], b[0] + 6) : b[2], gy === 1 ? Math.max(p[1], b[1] + 6) : b[3]]; extra = () => [outline(boxShape(q, ONE), "marquee")]; pulled = q; return drawOver(); }
     const w = b[2] - b[0], h = b[3] - b[1], mid = e.altKey, ox = mid ? (b[0] + b[2]) / 2 : gx === 0 ? b[2] : b[0], oy = mid ? (b[1] + b[3]) / 2 : gy === 0 ? b[3] : b[1];
     let sx = gx === .5 || !w ? 1 : (p[0] - ox) / ((gx === 0 ? b[0] : b[2]) - ox), sy = gy === .5 || !h ? 1 : (p[1] - oy) / ((gy === 0 ? b[1] : b[3]) - oy);
     if (gx !== .5 && gy !== .5 && e.shiftKey !== keepShape) { const s = Math.max(Math.abs(sx), Math.abs(sy)); sx = s * Math.sign(sx || 1); sy = s * Math.sign(sy || 1); }
     if (Math.abs(sx) < .002) sx = .002; if (Math.abs(sy) < .002) sy = .002;
     const m = around([sx, 0, 0, sy, 0, 0], ox, oy); doc = patched(ids, n => moveNode(n, m), before); again = { m }; draw();
-  }, up(p, moved) { guides = []; extra = null; if (frameText) { const w = frameText.next; delete frameText.next; if (w) retype(frameText.id, { wrap: r3(w), ...(gx === 0 ? { m: [...frameText.m.slice(0, 4), p[0], frameText.m[5]] } : !frameText.wrap ? { m: [...frameText.m.slice(0, 4), b[0], frameText.m[5]] } : {}) }); return draw(); } if (moved) commit(doc, "", before); } };
+  }, up(p, moved) { guides = []; extra = null; if (frameText) { if (pulled) pullFrame(frameText, pulled, b, gx); return draw(); } if (moved) commit(doc, "", before); } };
 }
 function turning(from) {
   const before = doc, ids = new Set(sel), b = pickedBox(), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, start = Math.atan2(from[1] - cy, from[0] - cx);
@@ -344,7 +334,7 @@ function startPointer() {
     const start = [e.clientX, e.clientY];
     if (space || e.button === 1 || tool === "hand") { const v = { ...view }; fingers = { pan: true, start, v }; return e.preventDefault(); }
     if (tool === "zoom") { const r = c.getBoundingClientRect(); return zoomTo(view.z * (e.altKey ? .5 : 2), e.clientX - r.left, e.clientY - r.top); }
-    if (typing && tool !== "text") stopTyping();
+    if (typing && !["text", "areatype", "pathtype"].includes(tool)) stopTyping();
     let now = tool; if ((e.ctrlKey || e.metaKey) && !["select", "points"].includes(tool)) { now = lastPick; pen = null; extra = null; } fingers = { start, moved: false, now };
     const act = TOOLS[now].down?.(toWorld(e), e); if (fingers) fingers.act = act;
   });

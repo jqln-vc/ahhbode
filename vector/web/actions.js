@@ -6,8 +6,8 @@ function choose(ids) { sel.clear(); for (const i of ids) sel.add(i); points.clea
 /** Look of the selected objects: fill, stroke, width, opacity, and so on. Groups pass it on to what is in them. */
 function restyle(patch, label) {
   for (const k of ["fill", "stroke", "width", "cap", "join"]) if (k in patch) style[k] = patch[k];
-  if (!sel.size) return draw();
-  const own = "opacity" in patch || "blend" in patch, dress = n => n.children ? own ? { ...n, ...patch } : { ...n, children: n.children.map(dress) } : n.type === "image" && !own ? n : place({ ...n, ...patch, ...(patch.stroke && !n.width ? { width: style.width, cap: style.cap, join: style.join } : {}) }, patch);
+  if (!sel.size) return draw(); if (paintLetters(patch)) return;
+  const own = "opacity" in patch || "blend" in patch, dress = n => n.type === "text" && !own ? plainLetters(place({ ...n, ...patch, ...(patch.stroke && !n.width ? { width: style.width } : {}) }, patch), patch) : n.children ? own ? { ...n, ...patch } : { ...n, children: n.children.map(dress) } : n.type === "image" && !own ? n : place({ ...n, ...patch, ...(patch.stroke && !n.width ? { width: style.width, cap: style.cap, join: style.join } : {}) }, patch);
   commit(patched(sel, dress), label);
 }
 /** A gradient chosen in the panel is laid across each object. */
@@ -130,17 +130,6 @@ function letterShapes(shape, each) {
   for (const x of [...all].sort((p, q) => size(q.b) - size(p.b))) { const home = out.find(o => o.b[0] <= x.b[0] && o.b[1] <= x.b[1] && o.b[2] >= x.b[2] && o.b[3] >= x.b[3] && size(o.b) > size(x.b)); home ? home.parts.push(x.s) : out.push({ b: x.b, parts: [x.s] }); }
   return out.sort((p, q) => all.findIndex(x => x.s === p.parts[0]) - all.findIndex(x => x.s === q.parts[0])).map(o => o.parts);
 }
-const textToShapes = attempt(async () => {
-  const texts = picked().flatMap(n => [...walk([n])]).filter(n => n.type === "text"); if (!texts.length) return note("Choose a text first.");
-  const made = new Map();
-  for (const n of texts) {
-    const { parts } = n.codes ? await api("letters", { d: n.d }) : await api("text", { ...n, key });
-    const { text, font, size, m, d, box, codes, wrap, align: _, tracking, leading, id, ...look } = n;
-    made.set(id, { id: newId(), type: "group", name: text.slice(0, 40), opacity: n.opacity ?? 1, blend: n.blend, children: letterShapes(moveShape(parts, m)).map(shape => ({ ...look, id: newId(), type: "path", opacity: 1, blend: undefined, shape })) });
-  }
-  commit(withLayers(remap(doc.layers, n => made.get(n.id) || n))); choose([...made.values()].map(n => n.id)); draw(); note("The letters are shapes now. Double-click one to change its points.");
-});
-
 let clipboard = [], clipboardFrom = null;
 let clipboardText = "Ahhbode Vector";
 /** Objects also go to the other apps, as SVG text in points from the top left of the artboard. */
@@ -162,66 +151,3 @@ function chooseAll() { choose((inside && find(inside) ? find(inside).node.childr
 function nudge(dx, dy, copy) {
   if (copy && sel.size && !points.size) return commit(transform(shift(dx, dy), true));
   if (points.size && tool === "points") return commit(editPoints(a => a.map((v, i) => v + (i % 2 ? dy : dx))), "nudge"); if (sel.size) commit(patched(sel, n => moveNode(n, shift(dx, dy))), "nudge"); }
-
-/* ---- text ---- */
-const textStyle = { font: null, size: 12, align: "left", tracking: 0, leading: 1.2 };
-let typing = null, turns = new Map(), caretLines = []; // where the writing mark can stand, line by line, in the space of the text
-/** Change words, font, or spacing. The helper draws the letters, so the page and the saved file always match. */
-const retype = attempt(async (id, patch) => {
-  const n = find(id)?.node; if (!n) return;
-  const turnNow = (turns.get(id) || 0) + 1; turns.set(id, turnNow);
-  const want = { ...n, ...patch }; if (patch.font) delete want.codes;
-  pending.set(id, { ...(pending.get(id) || {}), ...patch });
-  const r = await api("text", { ...want, ...pending.get(id), key });
-  const now = find(id)?.node; if (turns.get(id) !== turnNow || !now) return;
-  const all = pending.get(id); pending.delete(id);
-  if (typing === id) caretLines = r.lines;
-  const next = { ...now, ...all, d: r.d, box: r.box }; delete next.codes; if (r.codes) next.codes = r.codes; else next.font = r.font || next.font;
-  commit(patched(new Set([id]), () => next), "text" + id); moveTyping();
-  if (r.lost) note(`The font in the file does not have "${r.lost}". This text now uses ${next.font.name}.`); else if (r.missing) note("This font does not have some of these letters.");
-});
-const pending = new Map();
-const newText = attempt(async (x, y, wrap) => {
-  if (!textStyle.font) textStyle.font = { key: fontList.usual };
-  const node = { id: newId(), type: "text", text: "", size: textStyle.size, font: { ...textStyle.font }, align: textStyle.align, tracking: textStyle.tracking, leading: textStyle.leading, m: shift(r3(x), r3(y)), fill: black(), stroke: null, opacity: 1, d: "", box: [0, -textStyle.size, wrap || 4, textStyle.size * .3], ...(wrap ? { wrap: r3(wrap) } : {}) };
-  commit(withNew([node])); choose([node.id]); startTyping(node.id);
-});
-/** Write in the page itself. A hidden text box takes the keys, and the marks are drawn over the letters. With a place, the mark goes there. */
-async function startTyping(id, p) {
-  stopTyping(); typing = id; choose([id]); caretLines = [];
-  const n = find(id).node, t = $("typing"); t.value = n.text; t.hidden = false; moveTyping(); t.focus(); t.setSelectionRange(n.text.length, n.text.length); draw();
-  const r = await api("text", { ...n, key }).catch(() => null); if (typing !== id || !r) return;
-  if (!caretLines.length) caretLines = r.lines; if (p) { const i = letterAt(p); t.setSelectionRange(i, i); } drawOver(); moveTyping();
-}
-/** The line and the place in it of a letter, counted from the start of the text. */
-function caretOf(i) {
-  let line = 0; while (line < caretLines.length - 1 && i >= caretLines[line].x.length) i -= caretLines[line++].x.length;
-  const l = caretLines[line]; return l ? { line, i: Math.min(i, l.x.length - 1), x: l.x[Math.min(i, l.x.length - 1)], y: l.y } : { line: 0, i: 0, x: 0, y: 0 };
-}
-const lineStart = line => caretLines.slice(0, line).reduce((n, l) => n + l.x.length, 0);
-const nearestIn = (line, x) => { const l = caretLines[line].x; return lineStart(line) + l.reduce((best, v, i) => Math.abs(v - x) < Math.abs(l[best] - x) ? i : best, 0); };
-function letterAt(p) {
-  const n = find(typing)?.node; if (!n || !caretLines.length) return 0; const [x, y] = at(inverse(n.m), ...p), step = n.size * (n.leading || 1.2);
-  return nearestIn(clamp(Math.floor((y + step * .75) / step), 0, caretLines.length - 1), x);
-}
-/** Select from one letter to another. The mark stays at the second. */
-function markLetters(a, b) { $("typing").setSelectionRange(Math.min(a, b), Math.max(a, b), b < a ? "backward" : "forward"); drawOver(); moveTyping(); }
-function wordAt(i) { const v = $("typing").value; let a = i, b = i; const letter = c => c && /[\p{L}\p{N}\p{M}'’_-]/u.test(c); while (letter(v[a - 1])) a--; while (letter(v[b])) b++; markLetters(a, b === a ? Math.min(b + 1, v.length) : b); }
-/** Keys that move by lines: the hidden box does not know where the lines break. */
-function lineKey(e) {
-  const t = $("typing"), way = t.selectionDirection === "backward", head = way ? t.selectionStart : t.selectionEnd, tail = way ? t.selectionEnd : t.selectionStart, now = caretOf(head); if (!caretLines.length) return false;
-  let to; if (e.key === "Home") to = lineStart(now.line); else if (e.key === "End") to = lineStart(now.line) + caretLines[now.line].x.length - 1;
-  else { const line = now.line + (e.key === "ArrowUp" ? -1 : 1); to = line < 0 ? 0 : line >= caretLines.length ? t.value.length : nearestIn(line, now.x); }
-  markLetters(e.shiftKey ? tail : to, to); return true;
-}
-function drawCaret() {
-  const n = find(typing)?.node, t = $("typing"); if (!n || !caretLines.length) return [];
-  const corner = (x, y) => toScreen(...at(n.m, x, y)).map(v => v.toFixed(1)).join(","), up = n.size * .82, low = n.size * .24, a = caretOf(t.selectionStart), b = caretOf(t.selectionEnd);
-  if (t.selectionStart === t.selectionEnd) return [svg("path", { d: `M${corner(a.x, a.y - up)}L${corner(a.x, a.y + low)}`, class: "caret" })];
-  return caretLines.slice(a.line, b.line + 1).map((l, i) => { const x0 = i ? l.x[0] : a.x, x1 = a.line + i === b.line ? b.x : l.x[l.x.length - 1] + n.size * .15; return svg("path", { d: `M${corner(x0, l.y - up)}L${corner(x1, l.y - up)}L${corner(x1, l.y + low)}L${corner(x0, l.y + low)}Z`, class: "marked" }); });
-}
-function moveTyping() { if (!typing) return; const n = find(typing)?.node; if (!n) return stopTyping(); const c = caretOf($("typing").selectionEnd), [x, y] = toScreen(...at(n.m, c.x, c.y)), r = $("stage").getBoundingClientRect(), t = $("typing"); t.style.left = clamp(x, 0, r.width - 20) + "px"; t.style.top = clamp(y - 14, 0, r.height - 20) + "px"; }
-function stopTyping() {
-  if (!typing) return; const id = typing; typing = null; $("typing").hidden = true;
-  if (!$("typing").value.trim() && find(id)) { choose([]); commit(withLayers(remap(doc.layers, n => n.id === id ? null : n)), "text" + id); }
-}

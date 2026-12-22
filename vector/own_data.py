@@ -32,7 +32,7 @@ def needed(drawing):
             stack.append(node["trace"]["picture"])
         if node.get("src"):
             files.add(node["src"])
-        if node.get("original") is not None or (node.get("font") or {}).get("inside"):
+        if node.get("original") is not None or (node.get("font") or {}).get("inside") or any((r["s"].get("font") or {}).get("inside") for r in node.get("runs") or []):
             files.add("originals.pdf")
     return files
 

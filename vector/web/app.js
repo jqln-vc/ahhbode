@@ -10,12 +10,13 @@ function toggleAll(only) { const b = document.body; if (only) b.toggleAttribute(
 $("zoom").onclick = () => { const q = $("zoom").getBoundingClientRect(); showMenu([...[6400, 3200, 1600, 800, 400, 200, 150, 100, 66.67, 50, 25, 12.5].map(v => item(`${v} %`, "", () => zoomTo(v / 100), { on: Math.abs(view.z * 100 - v) < .1 })), null, item("Fit Artboard in Window", "Ctrl+0", () => showBoard()), item("Fit All in Window", "Ctrl+Alt+0", showAll)], q.left, q.top - 400); };
 for (const [id, way] of [["rulerX", "y"], ["rulerY", "x"]]) $(id).onpointerdown = e => { if (doc) pullGuide(way, -1, e); };
 $("home").onclick = attempt(async () => { if (dirty) await save(); const r = await fetch("/api/home", { method: "POST" }).catch(() => null); if (!r?.ok) note("The page with all apps opens from the Ahhbode shortcut."); });
-$("typing").oninput = e => { if (typing) retype(typing, { text: e.target.value }); };
+$("typing").oninput = e => { if (typing) wrote(e.target.value); };
 $("typing").onkeydown = e => {
   if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); if (e.key === "Escape") { stopTyping(); setTool("select"); }
+  if (typeKey(e)) return e.preventDefault();
   if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && !e.ctrlKey && !e.metaKey && lineKey(e)) e.preventDefault();
 };
-document.addEventListener("selectionchange", () => { if (typing) { drawOver(); moveTyping(); } });
+document.addEventListener("selectionchange", () => { if (typing) { looked(); drawOver(); moveTyping(); } });
 $("canvas").addEventListener("mousedown", e => { if (typing) e.preventDefault(); });
 document.addEventListener("focusin", e => { if (typing && e.target !== $("typing") && !$("right").contains(e.target) && !$("bar").contains(e.target) && !$("pop").contains(e.target) && !$("fonts").contains(e.target)) stopTyping(); });
 
@@ -33,6 +34,7 @@ addEventListener("keydown", e => {
   if (k === " ") { space = true; $("canvas").classList.add("pan"); if (!e.target.closest("button")) e.preventDefault(); return; }
   if (k === "Tab" && (document.activeElement === document.body || !document.activeElement)) { e.preventDefault(); return toggleAll(e.shiftKey); }
   if (e.target.closest?.("[role=menu],#menus")) return;
+  if (touched && touchKey(e)) return e.preventDefault();
   if (k.startsWith("Arrow")) { if (e.target.type === "range") return; const d = e.shiftKey ? 10 : 1; nudge({ ArrowLeft: -d, ArrowRight: d }[k] || 0, { ArrowUp: -d, ArrowDown: d }[k] || 0, e.altKey); return e.preventDefault(); }
   if (k === "Delete" || k === "Backspace") return remove();
   if (k === "Enter" || k === "Escape") { if (e.target.closest("button,[role=tab]") && k === "Enter") return; const had = !$("pop").hidden || !$("menu").hidden; closePopups(); if (had) return; if (typing) { stopTyping(); return setTool("select"); } if (pen) return endPen(); if (bow) return endBow(); if (inside) { const id = inside; inside = null; choose([id]); return draw(); } if (k === "Enter" && ["select", "points"].includes(tool) && sel.size) return moveDialog(); if (k === "Escape" && document.body.matches("[data-alone],[data-nopanels]")) { document.body.removeAttribute("data-alone"); document.body.removeAttribute("data-nopanels"); return draw(); } if (k === "Escape") { choose([]); draw(); } return; }
@@ -53,7 +55,7 @@ function pasteText(text, inPlace) {
 addEventListener("paste", e => {
   if (!doc || !$("start").hidden || e.target.matches?.("input,textarea")) return; const files = [...e.clipboardData.files], text = e.clipboardData.getData("text/plain"); e.preventDefault();
   if (files.length) return takeFiles(files); const place3 = pasteInPlace; pasteInPlace = false; if (pasteText(text, place3)) return;
-  attempt(async () => { const b = board(), size = textStyle.size; await newText(b.x + b.w * .1, b.y + b.h * .15 + size, b.w * .8); if (!typing) return; $("typing").value = text; await retype(typing, { text }); })();
+  attempt(async () => { const b = board(), size = textStyle.size; await newText(b.x + b.w * .1, b.y + b.h * .15 + size, b.w * .8); if (typing) insertText(text); })();
 });
 addEventListener("dragover", e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
 addEventListener("drop", e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); takeFiles(e.dataTransfer.files, "place", doc && $("start").hidden && $("canvas").contains(e.target) ? toWorld(e) : undefined); });

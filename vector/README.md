@@ -8,7 +8,9 @@ Open it from the start page of Ahhbode (the shortcut, or `start.bat` at the top)
 
 - **Draw:** pen with points and handles, freehand lines that become smooth, lines, rectangles, ellipses, polygons, and stars. Rotate, reflect, scale, cut paths open, and turn lines into shapes. A click with a shape tool asks for the exact size.
 - **Paint and cut:** Paintbrush with 14 brushes and your own, whose lines stay editable. Blob Brush, Eraser, Knife, Shape Builder, Smooth, Path Eraser, Curvature. The menu `Object > Path` joins, averages, offsets, simplifies, divides, and splits into a grid.
-- **Letters:** text written on the page itself, with any font of the computer, space between letters and lines, columns of text. "Create Outlines" makes every letter a shape whose points can be moved. Fonts are never made or exported.
+- **Letters:** text written on the page itself, with any font of the computer. Every letter can have its own font, size, color, kerning, tracking, baseline, width, and turn. OpenType features and variable fonts work where the font has them. Touch Type moves, turns, and scales one letter with the mouse.
+- **Paragraphs and pages of text:** seven alignments, justified lines weighed over the whole paragraph, words divided in Ukrainian, English, and Portuguese, indents, spacing, columns. Text runs on a path, stands in a shape, or flows through linked frames. Looks can be saved as Character and Paragraph Styles. There is a Glyphs panel and Find and Replace.
+- **Letters as shapes:** "Create Outlines" makes every letter a shape whose points can be moved. Fonts are never made or exported.
 - **Pictures:** place PNG, JPG, WebP, and TIFF. "Image Trace" turns photographs, artwork, and scans or phone pictures of drawings into shapes. It evens out the light on the paper, and its settings can change until you choose "Expand".
 - **Shapes together:** Pathfinder, clipping masks, compound paths, groups, align, space evenly.
 - **Pages:** one or several, facing pages, margins, columns, bleed, rulers, and guides. The preset "Zine" has eight pages.
@@ -29,7 +31,7 @@ Left out: the menu Effect and live effects, width, mesh, blend, symbols, graphs,
 | --- | --- | --- |
 | **AI saved with "Create PDF Compatible File"** (the usual setting) and **PDF** | Shapes and their points, colors with their exact inks, special inks, gradients, groups by clipping, layers if the file names them, pages, pictures, text with its font | Text comes in lines. "Join Lines into One Text" in the menu Type joins them. Live effects are plain shapes. Meshes, patterns, and soft masks stay as they are, but cannot be edited |
 | **AI saved without it**, and old AI and EPS files made by Illustrator | Shapes and their points, inks, simple gradients, groups, clipping, layers, pages, most pictures, text | Text is set anew with the fonts of the computer, in one style for each text. Brushes, symbols, meshes, and patterns can be missing. Compare with the original |
-| **PSD** | Layers, groups, opacity, most blendings, text, shapes in one color | Masks are worked into the pictures. Adjustment layers and effects are left out: use the image editor for those |
+| **PSD** | Layers, groups, opacity, most blendings, text in the look of its first letter, shapes in one color | Masks are worked into the pictures. Adjustment layers and effects are left out: use the image editor for those |
 | **SVG** | Shapes, groups, gradients, text, pictures | Patterns, masks, filters, and clipping are left out |
 
 EPS files from other programs cannot be opened.

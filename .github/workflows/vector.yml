@@ -3,7 +3,7 @@ name: vector
 on:
   workflow_dispatch:
   pull_request:
-    paths: [vector/**, shared/files/**, .github/workflows/vector.yml]
+    paths: [vector/**, shared/files/**, shared/text/**, .github/workflows/vector.yml]
 permissions:
   contents: read
 jobs:

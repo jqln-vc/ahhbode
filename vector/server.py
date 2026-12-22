@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 ROOT = Path(__file__).resolve().parent
 WEB, DATA, FINISHED = ROOT / "web", ROOT / "data", ROOT / "Finished drawings"
 SHARED = ROOT.parent / "shared"
+sys.path.insert(1, str(SHARED))  # the fonts and lines of text are shared with the image app
 DRAWINGS = DATA / "drawings"
 PORT = 8440
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
@@ -31,7 +32,7 @@ def busy():
 
 def ready():
     """Fonts are read once, at the first question about them."""
-    import fonts
+    from text import fonts
     with LOCK:
         if not fonts.LIST:
             fonts.scan(DATA / "fonts.json")
@@ -99,7 +100,7 @@ def open_file(raw, name):
         for layer in drawing["layers"]:
             for node in walk(layer["children"]):
                 if node.pop("redo", None):
-                    node.update({k: v for k, v in draw_text(node).items() if k in ("d", "box")})
+                    node.update({k: v for k, v in draw_text(node).items() if k in ("d", "box", "bits", "rest")})
         drawing["mode"] = drawing.get("mode") or guess_mode(drawing)
     except Exception:
         import shutil
@@ -129,20 +130,48 @@ def guess_mode(drawing):
 
 
 def draw_text(node):
-    """The outline of a text object after a change. Text from a file keeps its own font while that has all letters."""
-    fonts, lost = ready(), None
-    if node["font"].get("inside"):
-        import inside_text
-        try:
-            with LOCK:
-                return inside_text.draw(node, folder(node["key"]))
-        except (inside_text.Missing, inside_text.Unsupported, KeyError) as error:
-            lost = getattr(error, "letters", "")
-        node["font"] = {"name": node["font"]["name"]}
-    if node["font"].get("key") not in fonts.LIST:
-        node["font"]["key"] = fonts.find(node["font"].get("name", ""), node["text"])[0]
-    out = fonts.draw(node)
-    return {"d": out["d"], "box": out["box"], "parts": out["parts"], "lines": out["lines"], "font": {"key": node["font"]["key"], "name": node["font"]["key"].replace("|", " ")}, "lost": lost, "missing": not fonts.covers(node["font"]["key"], node["text"])}
+    """The outline of a text object after a change. Text from a file keeps its own font while that has all letters.
+    `chain` holds the other frames that its words flow through."""
+    fonts = ready()
+    import words
+    others, where = node.get("chain") or [], folder(node["key"]) if node.get("key") else None
+    out, lost = words.lay_out(node, where, others)
+    seen = [words.shown(out, i) for i in range(1 + len(others))]
+    cut = [next((q["a"] for q in out["lines"] if q["frame"] == i), None) for i in range(1, 1 + len(others))]
+    if not node.get("shapes"):  # only "Create Outlines" needs every point
+        for one in seen:
+            for part in (one, *one.get("bits", ())):
+                part.pop("parts")
+    answer = {**seen[0], "chain": seen[1:], "cut": cut, "lines": out["lines"], "rest": out["rest"], "lost": "".join(lost.values()) or None,
+              "missing": any(g["glyph"] == 0 and f.kind == "own" for g in out["glyphs"] for f in [out["faces"][g["face"]]])}
+
+    def settled(font):
+        """The name of the font that was really used."""
+        if font.get("inside") and font["inside"] not in lost or font.get("key") in fonts.LIST:
+            return font
+        key = fonts.find(font.get("name", ""), node["text"])[0]
+        return {"key": key, "name": key.replace("|", " "), **({"axes": font["axes"]} if font.get("axes") else {})}
+    answer["font"] = settled(node["font"])
+    if any("font" in r["s"] for r in node.get("runs") or []):
+        answer["runs"] = [{**r, "s": {**r["s"], **({"font": settled(r["s"]["font"])} if r["s"].get("font") else {})}} for r in node["runs"]]
+    return answer
+
+
+def about_font(data):
+    """What a font offers: its axes, its OpenType features, and with `from` its signs."""
+    fonts = ready()
+    if data["key"] not in fonts.LIST:
+        return {"axes": [], "features": [], "signs": []}
+    face, out = fonts.face(data["key"]), {}
+    if "from" in data:
+        from shapes import to_svg
+        import unicodedata
+        groups = {"Letters": "L", "Numbers": "N", "Punctuation": "P", "Symbols": "S"}
+        want = groups.get(data.get("group"), "LNPS")
+        signs = [c for c in sorted(face.cmap) if c > 32 and c < 0xE000 | (c > 0xF8FF) * 0x110000 and unicodedata.category(chr(c))[0] in want]
+        some = signs[data["from"]:data["from"] + 240]
+        out = {"count": len(signs), "signs": [{"c": chr(c), "name": unicodedata.name(chr(c), "").capitalize(), "d": to_svg([{"closed": True, "p": [[v if i % 2 == 0 else -v for i, v in enumerate(a)] for a in p["p"]]} for p in face.outline(face.font.getGlyphID(face.cmap[c]))])} for c in some]}
+    return {"axes": face.info.get("axes", []), "features": [f for f in face.features], **out}
 
 
 def letters(data):
@@ -205,12 +234,13 @@ def bring(data):
                 node["original"], node["src"] = moved[name], f"original-{moved[name]}.png"
             if not (target / Path(node["src"]).name).exists():
                 shutil.copyfile(source / Path(name).name, target / Path(node["src"]).name)
-        key = (node.get("font") or {}).get("inside")
-        if key and both() and f"/{key}" in old.Root.AhhFonts:
-            if ("font", key) not in moved:
-                moved["font", key] = f"F{uuid.uuid4().hex[:8]}"
-                new.Root.AhhFonts[f"/{moved['font', key]}"] = new.copy_foreign(old.Root.AhhFonts[f"/{key}"])
-            node["font"]["inside"] = moved["font", key]
+        for font in [node.get("font") or {}, *(r["s"].get("font") or {} for r in node.get("runs") or [])]:
+            key = font.get("inside")
+            if key and both() and f"/{key}" in old.Root.AhhFonts:
+                if ("font", key) not in moved:
+                    moved["font", key] = f"F{uuid.uuid4().hex[:8]}"
+                    new.Root.AhhFonts[f"/{moved['font', key]}"] = new.copy_foreign(old.Root.AhhFonts[f"/{key}"])
+                font["inside"] = moved["font", key]
         for child in [*node.get("children", []), *([node["trace"]["picture"]] if node.get("trace") else [])]:
             carry(child)
 
@@ -425,7 +455,7 @@ def trace(data):
     return tracing.trace(path, data.get("set"), min(int(data.get("side", 2000)), 3000))
 
 
-ASK = {"text": draw_text, "letters": letters, "fonts": font_list, "font": nearest_font, "keep": keep, "bring": bring, "drawings": drawings, "load": load, "remove": remove, "finish": finish, "combine": combine, "outline": outline, "faces": faces, "build": build, "pathfinder": pathfinder, "erase": erase, "knife": knife, "blob": blob, "offset": offset, "trace": trace}
+ASK = {"text": draw_text, "letters": letters, "about_font": about_font, "fonts": font_list, "font": nearest_font, "keep": keep, "bring": bring, "drawings": drawings, "load": load, "remove": remove, "finish": finish, "combine": combine, "outline": outline, "faces": faces, "build": build, "pathfinder": pathfinder, "erase": erase, "knife": knife, "blob": blob, "offset": offset, "trace": trace}
 
 
 class Handler(BaseHTTPRequestHandler):

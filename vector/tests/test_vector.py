@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parents[2] / "shared")]
 import pikepdf  # noqa: E402
 import pypdfium2 as pdfium  # noqa: E402
 from PIL import Image, ImageChops, ImageDraw  # noqa: E402
@@ -19,6 +19,7 @@ import pdf_read  # noqa: E402
 import server  # noqa: E402
 import shape_tools  # noqa: E402
 from shapes import rect  # noqa: E402
+from text import engine, hyphen  # noqa: E402
 
 PLACE = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 server.DATA = Path(PLACE.name) / "data"
@@ -89,7 +90,8 @@ class Drawings(unittest.TestCase):
         back = server.open_file(export(drawing(text("Letters", 20, 100)), self.key), "a.pdf")
         node = next(n for l in back["drawing"]["layers"] for n in server.walk(l["children"]) if n["type"] == "text")
         same = server.draw_text({**json.loads(json.dumps(node)), "text": "resets", "key": back["key"]})
-        self.assertIn("codes", same)  # still the font of the file
+        self.assertIsNone(same["lost"])
+        self.assertIn("inside", same["font"])  # still the font of the file
         other = server.draw_text({**json.loads(json.dumps(node)), "text": "Wx", "key": back["key"]})
         self.assertIn("W", other["lost"])
 
@@ -182,6 +184,58 @@ class Drawings(unittest.TestCase):
         broken = server.draw_text({**text("", 0, 0), "text": "many words in a narrow frame", "wrap": 60})["lines"]
         self.assertEqual(len("many words in a narrow frame") + 1, sum(len(l["x"]) for l in broken))
 
+    def test_words_are_divided(self):
+        divided = lambda word, language: "-".join(word[a:b] for a, b in zip((0, *hyphen.places(word, language)), (*hyphen.places(word, language), len(word))))
+        self.assertEqual("hy-phen-ation", divided("hyphenation", "en"))
+        self.assertEqual("de-sen-vol-vi-mento", divided("desenvolvimento", "pt"))
+        self.assertIn("-", divided("університет", "uk"))
+        self.assertEqual((), hyphen.places("Wort", "de"))
+
+    def test_lines_fill_their_frame(self):
+        server.ready()
+        words = "Many quiet words stand in this narrow frame and every line but the last one reaches both of its sides"
+        out = engine.layout({"text": words, "style": {"fontSize": 10, "language": "en"}, "paragraph": {"justification": "justify-left", "autoHyphenate": True}, "frames": [{"width": 120}]})
+        self.assertGreater(len(out["lines"]), 3)
+        edges = [max(g["m"][4] for g in out["glyphs"] if abs(g["m"][5] - line["y"]) < .1) for line in out["lines"]]
+        self.assertTrue(all(e > 105 for e in edges[:-1]), edges)
+
+    def test_detailed_text_in_files(self):
+        look = {"runs": [{"n": 5, "s": {"fontSize": 34, "fill": {"rgb": "#cc0033"}, "underline": True}}, {"n": 6, "s": {"baselineShift": 6, "horizontalScale": 1.5, "characterRotation": 12}}]}
+        rich = text("Large lifted and plain words", 10, 60, wrap=180, height=90, para={"spaceAfter": 6, "justification": "justify-left"}, **look)
+        rich.update({k: v for k, v in server.draw_text(dict(rich)).items() if k in ("d", "box", "bits")})
+        around = text("Along a curve", 0, 0, along={"path": [{"closed": False, "p": [[20, 220, 20, 220, 60, 160], [180, 220, 140, 160, 180, 220]]}], "start": 0, "end": 1})
+        self.assertEqual({"#cc0033", None}, {(b.get("fill") or {}).get("rgb") for b in rich["bits"]})
+        data = drawing(rich, around)
+        view = picture(export(data, self.key))
+        colors = {c for _, c in view.getcolors(1 << 20)}
+        self.assertIn((204, 0, 51), colors)
+        self.assertLess(different(view, picture(export(data, self.key, "ai"))), .001)
+        back = server.open_file(export(data, self.key), "a.pdf")
+        self.assertLess(different(view, picture(export(back["drawing"], back["key"]))), .001)
+        self.assertIn(b"#cc0033", export(data, self.key, "svg"))
+
+    def test_text_flows_through_frames(self):
+        words = "One text that is far too long for a single small frame and goes on in the next one until the end"
+        server.ready()
+        first = {**text("", 0, 0, size=10, wrap=80, height=40, top=0), "text": words, "next": ["second"]}
+        second = {**first, "id": "second", "text": "", "next": None, "from": first["id"], "m": [1, 0, 0, 1, 100, 0], "height": 200}
+        out = engine.layout({"text": words, "style": {"fontSize": 12}, "frames": [{"width": 80, "height": 40, "top": 0}, {"width": 80, "height": 200, "top": 0}]})
+        self.assertEqual({0, 1}, {line["frame"] for line in out["lines"]})
+        self.assertFalse(out["rest"])
+        done = server.draw_text({**first, "chain": [second]})
+        self.assertTrue(done["d"] and done["chain"][0]["d"] and not done["rest"])
+        self.assertEqual(" ", words[done["cut"][0] - 1])  # the second frame starts with a whole word
+        self.assertTrue(engine.layout({"text": words, "style": {"fontSize": 12}, "frames": [{"width": 80, "height": 40, "top": 0}]})["rest"])
+
+    def test_large_words_push_a_line_down(self):
+        server.ready()
+        words = "small words small words LARGE small words at the end"
+        round_ = [rect(0, 0, 160, 300)]
+        lines = engine.layout({"text": words, "style": {"fontSize": 10}, "runs": [{"length": 24, "style": {}}, {"length": 5, "style": {"fontSize": 40}}], "frames": [{"shape": round_}]})["lines"]
+        self.assertGreater(len(lines), 1)
+        for above, below in zip(lines, lines[1:]):
+            self.assertGreaterEqual(below["y"] - below["up"], above["y"] - 1)
+
     def test_outline_of_a_line(self):
         out = server.outline({"shape": [{"closed": False, "p": [[0, 0] * 3, [100, 0] * 3]}], "width": 10})["shape"]
         points = [a[:2] for p in out for a in p["p"]]
@@ -253,7 +307,7 @@ class Drawings(unittest.TestCase):
         node = [n for n in every(first["drawing"]["layers"]) if n["type"] == "text"][0]
         key = server.new_folder()
         moved = server.bring({"key": key, "from": first["key"], "nodes": [node]})["nodes"][0]
-        self.assertTrue(server.draw_text({**moved, "key": key, "text": "Fon"})["codes"])  # the font of the file came along
+        self.assertIn("inside", server.draw_text({**moved, "key": key, "text": "Fon"})["font"])  # the font of the file came along
         self.assertGreater(len(export(drawing(moved), key)), 500)
 
     def test_files_that_do_not_work(self):

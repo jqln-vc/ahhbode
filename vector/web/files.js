@@ -80,7 +80,7 @@ async function openPsd(file) {
       if (l.kind === "group") n = { ...base(l), type: "group", children: await convert(l.children || []) };
       else if (l.kind === "adjustment") notes.add("Adjustment layers are left out. Open the file in the image editor to work with them.");
       else if (l.kind === "text" && l.text?.text?.trim()) {
-        const t = l.text, m = t.matrix || [1, 0, 0, 1, l.x, l.y + (t.size || 12)]; const node = { ...base(l), type: "text", text: t.text.replace(/\r\n?/g, "\n"), size: r3(t.size || 12), font: { name: (t.font || "Arial") + (t.bold ? " Bold" : "") + (t.italic ? " Italic" : "") }, align: t.align || "left", tracking: t.tracking || 0, leading: t.leading ? r3(t.leading / t.size) : 1.2, m: mul(m, [s, 0, 0, s, 0, 0]), fill: { rgb: colorText(rgb, t.color) }, stroke: null };
+        const t = l.text, b = t.box, m0 = t.matrix || [1, 0, 0, 1, l.x, l.y + (t.size || 12)], m = b ? [...m0.slice(0, 4), ...at(m0, b[0], b[1])] : m0; const node = { ...base(l), type: "text", text: t.text.replace(/\r\n?/g, "\n"), size: r3(t.size || 12), font: { name: (t.font || "Arial") + (t.bold ? " Bold" : "") + (t.italic ? " Italic" : "") }, align: t.align || "left", tracking: t.tracking || 0, leading: t.leading ? r3(t.leading / t.size) : 1.2, ...(b ? { wrap: r3(b[2] - b[0]), height: r3(b[3] - b[1]), top: 0 } : {}), m: mul(m, [s, 0, 0, s, 0, 0]), fill: { rgb: colorText(rgb, t.color) }, stroke: null };
         const r = await api("text", { ...node, key: k }); n = { ...node, d: r.d, box: r.box, font: r.font }; notes.add("Text can be edited. It looks different if its font is not on this computer.");
       } else if (l.kind === "shape" && l.paths?.length && l.paint?.type === "color" && !l.line) n = { ...base(l), type: "path", rule: "evenodd", fill: { rgb: colorText(rgb, l.paint.color) }, stroke: null, shape: l.paths.map(p => ({ closed: !p.open, p: p.knots.map(({ points: q }) => [q[2], q[3], q[0], q[1], q[4], q[5]].map(v => r3(v * s))) })) };
       else if (l.canvas) n = await upload(cut(l, below), l.x, l.y, l);
@@ -89,7 +89,7 @@ async function openPsd(file) {
   const kids = await convert(psd.layers); drawing.layers = kids.length ? [newLayer("Photoshop", kids)] : [newLayer("Layer 1")]; for (const t of psd.notes || []) notes.add(t);
   take(k, drawing); changed(); note(notes.size ? "Open. Please note:\n" + [...notes].join("\n") : "Open. Your original file stays as it is.");
 }
-const colorText = (rgb, c) => { const v = rgb(c || { r: 0, g: 0, b: 0 }); return typeof v === "string" ? v : toHex(Array.isArray(v) ? v : [v.r, v.g, v.b]); };
+const colorText = (rgb, c) => { const v = Array.isArray(c) ? c : rgb(c || { r: 0, g: 0, b: 0 }); return typeof v === "string" ? v : toHex(Array.isArray(v) ? v : [v.r, v.g, v.b]); };
 
 /** SVG: the browser works out places and colors, and the helper reads the lines. */
 async function placeSvg(text, fitPage, exact) {

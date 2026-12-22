@@ -47,6 +47,10 @@ class Svg:
         if node.get("stroke"):
             paint += f' stroke-width="{node.get("width", 1)}" stroke-linecap="{node.get("cap", "butt")}" stroke-linejoin="{node.get("join", "miter")}" stroke-miterlimit="{node.get("miter", 10)}"'
             paint += f' stroke-dasharray="{" ".join(map(str, node["dash"]))}"' if node.get("dash") else ""
+        if node.get("bits"):  # letters with looks of their own
+            inner = "".join(self.node({**{k: v for k, v in node.items() if k not in ("bits", "opacity", "blend")}, **{k: v for k, v in bit.items() if k in ("d", "fill", "stroke")}, "width": bit.get("strokeWidth") or node.get("width", 1),
+                                       **({"stroke": bit.get("fill") or node.get("fill"), "width": bit["bold"], "join": "round"} if bit.get("bold") and not node.get("stroke") else {})}) for bit in node["bits"])
+            return f"<g{self.look(node)}>{inner}</g>"
         place = f' transform="matrix({" ".join(map(str, m))})"' if m else ""
         return f'<path d="{d}"{place}{paint}{" fill-rule=" + chr(34) + "evenodd" + chr(34) if node.get("rule") == "evenodd" else ""}{self.look(node)}/>'
 
