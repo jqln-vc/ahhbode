@@ -92,11 +92,17 @@ In Studio, everything can be reached through the menus. A click on the open tab 
 | V, C | Selection tool, razor tool |
 | Ctrl+K, Ctrl+M | Split at the playhead, export |
 | J, K, L | Back 5 seconds, pause, play |
+| Shift+Left, Shift+Right | Five frames |
+| Up, Down, Home, End | Previous or next cut, start or end of the film |
+| Ctrl+Shift+A, Ctrl+` | Deselect, full screen |
+| ' | Cut out the selected part |
 | T | Add text |
 | Shift+E | Hide or show the selected layer |
 | =, -, \ | Zoom the timeline in, out, and to fit |
 | Tab, Shift+Tab | Hide or show tools and panels, or only the panels |
 | F10 | Go to the menus with the keyboard |
+
+The keys follow Adobe's own list for Premiere Pro where the editor has the same function: https://helpx.adobe.com/au/premiere-pro/using/default-keyboard-shortcuts.chromeless.html. Three differ: J goes back 5 seconds instead of playing backwards, T adds a text at once instead of choosing a text tool, and M mutes, because there are no markers. Adobe's list is for version CS6; Q, W, Shift+E, and \ come from newer lists.
 
 ## Themes
 

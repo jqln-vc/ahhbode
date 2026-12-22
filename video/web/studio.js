@@ -49,11 +49,11 @@ const MENUS = {
     { name: pickedLayer()?.off ? "Show layer" : "Hide layer", key: "Shift+E", run: () => turnLayer(pickedLayer()), off: () => !pickedLayer() },
   ],
   Select: () => [
-    needsFilm("Start at the playhead", "I", () => mark(false)), needsFilm("End at the playhead", "O", () => mark(true)), { name: "Deselect", key: "Esc", run: deselect, off: () => !range && !selected && !picked }, LINE,
+    needsFilm("Start at the playhead", "I", () => mark(false)), needsFilm("End at the playhead", "O", () => mark(true)), { name: "Deselect", key: "Ctrl+Shift+A", run: deselect, off: () => !range && !selected && !picked }, LINE,
     needsPart("Play the selected part", "playRange"), needsPart("Cut out the selected part", "cutOut", "Delete"), needsPart("Keep only the selected part", "keepOnly"),
   ],
   View: () => [
-    needsFilm(playing ? "Pause" : "Play", "Space", () => $("play").click()), presses("Full screen", "full", "F"), presses("Mute while you watch", "mute", "M"), LINE,
+    needsFilm(playing ? "Pause" : "Play", "Space", () => $("play").click()), presses("Full screen", "full", "Ctrl+`"), presses("Mute while you watch", "mute", "M"), LINE,
     needsFilm("Zoom in the timeline", "=", () => zoomBy(10)), needsFilm("Zoom out the timeline", "-", () => zoomBy(-10)), needsFilm("Fit the timeline", "\\", showAll), LINE,
     ...["dark", "light"].map(name => ({ name: name === "dark" ? "Dark" : "Light", run: () => { theme(name); draw(); }, on: () => document.documentElement.dataset.theme === name })), { name: "Colors...", run: openThemes },
   ],
@@ -98,23 +98,31 @@ function menuKey(e) {
 }
 
 /* ---------- keys ---------- */
-/** Keys as in Adobe's programs. They work only in Studio; everything else goes on to the usual keys. */
+const step = frames => { pause(); seek(head + frames / 30); };
+/** To the cut before or after the playhead. */
+function nextCut(way) {
+  const cuts = [0, ...segs.map(s => startOf(s) + len(s))], to = way > 0 ? cuts.find(t => t > head + .02) : cuts.findLast(t => t < head - .02);
+  if (to != null) { pause(); seek(to); }
+}
+/** Keys as in Premiere Pro, and Tab as in Photoshop. Premiere's list: https://helpx.adobe.com/au/premiere-pro/using/default-keyboard-shortcuts.chromeless.html
+    M is different: Premiere adds a marker, and this editor has none, so M mutes as in the other layouts. They work only in Studio; everything else goes on to the usual keys. */
 const STUDIO_KEYS = {
   v: () => pickTool("toolSelect"), c: () => pickTool("toolRazor"), t: () => segs.length && MENU[0][2](), j: () => $("backward").click(), k: pause, l: () => playing || play(),
-  "=": () => zoomBy(10), "+": () => zoomBy(10), "-": () => zoomBy(-10), "\\": showAll, "ctrl+k": split, "ctrl+m": () => $("export").click(), "shift+e": () => turnLayer(pickedLayer()), "shift+delete": remove, "ctrl+shift+x": () => $("unpick").click(),
+  "=": () => zoomBy(10), "+": () => zoomBy(10), "-": () => zoomBy(-10), "\\": showAll, "ctrl+k": split, "ctrl+m": () => $("export").click(), "shift+e": () => turnLayer(pickedLayer()), "shift+delete": remove, "ctrl+shift+x": () => $("unpick").click(), "ctrl+shift+a": deselect, "alt+backspace": remove, "'": () => range && $("cutOut").click(), "ctrl+`": () => $("full").click(),
+  arrowup: () => nextCut(-1), arrowdown: () => nextCut(1), home: () => { pause(); seek(0); }, end: () => { pause(); seek(total()); }, "shift+arrowleft": () => step(-5), "shift+arrowright": () => step(5),
   f10: () => $("menus").firstChild.focus(), tab: () => $("bare").click(), "shift+tab": () => { document.body.toggleAttribute("data-undocked"); draw(); },
 };
 addEventListener("keydown", e => {
   if (!inStudio() || document.querySelector("dialog[open]")) return;
   if (menuKey(e)) { e.preventDefault(); return e.stopImmediatePropagation(); }
   if (e.target.matches("textarea, select, input:not([type=range]):not([type=checkbox])") || !$("themes").hidden || !$("menu").hidden) return;
-  const key = e.key.toLowerCase(); if (key === "tab" && document.querySelector(":focus-visible")) return; // someone who walks through the buttons with Tab goes on
-  const run = STUDIO_KEYS[(e.ctrlKey || e.metaKey ? "ctrl+" : "") + (e.shiftKey && key !== "+" ? "shift+" : "") + key]; if (!run || e.altKey) return;
+  const key = e.code === "Backquote" ? "`" : e.key.toLowerCase(); if (/^(arrow|home|end)/.test(key) && e.target.matches("input, [role=tab]")) return; if (key === "tab" && document.querySelector(":focus-visible")) return; // someone who walks through the buttons with Tab goes on
+  const run = STUDIO_KEYS[(e.ctrlKey || e.metaKey ? "ctrl+" : "") + (e.altKey ? "alt+" : "") + (e.shiftKey && key !== "+" ? "shift+" : "") + key]; if (!run) return;
   e.preventDefault(); e.stopImmediatePropagation(); run();
 }, true);
 function shortcuts() {
-  const rows = [["V, C", "Selection tool, razor tool"], ["Space, or L and K", "Play and pause"], ["J", "Back 5 seconds"], ["Left, Right", "One frame, with Shift one second"], ["I, O", "Start or end the selected part"], ["Ctrl+K", "Split at the playhead"], ["Q, W", "Delete left or right of the playhead"], ["Delete", "Delete the selection"],
-    ["T", "Add text"], ["Shift+E", "Hide or show the selected layer"], ["=, -, \\", "Zoom the timeline in, out, and to fit"], ["Ctrl+Z, Ctrl+Shift+Z", "Undo, redo"], ["Ctrl+I, Ctrl+M, Ctrl+S", "Import, export, save"], ["Tab", "Hide or show tools and panels"], ["Shift+Tab", "Hide or show only the panels"], ["F, M", "Full screen, mute while you watch"], ["F10", "Go to the menus"]];
+  const rows = [["V, C", "Selection tool, razor tool"], ["Space, or L and K", "Play and pause"], ["J", "Back 5 seconds"], ["Left, Right", "One frame, with Shift five"], ["Up, Down", "Previous or next cut"], ["Home, End", "Start or end of the film"], ["I, O", "Start or end the selected part"], ["Ctrl+K", "Split at the playhead"], ["Q, W", "Delete left or right of the playhead"], ["Delete, '", "Delete the selection, cut out the selected part"], ["Ctrl+Shift+A", "Deselect"],
+    ["T", "Add text"], ["Shift+E", "Hide or show the selected layer"], ["=, -, \\", "Zoom the timeline in, out, and to fit"], ["Ctrl+Z, Ctrl+Shift+Z", "Undo, redo"], ["Ctrl+I, Ctrl+M, Ctrl+S", "Import, export, save"], ["Tab", "Hide or show tools and panels"], ["Shift+Tab", "Hide or show only the panels"], ["Ctrl+`, or F", "Full screen"], ["M", "Mute while you watch"], ["F10", "Go to the menus"]];
   sheet("Keyboard shortcuts in Studio", el("dl", { className: "keys" }, ...rows.flatMap(([key, what]) => [el("dt", { textContent: key }), el("dd", { textContent: what })])));
 }
 
