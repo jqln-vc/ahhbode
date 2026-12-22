@@ -35,7 +35,7 @@ function drawPanels() {
   for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", b.dataset.tab === tab);
   const now = tab + JSON.stringify([[...sel], [...points].length, tool, boardId, unit.name, style, shapeSet, textStyle, colorOf]) + version();
   if (now === panelsShown) return; panelsShown = now;
-  const kept = $("pane").scrollTop; $("pane").replaceChildren(...{ look: lookPanel, layers: layerPanel, page: pagePanel }[tab]()); $("pane").scrollTop = kept;
+  for (const [id, make] of [["pane", { look: lookPanel, page: pagePanel }[tab]], ["bar", barRow], ["layers", layerPanel]]) { const at0 = id === "layers" ? $("layers").querySelector(".rows")?.scrollTop : $(id).scrollTop; $(id).replaceChildren(...make()); if (at0) (id === "layers" ? $("layers").querySelector(".rows") || $(id) : $(id)).scrollTop = at0; }
 }
 let counted = new WeakMap(), count = 0, fingersDown = false;
 const version = () => { if (!counted.has(doc)) counted.set(doc, ++count); return counted.get(doc); };
@@ -45,13 +45,11 @@ addEventListener("pointerdown", () => { fingersDown = true; }, true); addEventLi
 function lookPanel() {
   const nodes = picked(), leaves = nodes.flatMap(n => [...walk([n])]).filter(n => !n.children), out = [];
   if (nodes.length) out.push(...placeRows(nodes));
-  if (tool === "points" || tool === "pen") out.push(head("Points"), line(wordButton("Corner", () => toggleSmooth("corner")), wordButton("Smooth", () => toggleSmooth("smooth")), wordButton("Close or join", joinEnds, "Close an open line, or connect the ends of two lines")), hint(tool === "pen" ? "Click for corners, drag for curves. Click the first point to close. Esc ends the line." : "Double-click a line to add a point. Delete removes points. Alt moves one handle alone."));
   if (tool === "free") out.push(head("Freehand"), slider("Smoothness", shapeSet.smooth, 0, 100, v => { shapeSet.smooth = v; draw(); }));
   if (tool === "star") out.push(head("Polygon and star"), line(field("Sides", shapeSet.sides, v => { shapeSet.sides = clamp(Math.round(v), 3, 60); draw(); })), slider("Depth", Math.round((1 - shapeSet.inner) * 100), 0, 95, v => { shapeSet.inner = 1 - v / 100; draw(); }), hint("Depth 0 makes a polygon."));
   const texts = leaves.filter(n => n.type === "text"); if (texts.length && texts.length === leaves.length || tool === "text") out.push(...textRows(texts));
   if (!nodes.length || leaves.some(n => n.type !== "image")) out.push(...colorRows(leaves.filter(n => n.type !== "image")));
   const pictures = leaves.filter(n => n.type === "image"); if (pictures.length === 1 && nodes.length === 1) out.push(...pictureRows(pictures[0]));
-  if (nodes.length) out.push(...arrangeRows(nodes));
   if (!nodes.length && tool === "select") out.unshift(hint("Nothing is selected. New shapes get the colors below."));
   return out;
 }
@@ -64,7 +62,7 @@ function placeRows(nodes) {
   const locked = el("input", { type: "checkbox", id: "ratio", checked: keep });
   const out = [line(field("X", (b[0] - base.x) / u, v => commit(patched(sel, n => moveNode(n, shift(v * u + base.x - b[0], 0)))), { title: "Distance from the left edge of the page", unit: unit.name }), field("Y", (b[1] - base.y) / u, v => commit(patched(sel, n => moveNode(n, shift(0, v * u + base.y - b[1])))), { title: "Distance from the top edge of the page", unit: unit.name })),
     line(field("W", w / u, v => resize(v * u, $("ratio").checked ? h * v * u / w : null), { title: "Width", min: .01, unit: unit.name }), field("H", h / u, v => resize($("ratio").checked ? w * v * u / h : null, v * u), { title: "Height", min: .01, unit: unit.name })),
-    line(el("label", { className: "tick" }, locked, "Keep proportions"), field("Turn", 0, v => commit(patched(sel, n => moveNode(n, around(turn(v * Math.PI / 180), (b[0] + b[2]) / 2, (b[1] + b[3]) / 2)))), { title: "Turn by this many degrees", unit: "°" }))];
+    line(el("label", { className: "tick" }, locked, "Keep shape"), field("Turn", 0, v => commit(patched(sel, n => moveNode(n, around(turn(v * Math.PI / 180), (b[0] + b[2]) / 2, (b[1] + b[3]) / 2)))), { title: "Turn by this many degrees", unit: "°" }))];
   const boxes = nodes.filter(n => n.rect); if (boxes.length && boxes.length === nodes.length) out.push(line(field("Corners", (common(boxes, n => n.rect.r) ?? 0) / u, v => commit(patched(sel, n => { const rect = { ...n.rect, r: v * u }; return { ...n, rect, shape: rectShape(rect.x, rect.y, rect.w, rect.h, rect.r) }; })), { min: 0, title: "Radius of the corners", unit: unit.name })));
   out.push(slider("Opacity", Math.round((common(nodes, n => n.opacity ?? 1) ?? 1) * 100), 0, 100, v => restyle({ opacity: v / 100, fillOpacity: undefined, strokeOpacity: undefined }, "opacity"), " %"),
     line(el("span", { className: "grow", textContent: "Blending" }), pickOne({ normal: "Normal", multiply: "Multiply", screen: "Screen", overlay: "Overlay", darken: "Darken", lighten: "Lighten", "color-dodge": "Color dodge", "color-burn": "Color burn", "hard-light": "Hard light", "soft-light": "Soft light", difference: "Difference", exclusion: "Exclusion", hue: "Hue", saturation: "Saturation", color: "Color", luminosity: "Luminosity" }, common(nodes, n => n.blend || "normal"), v => restyle({ blend: v }), "Blending with what is below")));
@@ -173,17 +171,24 @@ const traceIt = attempt(async n => {
   const r = await api("trace", { key, src: n.src, ...traceSet }), m = mul([n.w / r.w, 0, 0, n.h / r.h, 0, 0], n.m);
   if (!r.shapes.length) return note("No shapes were found. Try more colors or more detail.");
   const g = { id: newId(), type: "group", name: "Traced picture", opacity: 1, children: r.shapes.map(s => ({ id: newId(), type: "path", shape: moveShape(s.shape, m), fill: { rgb: s.fill }, stroke: null, opacity: 1 })) };
-  choose([g.id]); commit(withLayers(remap(doc.layers, x => x.id === n.id ? [{ ...x, visible: false }, g] : x))); note(`${r.shapes.length} shapes. The picture is still there, hidden below them.`);
+  commit(withLayers(remap(doc.layers, x => x.id === n.id ? [{ ...x, visible: false }, g] : x))); choose([g.id]); note(`${r.shapes.length} shapes. The picture is still there, hidden below them.`);
 });
 
-function arrangeRows(nodes) {
-  const out = [head("Arrange"), line(button("al-left", "Align left", () => align("left")), button("al-center", "Align centers", () => align("center")), button("al-right", "Align right", () => align("right")), button("al-top", "Align tops", () => align("top")), button("al-middle", "Align middles", () => align("middle")), button("al-bottom", "Align bottoms", () => align("bottom"))),
-    line(button("spread-x", "Even space from left to right", () => align("spreadX")), button("spread-y", "Even space from top to bottom", () => align("spreadY")), button("flip-x", "Mirror left and right", () => flip("x")), button("flip-y", "Mirror top and bottom", () => flip("y")), button("front", "Bring to front (Ctrl+Shift+])", () => order("front")), button("back", "Send to back (Ctrl+Shift+[)", () => order("back")))];
-  const words = []; if (nodes.length > 1) words.push(wordButton("Group", group, "Ctrl+G"), wordButton("Clip", clip, "The top shape becomes a frame for the rest")); if (nodes.some(n => n.type === "group")) words.push(wordButton("Ungroup", ungroup, "Ctrl+Shift+G")); if (words.length) out.push(line(...words));
-  const shapes = nodes.flatMap(n => [...walk([n])]).filter(n => n.type === "path");
-  if (shapes.length > 1) out.push(head("Combine shapes"), line(button("unite", "Unite", () => combine("unite")), button("minus", "Cut the front shapes out of the back one", () => combine("minus")), button("intersect", "Keep only where they overlap", () => combine("intersect")), button("exclude", "Take out where they overlap", () => combine("exclude")), wordButton("Holes", compound, "One shape out of several, with holes where they overlap")));
-  else if (shapes.length === 1 && shapes[0].shape.length > 1) out.push(line(wordButton("Separate parts", compound)));
-  return out;
+/* ---- the bar above the drawing: what can be done now ---- */
+const HELP = { select: "Click an object to select it. Double-click goes into a group or changes the points. Alt and drag makes a copy.", points: "Click a shape to see its points. Double-click a line to add a point. Alt moves one handle alone.", pen: "Click for corners, drag for curves. Click the first point to close. Esc ends the line.",
+  free: "Draw with the button held down. End where you started to close the shape.", line: "Drag a line. Shift keeps it straight.", rect: "Drag a rectangle. Shift makes a square, Alt starts from the middle.", ellipse: "Drag an ellipse. Shift makes a circle, Alt starts from the middle.", star: "Drag a star. Set the number of sides at the right.",
+  text: "Click to write, or drag a frame that breaks the lines by itself.", gradient: "Drag over the selected shape to place its gradient.", dropper: "Click an object to take over its look.", page: "Drag a page to move it, or its edges to change its size.", hand: "Drag to move the view.", zoom: "Click to come closer. Alt and click goes back." };
+function barRow() {
+  const nodes = picked(), gap = () => el("hr"), out = [], shapes = nodes.flatMap(n => [...walk([n])]).filter(n => n.type === "path");
+  if (tool === "points" || tool === "pen") { if (points.size) out.push(wordButton("Corner", () => toggleSmooth("corner")), wordButton("Smooth", () => toggleSmooth("smooth"))); if (shapes.some(n => n.shape.some(p => !p.closed))) out.push(wordButton("Close or join", joinEnds, "Close an open line, or connect the ends of two lines")); if (out.length) out.push(gap()); return [...out, hint(HELP[tool])]; }
+  if (!nodes.length || tool !== "select") return [hint(HELP[tool])];
+  out.push(button("al-left", "Align left", () => align("left")), button("al-center", "Align centers", () => align("center")), button("al-right", "Align right", () => align("right")), button("al-top", "Align tops", () => align("top")), button("al-middle", "Align middles", () => align("middle")), button("al-bottom", "Align bottoms", () => align("bottom")));
+  if (nodes.length > 2) out.push(button("spread-x", "Even space from left to right", () => align("spreadX")), button("spread-y", "Even space from top to bottom", () => align("spreadY")));
+  out.push(gap(), button("front", "Bring to front (Ctrl+Shift+])", () => order("front")), button("back", "Send to back (Ctrl+Shift+[)", () => order("back")), button("flip-x", "Mirror left and right", () => flip("x")), button("flip-y", "Mirror top and bottom", () => flip("y")));
+  if (shapes.length > 1) out.push(gap(), button("unite", "Unite", () => combine("unite")), button("minus", "Cut the front shapes out of the back one", () => combine("minus")), button("intersect", "Keep only where they overlap", () => combine("intersect")), button("exclude", "Take out where they overlap", () => combine("exclude")));
+  out.push(gap()); if (nodes.length > 1) out.push(wordButton("Group", group, "Ctrl+G"), wordButton("Clip", clip, "The top shape becomes a frame for the rest (Ctrl+7)")); if (nodes.some(n => n.type === "group")) out.push(wordButton("Ungroup", ungroup, "Ctrl+Shift+G"));
+  if (shapes.length > 1 && nodes.every(n => n.type === "path")) out.push(wordButton("Holes", compound, "One shape out of several, with holes where they overlap")); else if (shapes.length === 1 && shapes[0].shape.length > 1) out.push(wordButton("Separate parts", compound));
+  out.push(button("trash", "Delete (Del)", remove)); return out;
 }
 
 /* ---- layers ---- */
@@ -204,7 +209,8 @@ function layerPanel() {
     rows.push(r); if (kids && open) for (const k of [...kids].reverse().slice(0, 500)) row(k, depth + 1);
   };
   for (const l of [...doc.layers].reverse()) row(l, 0);
-  return [line(wordButton("New layer", () => { const l = newLayer("Layer " + (doc.layers.length + 1)); layerId = l.id; const i = doc.layers.findIndex(x => x.id === activeLayer()?.id); void i; commit(withLayers([...doc.layers, l])); }), wordButton("Delete layer", () => { const l = activeLayer(); if (!l) return; if (doc.layers.length < 2) return note("A drawing needs at least one layer."); choose([]); commit(withLayers(doc.layers.filter(x => x.id !== l.id))); }, "Delete the layer that is marked")), el("div", { className: "rows" }, ...rows), hint("Drag to change the order. Double-click a name to change it.")];
+  const fold = el("button", { type: "button", className: "layerhead", onclick: () => { document.body.toggleAttribute("data-nolayers"); } }, "Layers");
+  return [el("div", { className: "line" }, fold, button("plus", "New layer", () => { const l = newLayer("Layer " + (doc.layers.length + 1)); layerId = l.id; commit(withLayers([...doc.layers, l])); }), button("trash", "Delete the marked layer", () => { const l = activeLayer(); if (!l) return; if (doc.layers.length < 2) return note("A drawing needs at least one layer."); choose([]); commit(withLayers(doc.layers.filter(x => x.id !== l.id))); })), el("div", { className: "rows", title: "Drag to change the order. Double-click a name to change it." }, ...rows)];
 }
 let dragged = null;
 const small = (name, title, fn) => el("button", { type: "button", className: "tiny", title, ariaLabel: title, onclick: e => { e.stopPropagation(); fn(); } }, icon(name));
@@ -222,28 +228,51 @@ const mm = v => r3(v * 72 / 25.4);
 const SIZES = { "A3": [297, 420], "A4": [210, 297], "A5": [148, 210], "A6": [105, 148], "Letter": [215.9, 279.4], "Half letter": [139.7, 215.9], "Business card": [85, 55], "Square": [210, 210] };
 function changeBoard(patch, label) { const b = board(); commit({ ...doc, artboards: doc.artboards.map(x => x.id === b.id ? { ...x, ...patch } : x) }, label); }
 function pagePanel() {
-  const b = board(), u = unit.size, sizeName = Object.entries(SIZES).find(([, [w, h]]) => Math.abs(mm(w) - Math.min(b.w, b.h)) < 1.5 && Math.abs(mm(h) - Math.max(b.w, b.h)) < 1.5 || Math.abs(mm(h) - b.h) < 1.5 && Math.abs(mm(w) - b.w) < 1.5)?.[0] || "own", all = $("everyPage")?.checked;
-  const put = (patch, label) => all || $("everyPage")?.checked ? commit({ ...doc, artboards: "w" in patch || "h" in patch ? spread(doc.artboards.map(x => ({ ...x, ...patch }))) : doc.artboards.map(x => ({ ...x, ...patch })) }, label) : changeBoard(patch, label);
+  const b = board(), u = unit.size, sized = (patch, next) => "w" in patch || "h" in patch ? settle(next) : next, sizeName = Object.entries(SIZES).find(([, [w, h]]) => Math.abs(mm(w) - Math.min(b.w, b.h)) < 1.5 && Math.abs(mm(h) - Math.max(b.w, b.h)) < 1.5 || Math.abs(mm(h) - b.h) < 1.5 && Math.abs(mm(w) - b.w) < 1.5)?.[0] || "own", all = $("everyPage")?.checked;
+  const put = (patch, label) => all || $("everyPage")?.checked ? commit(sized(patch, { ...doc, artboards: doc.artboards.map(x => ({ ...x, ...patch })) }), label) : commit(sized(patch, { ...doc, artboards: doc.artboards.map(x => x.id === b.id ? { ...x, ...patch } : x) }), label);
   return [head(b.name), line(pickOne({ ...Object.fromEntries(Object.keys(SIZES).map(k => [k, k])), own: "Own size" }, sizeName, k => { if (SIZES[k]) { const [w, h] = SIZES[k].map(mm), wide = b.w > b.h && w < h; put({ w: wide ? h : w, h: wide ? w : h }); } }, "Page size"), wordButton("Turn page", () => put({ w: b.h, h: b.w }), "Upright or wide")),
     line(field("W", b.w / u, v => put({ w: r3(v * u) }), { min: 1, title: "Page width", unit: unit.name }), field("H", b.h / u, v => put({ h: r3(v * u) }), { min: 1, title: "Page height", unit: unit.name })),
     head("Help lines"), line(field("Margin", (b.margin || 0) / u, v => put({ margin: r3(v * u) }), { min: 0, unit: unit.name }), field("Bleed", (b.bleed || 0) / u, v => put({ bleed: r3(v * u) }), { min: 0, title: "Extra picture around the page that is cut off after printing. 3 mm is usual", unit: unit.name })),
     line(field("Columns", b.columns || 1, v => put({ columns: clamp(Math.round(v), 1, 12) }), { min: 1 }), field("Gap", (b.gap ?? 12) / u, v => put({ gap: r3(v * u) }), { min: 0, title: "Space between columns", unit: unit.name })),
-    el("label", { className: "tick" }, el("input", { type: "checkbox", id: "everyPage", checked: !!all }), "Change all pages together"), el("label", { className: "tick" }, el("input", { type: "checkbox", checked: showLines, onchange: e => { showLines = e.target.checked; draw(); } }), "Show help lines"),
+    el("label", { className: "tick" }, el("input", { type: "checkbox", id: "everyPage", checked: !!all }), "Change all pages together"), ...(doc.artboards.length > 2 ? [el("label", { className: "tick", title: "Pages 2 and 3, 4 and 5, and so on lie side by side, the way an open booklet looks" }, el("input", { type: "checkbox", checked: !!doc.facing, onchange: e => commit(inRow({ ...doc, facing: e.target.checked })) }), "Facing pages")] : []), el("label", { className: "tick" }, el("input", { type: "checkbox", checked: showLines, onchange: e => { showLines = e.target.checked; draw(); } }), "Show help lines"),
     head("Measure in"), pickOne({ mm: "Millimeters", pt: "Points" }, unit.name, v => { unit.name = v; localStorage.unit = v; draw(); }, "Unit"), head("Page"), line(wordButton("Rename", () => { const v = prompt2("Name of the page", b.name); void v; }), wordButton("Duplicate", () => addPage(true)), wordButton("Delete page", removePage)), hint("Help lines are not printed. With the page tool (Shift+O) you can move and stretch pages.")];
 }
 function prompt2(title, value) { ask(title, value, v => changeBoard({ name: v })); }
-/** Put pages in a row again, for example after their size changed. */
-function spread(boards) { let x = boards[0].x; return boards.map(b => { const out = { ...b, x: r3(x), y: boards[0].y }; x += b.w + 40; return out; }); }
+/** Pages in one row, in their order, with what lies on them. Facing pages touch, the way an open booklet looks. */
+function inRow(next) {
+  const own = new Map(); for (const b of doc.artboards) for (const n of contentOf(b)) if (!own.has(n.id)) own.set(n.id, b.id);
+  let x = next.artboards[0].x; const y = next.artboards[0].y, moves = new Map();
+  const artboards = next.artboards.map((b, i) => { const out = { ...b, x: r3(x), y }; moves.set(b.id, shift(r3(x - b.x), r3(y - b.y))); x += b.w + (next.facing && i % 2 && i < next.artboards.length - 1 ? 0 : 40); return out; });
+  return { ...next, artboards, layers: remap(next.layers, n => { const m = moves.get(own.get(n.id) || n.onPage); if (n.onPage) { n = { ...n }; delete n.onPage; } return m && (m[4] || m[5]) ? moveNode(n, m) : n; }) };
+}
+/** Files from elsewhere may have their pages in several rows. Those stay where they are. */
+const oneRow = () => doc.artboards.every(b => Math.abs(b.y - doc.artboards[0].y) < 1);
+const settle = next => oneRow() ? inRow(next) : next;
 function contentOf(b) { return doc.layers.flatMap(l => l.children.filter(n => { const q = boxOf(n); return q && (q[0] + q[2]) / 2 >= b.x && (q[0] + q[2]) / 2 <= b.x + b.w && (q[1] + q[3]) / 2 >= b.y && (q[1] + q[3]) / 2 <= b.y + b.h; })); }
 function addPage(copyIt) {
-  const b = board(), right = Math.max(...doc.artboards.map(x => x.x + x.w)), next = { ...b, id: newId(), name: `Page ${doc.artboards.length + 1}`, x: r3(right + 40) }; let layers = doc.layers;
-  if (copyIt) { const own = new Set(contentOf(b).map(n => n.id)), m = shift(next.x - b.x, 0); layers = layers.map(l => { const twins = l.children.filter(n => own.has(n.id)).map(n => moveNode(fresh(n), m)); return twins.length ? { ...l, children: [...l.children, ...twins] } : l; }); }
-  const i = doc.artboards.indexOf(b); boardId = next.id; commit({ ...doc, layers, artboards: copyIt ? [...doc.artboards.slice(0, i + 1), next, ...doc.artboards.slice(i + 1)] : [...doc.artboards, next] }); showBoard(next);
+  const b = board(), i = doc.artboards.indexOf(b), right = Math.max(...doc.artboards.map(x => x.x + x.w)), next = { ...b, id: newId(), name: `Page ${doc.artboards.length + 1}`, x: r3(right + 40) }; let layers = doc.layers;
+  if (copyIt) { const own = new Set(contentOf(b).map(n => n.id)), m = shift(next.x - b.x, 0); layers = layers.map(l => { const twins = l.children.filter(n => own.has(n.id)).map(n => ({ ...moveNode(fresh(n), m), onPage: next.id })); return twins.length ? { ...l, children: [...l.children, ...twins] } : l; }); }
+  boardId = next.id; commit(settle({ ...doc, layers, artboards: [...doc.artboards.slice(0, i + 1), next, ...doc.artboards.slice(i + 1)] })); showBoard(board());
 }
-function removePage() { if (doc.artboards.length < 2) return note("A drawing needs at least one page."); const b = board(), own = new Set(contentOf(b).map(n => n.id)); choose([]); const left = doc.artboards.filter(x => x.id !== b.id); boardId = left[0].id; commit({ ...withLayers(remap(doc.layers, n => own.has(n.id) ? null : n)), artboards: left }); }
+function removePage() {
+  if (doc.artboards.length < 2) return note("A drawing needs at least one page."); const b = board(), i = doc.artboards.indexOf(b), own = new Set(contentOf(b).map(n => n.id)), left = doc.artboards.filter(x => x.id !== b.id);
+  boardId = left[Math.min(i, left.length - 1)].id; commit(settle({ ...withLayers(remap(doc.layers, n => own.has(n.id) ? null : n)), artboards: left })); choose([]); showBoard(board());
+}
 let pagesShown = "";
+/** Small pictures of the pages, made in quiet moments. */
+let thumbTimer = 0, thumbDoc = null;
+function drawThumbs() {
+  clearTimeout(thumbTimer); if (thumbDoc === doc) return;
+  thumbTimer = setTimeout(() => {
+    if (fingers) return drawThumbs(); thumbDoc = doc; const all = [...walk(doc.layers)].length; if (all > 4000) return;
+    document.querySelectorAll(".pagecard").forEach((card, i) => { const b = doc.artboards[i]; if (!b) return; const s = svg("svg", { viewBox: `${b.x} ${b.y} ${b.w} ${b.h}`, "aria-hidden": "true" });
+      for (const l of doc.layers) { if (l.visible === false) continue; const g = svg("g"); for (const n of l.children) { const q = boxOf(n), item = made.get(n.id)?.item; if (item && q && n.visible !== false && q[0] < b.x + b.w && q[2] > b.x && q[1] < b.y + b.h && q[3] > b.y) g.append(item.cloneNode(true)); } s.append(g); }
+      if (doc.mode === "grey") s.classList.add("grey"); card.firstChild.replaceChildren(s); });
+  }, 500);
+}
 function drawPages() {
-  const now = JSON.stringify([doc.artboards.map(b => [b.id, b.name, b.w, b.h]), board().id]); if (now === pagesShown) return; pagesShown = now;
+  drawThumbs();
+  const now = JSON.stringify([doc.artboards.map(b => [b.id, b.name, b.w, b.h]), board().id]); if (now === pagesShown) return; pagesShown = now; thumbDoc = null; drawThumbs();
   $("pageList").replaceChildren(...doc.artboards.map((b, i) => { const s = 44 / Math.max(b.w, b.h), p = el("button", { type: "button", className: "pagecard", draggable: true, title: `${b.name}. Drag to change the order.`, onclick: () => showBoard(b) }, el("i"), `${i + 1}`); p.firstChild.style.cssText = `width:${b.w * s}px;height:${b.h * s}px`; p.setAttribute("aria-pressed", b.id === board().id);
-    p.ondragstart = e => e.dataTransfer.setData("page", b.id); p.ondragover = e => { if (e.dataTransfer.types.includes("page")) e.preventDefault(); }; p.ondrop = e => { e.preventDefault(); e.stopPropagation(); const from = doc.artboards.find(x => x.id === e.dataTransfer.getData("page")); if (!from || from.id === b.id) return; const rest = doc.artboards.filter(x => x.id !== from.id); rest.splice(doc.artboards.indexOf(b), 0, from); commit({ ...doc, artboards: rest }); }; return p; }));
+    p.ondragstart = e => e.dataTransfer.setData("page", b.id); p.ondragover = e => { if (e.dataTransfer.types.includes("page")) e.preventDefault(); }; p.ondrop = e => { e.preventDefault(); e.stopPropagation(); const from = doc.artboards.find(x => x.id === e.dataTransfer.getData("page")); if (!from || from.id === b.id) return; const rest = doc.artboards.filter(x => x.id !== from.id); rest.splice(doc.artboards.indexOf(b), 0, from); commit(settle({ ...doc, artboards: rest })); }; return p; }));
 }

@@ -9,7 +9,7 @@ import math
 import pikepdf
 from fontTools import subset
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageCms
+from PIL import Image
 from pikepdf import Array, Dictionary, Name, String
 
 import fonts
@@ -292,7 +292,7 @@ class Writer:
             if "fvar" in font:
                 from fontTools.varLib import instancer
                 font = instancer.instantiateVariableFont(font, {a.axisTag: a.defaultValue for a in font["fvar"].axes})
-            options = subset.Options(retain_gids=True, notdef_outline=True, layout_features=[], name_IDs=[], hinting=False, drop_tables=["GSUB", "GPOS", "GDEF", "kern", "DSIG", "SVG ", "COLR", "CPAL", "CBDT", "CBLC", "sbix", "STAT", "avar", "MVAR", "HVAR", "meta", "BASE", "JSTF", "MATH", "vhea", "vmtx", "VORG"])
+            options = subset.Options(retain_gids=True, notdef_outline=True, layout_features=[], name_IDs=[], hinting=False, drop_tables=["FFTM", "GSUB", "GPOS", "GDEF", "kern", "DSIG", "SVG ", "COLR", "CPAL", "CBDT", "CBLC", "sbix", "STAT", "avar", "MVAR", "HVAR", "meta", "BASE", "JSTF", "MATH", "vhea", "vmtx", "VORG"])
             cut = subset.Subsetter(options)
             cut.populate(gids=[0, *used])
             em = font["head"].unitsPerEm

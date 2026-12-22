@@ -7,6 +7,9 @@ theme(localStorage.theme || "dark");
 for (const b of document.querySelectorAll("button[data-tool]")) b.onclick = () => setTool(b.dataset.tool);
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => { tab = b.dataset.tab; draw(); };
 $("theme").onclick = openThemes; $("undo").onclick = undo; $("redo").onclick = redo; $("export").onclick = openSave; $("openStart").onclick = openStart; $("saved").onclick = () => save();
+$("icons").onclick = () => { const all = Object.keys(ICONS), next = all[(all.indexOf(chosen.icons) + 1) % all.length]; setLook({ icons: next }, $("themes").hidden); note(ICONS[next]); };
+/** The page alone, or with everything around it. */
+function toggleAll() { document.body.toggleAttribute("data-alone"); showAll(); }
 $("placePicture").onclick = () => pickFiles("place"); $("files").onchange = e => takeFiles(e.target.files, filesFor);
 $("addPage").onclick = () => addPage(false); $("fit").onclick = showAll; $("zoom").onclick = () => zoomTo(1);
 $("modes").onchange = e => { commit({ ...doc, mode: e.target.value }); e.target.blur(); };
@@ -18,7 +21,7 @@ document.addEventListener("focusin", e => { if (typing && e.target !== $("typing
 
 /* ---- keys: the ones people know from Illustrator ---- */
 const KEYS = { v: "select", a: "points", p: "pen", n: "free", "\\": "line", m: "rect", l: "ellipse", t: "text", g: "gradient", i: "dropper", h: "hand", z: "zoom" };
-const CTRL = { z: undo, y: redo, a: chooseAll, d: duplicate, g: group, s: openSave, e: openSave, o: () => pickFiles("open"), n: openStart, c: copy, x: () => { copy(); remove(); }, 0: showAll, 1: () => zoomTo(1), "+": () => zoomTo(view.z * 1.4), "=": () => zoomTo(view.z * 1.4), "-": () => zoomTo(view.z / 1.4), "]": () => order("up"), "[": () => order("down"), 7: clip, 8: compound, j: joinEnds };
+const CTRL = { z: undo, y: redo, a: chooseAll, d: duplicate, g: group, s: openSave, e: openSave, o: () => pickFiles("open"), n: openStart, c: copy, x: () => { copy(); remove(); }, 0: showAll, 1: () => zoomTo(1), "+": () => zoomTo(view.z * 1.4), "=": () => zoomTo(view.z * 1.4), "-": () => zoomTo(view.z / 1.4), "]": () => order("up"), "[": () => order("down"), 7: clip, 8: compound, j: joinEnds, "\\": toggleAll };
 const CTRL_SHIFT = { z: redo, g: ungroup, "]": () => order("front"), "}": () => order("front"), "[": () => order("back"), "{": () => order("back"), o: textToShapes, s: openSave };
 addEventListener("keydown", e => {
   if (document.querySelector("dialog[open]") || !doc || !$("start").hidden) { if (e.key === "Escape" && doc && !$("start").hidden && !document.querySelector("dialog[open]")) $("start").hidden = true; return; }

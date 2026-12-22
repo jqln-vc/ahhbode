@@ -174,4 +174,4 @@ addEventListener("beforeunload", e => { if (dirty) { save(); e.preventDefault();
 let noteTimer = 0;
 function note(text, stay) { $("note").textContent = text; $("note").hidden = !text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $("note").hidden = true; }, 3500 + text.length * 45); }
 /** Run something that may fail, and say what went wrong. */
-const attempt = fn => async (...a) => { try { return await fn(...a); } catch (e) { console.error(e); note(e.message); } };
+const attempt = fn => async (...a) => { try { return await fn(...a); } catch (e) { console.warn(e); note(e.message); } };

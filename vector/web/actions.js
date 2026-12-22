@@ -19,7 +19,7 @@ function adoptStyle() { const n = picked().flatMap(x => [...walk([x])]).find(x =
 
 function remove() {
   if ((tool === "points" || tool === "pen") && points.size) return removePoints(points);
-  if (sel.size) { const ids = new Set(sel); choose([]); commit(withLayers(remap(doc.layers, n => ids.has(n.id) && n.type !== "layer" ? null : n))); }
+  if (sel.size) { const ids = new Set(sel); commit(withLayers(remap(doc.layers, n => ids.has(n.id) && n.type !== "layer" ? null : n))); choose([]); }
 }
 function removePoints(ids) {
   const gone = new Map(); for (const k of ids) { const [id, s, i] = k.split(":"); if (!gone.has(id)) gone.set(id, new Set()); gone.get(id).add(`${s}:${i}`); }
@@ -52,14 +52,13 @@ function joinEnds() {
 /** Put the selected objects together where the topmost of them is. */
 function gather(make) {
   const nodes = picked(), ids = new Set(nodes.map(n => n.id)), top = nodes[nodes.length - 1].id, made = make(nodes);
-  choose(made.map(n => n.id));
-  commit(withLayers(remap(doc.layers, n => n.id === top ? made : ids.has(n.id) ? null : n)));
+  commit(withLayers(remap(doc.layers, n => n.id === top ? made : ids.has(n.id) ? null : n))); choose(made.map(n => n.id));
 }
 const group = () => need(1, "Choose the objects for the group first.") && gather(nodes => [{ id: newId(), type: "group", name: "Group", children: nodes, opacity: 1 }]);
 function ungroup() {
   const groups = picked().filter(n => n.type === "group"); if (!groups.length) return note("This is not a group.");
   const ids = new Set(groups.map(n => n.id)), kids = groups.flatMap(g => g.clip ? [...g.children, clipPath(g)] : g.children).map(n => n.id); inside = null;
-  const next = withLayers(remap(doc.layers, n => ids.has(n.id) ? [...n.children, ...(n.clip ? [clipPath(n)] : [])] : n)); choose(kids); commit(next);
+  const next = withLayers(remap(doc.layers, n => ids.has(n.id) ? [...n.children, ...(n.clip ? [clipPath(n)] : [])] : n)); commit(next); choose(kids);
 }
 const clipPath = g => ({ id: g.id + "c", type: "path", name: "Clipping shape", shape: g.clip.shape, rule: g.clip.rule, fill: null, stroke: null, opacity: 1 });
 /** The topmost shape cuts out what is below it. */
@@ -122,8 +121,8 @@ const textToShapes = attempt(async () => {
 
 let clipboard = [];
 function copy() { if (sel.size) { clipboard = picked(); navigator.clipboard?.writeText("Ahhbode Vector").catch(() => {}); } }
-function paste(offset = 12) { if (!clipboard.length) return; const twins = clipboard.map(n => moveNode(fresh(n), shift(offset, offset))); clipboard = twins; choose(twins.map(n => n.id)); commit(withNew(twins)); }
-function duplicate() { if (!sel.size) return; const twins = new Map(picked().map(n => [n.id, moveNode(fresh(n), shift(12, 12))])); const next = withLayers(remap(doc.layers, n => twins.has(n.id) ? [n, twins.get(n.id)] : n)); choose([...twins.values()].map(n => n.id)); commit(next); }
+function paste(offset = 12) { if (!clipboard.length) return; const twins = clipboard.map(n => moveNode(fresh(n), shift(offset, offset))); clipboard = twins; commit(withNew(twins)); choose(twins.map(n => n.id)); }
+function duplicate() { if (!sel.size) return; const twins = new Map(picked().map(n => [n.id, moveNode(fresh(n), shift(12, 12))])); const next = withLayers(remap(doc.layers, n => twins.has(n.id) ? [n, twins.get(n.id)] : n)); commit(next); choose([...twins.values()].map(n => n.id)); }
 function chooseAll() { choose((inside && find(inside) ? find(inside).node.children : doc.layers.filter(l => !l.locked && l.visible !== false).flatMap(l => l.children)).filter(n => !n.locked && n.visible !== false).map(n => n.id)); draw(); }
 function nudge(dx, dy) { if (points.size && tool === "points") return commit(editPoints(a => a.map((v, i) => v + (i % 2 ? dy : dx))), "nudge"); if (sel.size) commit(patched(sel, n => moveNode(n, shift(dx, dy))), "nudge"); }
 
@@ -147,7 +146,7 @@ const pending = new Map();
 const newText = attempt(async (x, y, wrap) => {
   if (!textStyle.font) textStyle.font = { key: fontList.usual };
   const node = { id: newId(), type: "text", text: "", size: textStyle.size, font: { ...textStyle.font }, align: textStyle.align, tracking: textStyle.tracking, leading: textStyle.leading, m: shift(r3(x), r3(y)), fill: style.fill && !style.fill.kind ? style.fill : style.stroke && !style.stroke.kind ? style.stroke : { rgb: "#000000" }, stroke: null, opacity: 1, d: "", box: [0, -textStyle.size, wrap || 4, textStyle.size * .3], ...(wrap ? { wrap: r3(wrap) } : {}) };
-  choose([node.id]); commit(withNew([node])); startTyping(node.id);
+  commit(withNew([node])); choose([node.id]); startTyping(node.id);
 });
 function startTyping(id) {
   stopTyping(); typing = id; choose([id]);

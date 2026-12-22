@@ -25,16 +25,17 @@ function placeView() {
 }
 
 function arrange(parent, nodes, seen) {
-  let spot = parent.firstChild;
+  let spot = parent.firstChild; const inner = [];
   for (const node of nodes) {
     seen.add(node.id);
     let m = made.get(node.id);
     if (!m) { m = { node: null, item: svg({ path: "path", text: "path", image: "image" }[node.type] || "g", { "data-id": node.id }) }; made.set(node.id, m); }
-    if (m.node !== node) { dress(m.item, node); m.node = node; if (node.children) arrange(m.item, node.children, seen); }
+    if (m.node !== node) { dress(m.item, node); m.node = node; if (node.children) inner.push([m.item, node.children]); }
     else if (node.children) for (const n of walk(node.children)) seen.add(n.id);
     if (m.item !== spot) parent.insertBefore(m.item, spot); else spot = spot.nextSibling;
   }
   while (spot) { const next = spot.nextSibling; if (!seen.has(spot.dataset.id)) spot.remove(); spot = next; }
+  for (const [item, kids] of inner) arrange(item, kids, seen); // last, because it may take objects out of this row
 }
 
 function dropDefs(id) { for (const part of ["fill", "stroke", "clip"]) document.getElementById(`${part}-${id}`)?.remove(); }
@@ -101,11 +102,11 @@ function drawOver() {
   if (tool === "select" && nodes.length) {
     const b = pickedBox();
     if (b) {
-      const [x0, y0] = toScreen(b[0], b[1]), [x1, y1] = toScreen(b[2], b[3]), small = Math.max(x1 - x0, y1 - y0) < 26;
+      const [x0, y0] = toScreen(b[0], b[1]), [x1, y1] = toScreen(b[2], b[3]), small = Math.max(x1 - x0, y1 - y0) < 26, room = [x1 - x0 > 34, y1 - y0 > 34];
       out.push(svg("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, class: "frame" }));
       if (!nodes.some(n => n.locked)) {
         out.push(svg("line", { x1: (x0 + x1) / 2, y1: y0, x2: (x0 + x1) / 2, y2: y0 - 22, class: "frame" }), svg("circle", { cx: (x0 + x1) / 2, cy: y0 - 24, r: 5.5, class: "grip", "data-grip": "turn" }));
-        for (const [gx, gy] of GRIPS) if (!small || gx === 1 && gy === 1) out.push(svg("rect", { x: x0 + (x1 - x0) * gx - 4.5, y: y0 + (y1 - y0) * gy - 4.5, width: 9, height: 9, rx: 2.5, class: "grip", "data-grip": `${gx},${gy}` }));
+        for (const [gx, gy] of GRIPS) if (small ? gx === 1 && gy === 1 : (gx !== .5 || room[0]) && (gy !== .5 || room[1])) out.push(svg("rect", { x: x0 + (x1 - x0) * gx - 4.5, y: y0 + (y1 - y0) * gy - 4.5, width: 9, height: 9, rx: 2.5, class: "grip", "data-grip": `${gx},${gy}` }));
       }
     }
   }

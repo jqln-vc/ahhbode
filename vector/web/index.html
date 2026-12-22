@@ -70,6 +70,7 @@
     <button class="saved" id="saved" title="Everything saves itself in the app (Ctrl+S saves a file)"><svg><use href="#i-check"/></svg><span id="savedText" role="status">Saved</span></button></div>
   <div class="row">
     <select id="modes" title="Kind of color. For a print shop choose CMYK or grayscale." aria-label="Kind of color"><option value="rgb">RGB, for screens</option><option value="cmyk">CMYK, for print</option><option value="grey">Grayscale</option></select>
+    <button class="icon" id="icons" title="Icons: with words, small, or words only" aria-label="Change the icons"><svg><use href="#i-apps"/></svg></button>
     <button class="icon" id="theme" title="Theme: colors, light or dark" aria-label="Theme" aria-haspopup="true" aria-expanded="false"><svg><use href="#i-theme"/></svg></button>
     <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
     <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
@@ -79,34 +80,36 @@
 
 <main>
   <nav id="left" class="glass" aria-label="Tools">
-    <button type="button" data-tool=select class="toolbtn" title="Select (V)" aria-label="Select (V)"><svg><use href="#i-select"/></svg></button>
-    <button type="button" data-tool=points class="toolbtn" title="Points: change the form (A)" aria-label="Points: change the form (A)"><svg><use href="#i-points"/></svg></button>
+    <button type="button" data-tool="select" class="toolbtn" title="Select (V)" aria-label="Select (V)"><svg><use href="#i-select"/></svg><span>Select</span></button>
+    <button type="button" data-tool="points" class="toolbtn" title="Points: change the form (A)" aria-label="Points: change the form (A)"><svg><use href="#i-points"/></svg><span>Points</span></button>
     <hr>
-    <button type="button" data-tool=pen class="toolbtn" title="Pen: lines and curves with points (P)" aria-label="Pen: lines and curves with points (P)"><svg><use href="#i-pen"/></svg></button>
-    <button type="button" data-tool=free class="toolbtn" title="Freehand (N)" aria-label="Freehand (N)"><svg><use href="#i-free"/></svg></button>
-    <button type="button" data-tool=line class="toolbtn" title="Line (\)" aria-label="Line (\)"><svg><use href="#i-line"/></svg></button>
+    <button type="button" data-tool="pen" class="toolbtn" title="Pen: lines and curves with points (P)" aria-label="Pen: lines and curves with points (P)"><svg><use href="#i-pen"/></svg><span>Pen</span></button>
+    <button type="button" data-tool="free" class="toolbtn" title="Freehand (N)" aria-label="Freehand (N)"><svg><use href="#i-free"/></svg><span>Freehand</span></button>
+    <button type="button" data-tool="line" class="toolbtn" title="Line (\)" aria-label="Line (\)"><svg><use href="#i-line"/></svg><span>Line</span></button>
     <hr>
-    <button type="button" data-tool=rect class="toolbtn" title="Rectangle (M)" aria-label="Rectangle (M)"><svg><use href="#i-rect"/></svg></button>
-    <button type="button" data-tool=ellipse class="toolbtn" title="Ellipse (L)" aria-label="Ellipse (L)"><svg><use href="#i-ellipse"/></svg></button>
-    <button type="button" data-tool=star class="toolbtn" title="Polygon and star" aria-label="Polygon and star"><svg><use href="#i-star"/></svg></button>
+    <button type="button" data-tool="rect" class="toolbtn" title="Rectangle (M)" aria-label="Rectangle (M)"><svg><use href="#i-rect"/></svg><span>Rectangle</span></button>
+    <button type="button" data-tool="ellipse" class="toolbtn" title="Ellipse (L)" aria-label="Ellipse (L)"><svg><use href="#i-ellipse"/></svg><span>Ellipse</span></button>
+    <button type="button" data-tool="star" class="toolbtn" title="Polygon and star" aria-label="Polygon and star"><svg><use href="#i-star"/></svg><span>Star</span></button>
     <hr>
-    <button type="button" data-tool=text class="toolbtn" title="Text (T)" aria-label="Text (T)"><svg><use href="#i-text"/></svg></button>
-    <button type="button" id=placePicture class="toolbtn" title="Place a picture" aria-label="Place a picture"><svg><use href="#i-picture"/></svg></button>
+    <button type="button" data-tool="text" class="toolbtn" title="Text (T)" aria-label="Text (T)"><svg><use href="#i-text"/></svg><span>Text</span></button>
+    <button type="button" id="placePicture" class="toolbtn" title="Place a picture" aria-label="Place a picture"><svg><use href="#i-picture"/></svg><span>Picture</span></button>
     <hr>
-    <button type="button" data-tool=gradient class="toolbtn" title="Place a gradient (G)" aria-label="Place a gradient (G)"><svg><use href="#i-gradient"/></svg></button>
-    <button type="button" data-tool=dropper class="toolbtn" title="Take over a look (I)" aria-label="Take over a look (I)"><svg><use href="#i-dropper"/></svg></button>
-    <button type="button" data-tool=page class="toolbtn" title="Pages: move and stretch (Shift+O)" aria-label="Pages: move and stretch (Shift+O)"><svg><use href="#i-page"/></svg></button>
-    <button type="button" data-tool=hand class="toolbtn" title="Move the view (H, or hold Space)" aria-label="Move the view (H, or hold Space)"><svg><use href="#i-hand"/></svg></button>
-    <button type="button" data-tool=zoom class="toolbtn" title="Zoom (Z, Alt for smaller)" aria-label="Zoom (Z, Alt for smaller)"><svg><use href="#i-zoom"/></svg></button>
+    <button type="button" data-tool="gradient" class="toolbtn" title="Place a gradient (G)" aria-label="Place a gradient (G)"><svg><use href="#i-gradient"/></svg><span>Gradient</span></button>
+    <button type="button" data-tool="dropper" class="toolbtn" title="Take over a look (I)" aria-label="Take over a look (I)"><svg><use href="#i-dropper"/></svg><span>Take look</span></button>
+    <button type="button" data-tool="page" class="toolbtn" title="Pages: move and stretch (Shift+O)" aria-label="Pages: move and stretch (Shift+O)"><svg><use href="#i-page"/></svg><span>Pages</span></button>
+    <button type="button" data-tool="hand" class="toolbtn" title="Move the view (H, or hold Space)" aria-label="Move the view (H, or hold Space)"><svg><use href="#i-hand"/></svg><span>Move view</span></button>
+    <button type="button" data-tool="zoom" class="toolbtn" title="Zoom (Z, Alt for smaller)" aria-label="Zoom (Z, Alt for smaller)"><svg><use href="#i-zoom"/></svg><span>Zoom</span></button>
   </nav>
+  <div id="middle"><div id="bar" class="glass" role="toolbar" aria-label="For what is selected"></div>
   <section id="stage" aria-label="Drawing">
     <svg id="canvas" data-tool="select" role="application" aria-label="Drawing area"><defs id="defs"></defs>
       <g id="world"><g id="boards"></g><g id="art"></g><g id="lines"></g></g><g id="over"></g></svg>
     <textarea id="typing" hidden aria-label="Words of the text" spellcheck="false" placeholder="Write here. Esc when you are done."></textarea>
-  </section>
+  </section></div>
   <aside id="right" class="glass side">
-    <div class="tabs" id="tabs" role="tablist"><button role="tab" data-tab="look">Properties</button><button role="tab" data-tab="layers">Layers</button><button role="tab" data-tab="page">Page</button></div>
+    <div class="tabs" id="tabs" role="tablist"><button role="tab" data-tab="look">Properties</button><button role="tab" data-tab="page">Page</button></div>
     <div class="pane" id="pane"></div>
+    <section id="layers" aria-label="Layers"></section>
   </aside>
 </main>
 
