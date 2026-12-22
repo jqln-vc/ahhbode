@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("EDITOR_ENCODER", "libx264")
 import claude_link
 import engine
+import faces
 import overlays
 import server
 import shorts
@@ -157,6 +158,15 @@ class Thumbnails(unittest.TestCase):
         self.assertEqual(thumbs.pick([closed, twin, other, first], 3), [first, other, closed])
         self.assertEqual(len(thumbs.pick([first, twin], 9)), 2)
         self.assertEqual(thumbs.pick([]), [])
+
+    @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
+    def test_face_files_load_and_an_empty_wall_has_no_face(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wall = str(Path(folder) / "wall.mp4")
+            engine.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=gray:size=640x360:rate=10:duration=2", wall])
+            info = {"width": 640, "height": 360, "duration": 2, "source": wall}
+            self.assertFalse(any(faces.track(wall, info, 0, 2)))
+            self.assertEqual(len(thumbs.best([("a", 0, 2)], {"a": info}, lambda part: None)), 9)
 
     def test_colors_match_the_export(self):
         import numpy as np
