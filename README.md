@@ -73,6 +73,13 @@ The "Looks" tab can put a title behind the speaker, leave color only on them, cu
 
 "Cleaner voice" under "Adjust" uses FFmpeg's `arnndn` filter with a model for speech over recording noise (`assets/voice.rnnn`, the model "somnolent-hogwash" from https://github.com/GregorR/rnnoise-models, which its author states is not subject to copyright). It works in the export, and a button plays a sample.
 
+## Experiments
+
+- **Voice ribbon** ("Looks"): colored bands behind the speaker that move with the voice.
+- **Living photos**: "Bring it to life" on an added picture. Near parts move more than far ones. The first use downloads about 95 MB (Depth Anything V2 Small, Apache 2.0, https://github.com/DepthAnything/Depth-Anything-V2).
+- **Drawing** ("Add"): Claude answers once with a short list of shapes. The page paints and moves them, so using a drawing again costs no tokens.
+- **New music** ("Add", "Music"): made on this computer by ACE-Step 1.5 (MIT, https://github.com/ace-step/ACE-Step-1.5). It is a separate program and needs a graphics card. Start it with `start_api_server.bat` and keep it open. The editor only talks to `127.0.0.1:8001`; `EDITOR_ACE_STEP` changes the address.
+
 ## Transcription
 
 The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
@@ -86,6 +93,7 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | `overlays.py` | Draws captions, text, pictures, and a second video into an export |
 | `looks.py` | Finds the speaker and draws the looks around them |
 | `faces.py` | Finds the speaker's face, for zooms |
+| `living.py`, `music.py` | Living photos, and the connection to ACE-Step |
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
 | `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |

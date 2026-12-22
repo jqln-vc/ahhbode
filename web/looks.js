@@ -2,9 +2,9 @@
 /* Looks around the speaker. looks.py redraws the frames; the preview shows its small clip over the recording,
    and the export asks the same code for a full one. */
 
-const LOOKS = { natural: "Title behind the speaker", island: "Color on the speaker", paper: "Paper cutout", outline: "Drawn outline" };
+const LOOKS = { natural: "Title behind the speaker", island: "Color on the speaker", paper: "Paper cutout", outline: "Drawn outline", ribbon: "Voice ribbon" };
 const TONES = { terracotta: "#b5573a", burgundy: "#6e1a2d", moss: "#66733f", blue: "#1d3557", caramel: "#c98a4b" };
-const newLook = (look, more = {}) => ({ id: uid(), kind: "look", look, tone: look === "island" ? "blue" : "terracotta", style: "title", text: look === "natural" ? "Your title" : "", color: "white", size: .24, x: .5, y: .3, move: "none", dur: 5, ...more });
+const newLook = (look, more = {}) => ({ id: uid(), kind: "look", look, tone: look === "island" ? "blue" : look === "ribbon" ? "caramel" : "terracotta", style: "title", text: look === "natural" ? "Your title" : "", color: "white", size: .24, x: .5, y: .3, move: "none", dur: 5, ...more });
 
 /** What the server needs to draw a look for a frame of w by h. */
 async function lookFor(l, w, h) {
@@ -70,6 +70,7 @@ const ART = {
   natural: `<rect width="100" height="58" fill="#2f4f7a"/><text x="50" y="34" text-anchor="middle" textLength="84" font-size="27" font-weight="700" fill="#fbf7f2">TITLE</text>${PERSON} fill="#e2a865"/>`,
   island: `<rect width="100" height="58" fill="#77808d"/><circle cx="82" cy="16" r="9" fill="#939ba6"/><path d="M0 44 26 26l30 32H0z" fill="#626b78"/>${PERSON} fill="#d9704c"/>`,
   paper: `<rect width="100" height="58" fill="#b5573a"/><circle cx="78" cy="20" r="19" fill="#6e1a2d"/><circle cx="14" cy="56" r="20" fill="#66733f"/>${PERSON} fill="#2f4f7a" stroke="#fbf7f2" stroke-width="5" paint-order="stroke" stroke-linejoin="round"/>`,
+  ribbon: `<rect width="100" height="58" fill="#8d949c"/><path d="M0 22c18-16 30 14 50 0s34-10 50 4v10c-16-12-32-8-50 4S16 26 0 36z" fill="#6e1a2d"/><path d="M0 32c18-12 30 12 50 2s34-14 50 0v8c-16-10-32-6-50 4S16 34 0 44z" fill="#b5573a"/><path d="M0 14c18-8 30 14 50 4s34-8 50 0v6c-16-6-32-4-50 4S16 14 0 20z" fill="#1d3557"/>${PERSON} fill="#e2a865"/>`,
   outline: `<rect width="100" height="58" fill="#3c4450"/>${PERSON} fill="none" stroke="#d9704c" stroke-width="13"/>${PERSON} fill="#e2a865" stroke="#3c4450" stroke-width="9" paint-order="stroke"/>${PERSON} fill="none" stroke="#fbf7f2" stroke-width="1.5" stroke-dasharray="30 2"/>`,
 };
 /** The second part of the Looks tab. One click puts a look at the playhead. */

@@ -21,7 +21,7 @@ import models
 
 CACHE = Path(__file__).resolve().parent / "data" / "cache"
 CHUNK, SIDE = 50, 256
-STYLES = ("natural", "island", "paper", "outline")
+STYLES = ("natural", "island", "paper", "outline", "ribbon")
 CREAM, CARAMEL = (251, 247, 242), (201, 138, 75)
 KEEP = 60  # how many small preview clips stay on the disk
 
@@ -182,6 +182,8 @@ class Painter:
             back = numpy.clip(grey * numpy.array(tone, "float32") * 0.86, 0, 255).astype("uint8")
         elif style == "paper":
             front, back = picture, self.cut_paper(small, beat)
+        elif style == "ribbon":
+            back = self.ribbons(picture, frame)
         elif style == "outline":
             back = self.outline(picture, small, beat, since)
         if enter < 1 and style != "natural":
@@ -220,6 +222,35 @@ class Painter:
         full = lambda m: cv2.resize(m, (self.w, self.h), interpolation=cv2.INTER_LINEAR)
         out = _mix(numpy.zeros_like(self.sheet), self.sheet, full(shade) * 0.42)
         return _mix(numpy.full_like(self.sheet, CREAM), out, numpy.clip((full(body) - 0.4) / 0.2, 0, 1))
+
+    def loud(self, second):
+        """How loud the voice is at a second of the recording, smoothed, 0 to 1."""
+        levels = self.spec["levels"]
+        at = second * 20
+        near = [(levels[i], 1 - abs(i - at) / 4) for i in range(max(0, int(at) - 3), min(len(levels), int(at) + 5)) if abs(i - at) < 4]
+        return min(1.0, sum(v * w for v, w in near) / sum(w for _, w in near)) if near else 0.0
+
+    def ribbons(self, picture, frame):
+        """Flowing bands behind the speaker. The voice makes waves that travel from the middle to the sides."""
+        import cv2
+        import numpy
+        second, steps = frame / self.fps, 72
+        x = numpy.linspace(-0.02, 1.02, steps)
+        # What is further from the middle shows what was said a little earlier.
+        loud = numpy.array([self.loud(second - abs(v - 0.5) * 1.3) for v in x])
+        out = cv2.convertScaleAbs(picture, alpha=0.8)
+        for i, color in enumerate(((29, 53, 87), (102, 115, 63), (110, 26, 45), (181, 87, 58), self.hue)):
+            wave = numpy.sin(x * (5.2 + i * 0.7) + second * (0.9 + 0.17 * i) + i * 1.3)
+            fine = numpy.sin(x * (15 + i * 2.1) - second * (2.2 - 0.2 * i) + i)
+            middle = 0.44 + 0.045 * (i - 2) + wave * (0.035 + 0.15 * loud) + fine * 0.07 * loud
+            half = 0.012 + 0.05 * loud * (1 + 0.4 * numpy.sin(x * 9 + i * 2 + second)) + 0.006 * numpy.sin(x * 4 + i)
+            top, low = (numpy.stack([x * self.w, (middle + s * half) * self.h], 1) for s in (-1, 1))
+            shape = numpy.round(numpy.concatenate([_curve(top), _curve(low[::-1])]) * 8).astype("int32")
+            band = out.copy()
+            cv2.fillPoly(band, [shape], color, cv2.LINE_AA, 3)
+            cv2.polylines(band, [numpy.round(_curve(top) * 8).astype("int32")], False, tuple(min(255, c + 46) for c in color), max(1, round(2 * self.unit)), cv2.LINE_AA, 3)
+            out = cv2.addWeighted(band, 0.82, out, 0.18, 0)
+        return out
 
     def outline(self, picture, small, beat, since):
         """Three loose lines around the speaker that draw themselves and keep trembling a little."""
@@ -262,8 +293,18 @@ def _curve(points, steps=5):
     return numpy.vstack([curve.transpose(1, 0, 2).reshape(-1, 2), points[-1:]])
 
 
+def _levels(item):
+    """Loudness of a recording, 20 values a second, compared with its own loud parts."""
+    path = CACHE.parent / "media" / item["id"] / "peaks.json"
+    peaks = json.loads(path.read_text()) if path.is_file() else []
+    top = sorted(peaks)[int(0.95 * (len(peaks) - 1))] if peaks else 0
+    return [min(1, max(0, p / top - 0.06)) for p in peaks] if top > 0.005 else []
+
+
 def render(item, source, first, count, spec, size, out, progress=lambda p: None, small=False):
     """Write frames `first` to `first + count` of a recording with a look, as a clip that starts at 0."""
+    if spec["style"] == "ribbon":
+        spec = dict(spec, levels=_levels(item))
     find_person(item, source, first, count, lambda p: progress(0.75 * p))
     painter, (w, h) = Painter(spec, size, item["fps"]), size
     quality = ["-preset", "veryfast", "-crf", "20", "-g", "12"] if small else ["-preset", "ultrafast", "-crf", "8"]

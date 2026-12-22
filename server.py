@@ -20,8 +20,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 import claude_link
 import engine
 import faces
+import living
 import looks
 import models
+import music
 import stock
 import translate
 
@@ -314,7 +316,9 @@ def clean_layers(raw):
             item = MEDIA[x["media"]]
             layer.update(source=source_of(item), matrix=item["matrix"], audio=item["audio"], src=number(x["src"], 0, item["duration"]),
                          volume=number(x["volume"], 0, 200), speaker=clean_box(x["speaker"]) if x.get("speaker") else None)
-        elif x["kind"] == "picture":
+        elif x["kind"] == "picture" and x.get("clip"):  # a living photo
+            layer.update(kind="video", source=asset_path(x["clip"]), matrix="bt709", audio=False, src=0, volume=0, speaker=None, loop=living.SECONDS)
+        elif x["kind"] in ("picture", "frames"):
             layer["source"] = asset_path(x["asset"])
         else:
             raise ValueError("Unknown layer.")
@@ -402,6 +406,44 @@ def look_job(body):
         name, first = looks.preview(item, source_of(item), start, end, look, progress)
         return {"url": f"/looks/{name}", "from": first}
     return start_job(work)
+
+
+def living_job(body):
+    """Turn an added picture into a clip that moves a little."""
+    source = asset_path(body["asset"])
+    models.require("depth")
+
+    def work(progress):
+        out = DATA / "assets" / f"{source.stem}_moves.mp4"
+        if not out.exists():
+            part = new_part()
+            try:
+                living.make(source, part, progress).replace(out)
+            finally:
+                part.unlink(missing_ok=True)
+        return {"clip": out.name}
+    return start_job(work)
+
+
+def music_job(body):
+    words, seconds = str(body["words"]).strip()[:400], number(body["seconds"], 1, 600)
+    if not music.running():
+        return {"absent": True}
+
+    def work(progress):
+        part = new_part()
+        try:
+            return add_asset((re.sub(r"[^\w ]", "", words)[:40].strip() or "Music") + ".mp3", music.make(words, seconds, part, progress))
+        finally:
+            part.unlink(missing_ok=True)
+    return start_job(work)
+
+
+def draw(body):
+    try:
+        return claude_link.draw(str(body["wish"])[:600])
+    except claude_link.ClaudeError as error:
+        return {"error": str(error), "kind": error.kind}
 
 
 def face(body):
@@ -614,6 +656,12 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlparse(self.path).query)
         name = Path(query.get("name", ["clip.mp4"])[0].replace("\\", "/")).name
         suffix = Path(name).suffix.lower()
+        if urlparse(self.path).path == "/api/frames":  # a painted drawing: many PNG pictures, one after another
+            part = new_part()
+            self.receive(part)
+            kept = part.with_name("t" + uuid.uuid4().hex[:12] + ".frames")
+            part.replace(kept)
+            return self.reply({"asset": kept.name})
         if urlparse(self.path).path == "/api/asset":
             return self.take_asset(name, suffix)
         if suffix not in VIDEOS:
@@ -636,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face, "/api/living": living_job, "/api/music": music_job, "/api/draw": draw}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:
@@ -663,7 +711,7 @@ def main():
     threading.Thread(target=look, daemon=True).start()
     for item in list(MEDIA.values()):
         start_steps(item)
-    for old in (DATA / "assets").glob("t*.png"):
+    for old in (DATA / "assets").glob("t*.*"):
         old.unlink(missing_ok=True)
     url = f"http://127.0.0.1:{PORT}/"
     print(f"Editor ready at {url}  (Ctrl+C to stop)")

@@ -125,6 +125,14 @@ class Editor(unittest.TestCase):
         self.assertGreater(loud[1], 1000)
         self.assertLess(loud[2], 50)
 
+    def test_drawing_plays_in_step_across_a_cut(self):
+        frames = self.folder / "drawing.frames"  # 25 a second: clear for one second, then white
+        frames.write_bytes(engine.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black@0:s=32x64:r=25:d=1,format=rgba", "-f", "lavfi",
+                                       "-i", "color=white:s=32x64:r=25:d=1,format=rgba", "-filter_complex", "concat=n=2", "-c:v", "png", "-f", "image2pipe", "-"]))
+        layer = {"kind": "frames", "source": frames, "from": .4, "to": 1.8, "move": "none", "box": [11 / 12, 0, 1 / 12, 1, 0]}
+        numbers, _ = self.export((2, 3), (10, 11), layers=[layer])
+        self.assertEqual(numbers, [n | 2048 if 35 <= i < 45 else n for i, n in enumerate([*range(50, 75), *range(250, 275)])])
+
     def test_speech_cannot_act_as_a_caption_command(self):
         self.assertEqual(overlays.plain("{\\an8} one\\N two\n"), "(/an8) one/N two")
 

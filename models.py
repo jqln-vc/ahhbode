@@ -24,6 +24,9 @@ CATALOG = {f"translate-{pair}": _translator(pair) for pair in PAIRS}
 CATALOG["person"] = {"label": "Cutting out people", "size": "about 16 MB", "from": "Google, MediaPipe", "files": [(
     "selfie_multiclass.tflite", "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite",
     "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0")]}
+CATALOG["depth"] = {"label": "Seeing depth in pictures", "size": "about 95 MB", "from": "GitHub, Depth Anything V2 Small", "files": [(
+    "depth.onnx", "https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits_dynamic.onnx",
+    "46c4e8eeda3a27f34701831b6a2ec7753d7b38779b215acb5633424703deed8f")]}
 
 
 class Missing(Exception):

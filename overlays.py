@@ -122,7 +122,7 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
     fps, end = float(rate), start + frames / float(rate)
     clocked = f"setpts=N/({rate})/TB+{start:.6f}/TB"
     inputs, graph, last = [], [f"[0:v]{base},{clocked}[v0]"], "v0"
-    active = [x for x in layers if x["kind"] in ("video", "picture") and x["from"] < end - 0.5 / fps and x["to"] > start + 0.5 / fps]
+    active = [x for x in layers if x["kind"] in ("video", "picture", "frames") and x["from"] < end - 0.5 / fps and x["to"] > start + 0.5 / fps]
     count = 1
 
     def box(b):
@@ -144,9 +144,14 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
 
     for n, layer in enumerate(active):
         speaker = layer.get("speaker")
-        if layer["kind"] == "video":
-            begin = max(start, layer["from"])
-            inputs.extend(["-ss", f"{layer['src'] + begin - layer['from']:.4f}", "-t", f"{end - begin + 0.5:.4f}", "-i", layer["source"]])
+        begin = max(start, layer["from"])
+        if layer["kind"] == "frames":  # a drawing that moves: transparent pictures in one file, 25 a second
+            inputs.extend(["-f", "image2pipe", "-framerate", "25", "-c:v", "png", "-i", layer["source"]])
+            chain = (f"[{count}:v]trim=start={begin - layer['from']:.4f},setpts=PTS-STARTPTS,fps={rate},scale=out_color_matrix=bt709:out_range=tv,"
+                     f"setpts=N/({rate})/TB+{begin:.6f}/TB,")
+        elif layer["kind"] == "video":
+            inputs.extend(["-stream_loop", "-1"] if layer.get("loop") else [])
+            inputs.extend(["-ss", f"{(layer['src'] + begin - layer['from']) % (layer.get('loop') or 1e9):.4f}", "-t", f"{end - begin + 0.5:.4f}", "-i", layer["source"]])
             clock_in = f"setpts=N/({rate})/TB+{begin:.6f}/TB"
             chain = (f"[{count}:v]fps={rate},scale=in_color_matrix={layer['matrix']}:out_color_matrix=bt709:out_range=tv,{clock_in},")
         else:
