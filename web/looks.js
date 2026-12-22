@@ -4,10 +4,11 @@
 
 const LOOKS = { natural: "Title behind the speaker", island: "Color on the speaker", paper: "Paper cutout", outline: "Drawn outline", ribbon: "Voice ribbon" };
 const TONES = { terracotta: "#b5573a", burgundy: "#6e1a2d", moss: "#66733f", blue: "#1d3557", caramel: "#c98a4b" };
-const newLook = (look, more = {}) => ({ id: uid(), kind: "look", look, tone: look === "island" ? "blue" : look === "ribbon" ? "caramel" : "terracotta", style: "title", text: look === "natural" ? "Your title" : "", color: "white", size: .24, x: .5, y: .3, move: "none", dur: 5, ...more });
+const newLook = (look, more = {}) => ({ id: uid(), kind: "look", look, tone: look === "island" ? "blue" : look === "ribbon" ? "caramel" : "terracotta", style: "title", text: look === "natural" ? "Your title" : "", color: "white", size: short ? .14 : .24, x: .5, y: short ? .16 : .3, move: "none", dur: 5, ...more });
 
-/** What the server needs to draw a look for a frame of w by h. */
-async function lookFor(l, w, h) {
+/** What the server needs to draw a look, with its words painted for a recording that is w points wide. */
+async function lookFor(l, w) {
+  const h = Math.round(w * media[l.m].height / media[l.m].width);
   const base = { kind: "look", style: l.look, color: TONES[l.tone], m: l.m, s: l.s }; if (!l.text.trim()) return base;
   // In a short, the words belong to the vertical frame as it stands when the look begins.
   const { left, wide } = shownPart(l.m, l.s), cv = paintText(l, w * wide, h), { asset } = await sendAsset(await picture(cv), "text.png");
@@ -33,7 +34,7 @@ function prepareLooks() {
     const next = !gesture && !making && missing()[0]; if (!next) return;
     const { l, m, from, to } = next, key = lookKey(l, m); making = { id: l.id, part: 0 }; drawLook();
     try {
-      const w = 960, look = await lookFor(l, w, Math.round(w * media[m].height / media[m].width));
+      const look = await lookFor(l, 960);
       const got = await follow(await api("look", { media: m, from, to, look }), part => { if (making) making.part = part; drawLook(); });
       if (!clips.has(key)) clips.set(key, []); clips.get(key).push({ from, to, url: got.url, at: got.from });
     } catch (e) { refused = e.message; toast(e.message); drawPanel(); }
