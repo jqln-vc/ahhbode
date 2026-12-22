@@ -165,7 +165,7 @@ def use():
     check("prepares itself and opens in its own window", until(editor_windows, 1500), f"{time.time() - began:.0f} s")
     tests = subprocess.run([FOLDER / ".venv/Scripts/python.exe", FOLDER / "tests/test_editor.py"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env=dict(os.environ, PATH=str(FOLDER / "tools/ffmpeg") + ";" + os.environ["PATH"], EDITOR_DATA=str(DATA / "temp/tests"), TEMP=str(DATA / "temp"),
-                                    TMP=str(DATA / "temp"), PYTHONUTF8="1"))
+                                    TMP=str(DATA / "temp"), MPLCONFIGDIR=str(DATA / "temp/matplotlib"), PYTHONUTF8="1"))
     check("passes the checks in test_editor.py", tests.returncode == 0, tests.stderr[-3000:] if tests.returncode else tests.stderr.strip().splitlines()[-3])
     state = api("state")
     check("finds the speech program", state["whisper"])
