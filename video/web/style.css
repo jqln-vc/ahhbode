@@ -314,7 +314,7 @@ header .icon{color:inherit}header .icon:not(:disabled):hover{background:var(--so
 
 /* ---------- projects and saving ---------- */
 .pill{display:flex;align-items:center;gap:7px;padding:7px 15px 7px 11px;border-radius:99px;font-size:13px;font-weight:700;background:var(--soft);border:1px solid var(--line);white-space:nowrap}.pill:hover{border-color:var(--accent)}.pill svg{width:18px;height:18px}
-#name{width:230px}.saved{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:99px;font-size:12.5px;color:var(--quiet);white-space:nowrap}.saved:hover{background:var(--soft)}.saved svg{width:15px;height:15px}.saved.bad{color:var(--accent);font-weight:700}
+#name{width:230px}.saved{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:99px;font-size:12.5px;color:var(--quiet);white-space:nowrap}.saved:hover{background:var(--soft)}.saved svg{width:15px;height:15px}.saved.bad{color:var(--accent);font-weight:700}.saved.bad svg{display:none}
 .projects{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));max-height:56vh;padding:2px}.project .tile{width:100%}.project .tile i{height:104px;background-size:cover;background-position:center}.project .tile b{display:block;overflow:hidden;text-overflow:ellipsis;font-size:13.5px}
 .project .row{margin:2px 0 0;justify-content:flex-start;gap:2px;min-height:26px}.project.on .tile{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.fresh i{display:grid!important;place-items:center;background:linear-gradient(160deg,#7f9048,#5b692f)!important;color:#fff}.fresh svg{width:30px;height:30px}
 #recent{position:absolute;bottom:18px;left:50%;transform:translateX(-50%)}

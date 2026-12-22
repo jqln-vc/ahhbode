@@ -220,6 +220,9 @@ def use():
                            env=dict(os.environ, PATH=str(FOLDER / "tools/ffmpeg") + ";" + os.environ["PATH"], EDITOR_DATA=str(DATA / "temp/tests"), TEMP=str(DATA / "temp"),
                                     TMP=str(DATA / "temp"), MPLCONFIGDIR=str(DATA / "temp/matplotlib"), PYTHONUTF8="1"))
     check("passes the checks in test_editor.py", tests.returncode == 0, tests.stderr[-3000:] if tests.returncode else tests.stderr.strip().splitlines()[-3])
+    until(lambda: api("tweak", {})["page"] is not None, 60)
+    seen = api("tweak", {})["page"]
+    check("opens its page without errors", seen == "", str(seen))
     state = api("state")
     check("finds the speech program", state["whisper"])
     time.sleep(4)
