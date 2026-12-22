@@ -219,10 +219,11 @@ def extras_on_film(film, clip):
 
 def own_versions(program):
     """Changed copies of the editor: one that works, and one that does not start."""
-    python = program / "Video editor.exe"
-    run = subprocess.run([python if python.exists() else program / "python" / "pythonw.exe", program / "editor" / "tweak.py", program / "editor"],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace")
-    check("can check a changed editor before it is used", run.stdout.strip().endswith("WORKS"), run.stdout[-500:] + run.stderr[-1500:])
+    if "WindowsApps" not in program.parts:
+        python = program / "Video editor.exe"
+        run = subprocess.run([python if python.exists() else program / "python" / "pythonw.exe", program / "editor" / "tweak.py", program / "editor"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        check("can check a changed editor before it is used", run.stdout.strip().endswith("WORKS"), run.stdout[-500:] + run.stderr[-1500:])
     made, place = [], HOME / "data" / "versions"
     for name, file, text in (("good", "web/index.html", "<!-- changed -->"), ("bad", "server.py", "\nthis is not Python\n")):
         shutil.copytree(program / "editor", place / name, copy_function=shutil.copyfile, ignore=shutil.ignore_patterns("__pycache__"))
@@ -260,7 +261,8 @@ def use(open_it, program):
     time.sleep(6)
     check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
 
-    ffmpeg = program / "ffmpeg" / "ffmpeg.exe"
+    ffmpeg = Path.home() / "ffmpeg.exe"  # Windows lets only the app itself start programs inside a Store package
+    shutil.copyfile(program / "ffmpeg" / "ffmpeg.exe", ffmpeg)
     film = Path.home() / "Videos" / "Проба ação.mp4"
     film.parent.mkdir(exist_ok=True)
     speech = Path.home() / "speech.wav"
