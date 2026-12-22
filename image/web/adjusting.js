@@ -1,4 +1,5 @@
 /* Changing colors and pixels: adjustment layers, the same adjustments on the pixels themselves, and the filters. */
+import { smartFilter, knobs, startOf } from "./smart.js";
 import { state, changed, commit, active, listOf, walk, layer, insert, own, tight, toPixels, revert, copy, newCanvas } from "./model.js";
 import { picture } from "./render.js";
 import { SELECTIVE, FILTERS } from "./adjust.js";
@@ -93,10 +94,10 @@ async function ready(node) {
   if (!node.canvas) return say("This layer is empty."); return true;
 }
 export async function filter(key) {
-  const kind = FILTERS[key], node = active(); if (!await ready(node)) return;
-  const values = Object.fromEntries(Object.entries(kind.fields).map(([k, f]) => [k, f[3]])), before = node.canvas, x0 = node.x, y0 = node.y;
+  const kind = FILTERS[key], node = active(); if (node?.kind === "smart" && kind.smart) { if (await smartFilter(key)) lastFilter = key; return; } if (!await ready(node)) return;
+  const values = startOf(kind), before = node.canvas, x0 = node.x, y0 = node.y;
   let source = before, sx = x0, sy = y0;
-  if (key === "blur") { source = own(node); sx = node.x; sy = node.y; } // a soft edge needs room
+  if (kind.reach) { source = own(node); sx = node.x; sy = node.y; } // a soft edge needs room
   let waiting = false;
   const show = () => { if (waiting) return; waiting = true; requestAnimationFrame(() => { waiting = false; if (!box) return;
     let made = kind.run(source, values);
@@ -104,7 +105,7 @@ export async function filter(key) {
     Object.assign(node, { canvas: made, x: sx, y: sy }); delete node.free; changed("live"); }); };
   let box = true; const look = on => { if (on) show(); else { Object.assign(node, { canvas: before, x: x0, y: y0 }); changed("live"); } };
   let on = true; show();
-  const good = await dialog(kind.name, close => [state.sel && el("small", {}, "Only inside the selection."), ...Object.entries(kind.fields).map(([k, [label, ...r]]) => slider(label, r, values[k], v => { values[k] = v; if (on) show(); })), check("Preview", true, v => { on = v; look(v); }), oks(close)], { class: "aside" });
+  const good = await dialog(kind.name, close => [state.sel && el("small", {}, "Only inside the selection."), ...knobs(kind, values, () => { if (on) show(); }), check("Preview", true, v => { on = v; look(v); }), oks(close)], { class: "aside" });
   if (good && !on) show(); if (waiting) await new Promise(r => requestAnimationFrame(() => r())); box = null;
   if (good) { tight(node); commit(kind.name); lastFilter = key; } else revert();
 }

@@ -1,4 +1,5 @@
 /* What the menus do with layers, the selection, and the whole picture. */
+import { dropFilterMask } from "./smart.js";
 import { state, commit, changed, pick, active, chosen, picked, listOf, parentOf, layer, insert, remove, twin, flatten, walk, own, tight, ownMask, selectionFrom, copy, newCanvas, place, soften, select, grown, invertSelection, crop, resize, turn, flip, toPixels, here } from "./model.js";
 import { picture, bounds } from "./render.js";
 import { fit } from "./view.js";
@@ -24,7 +25,7 @@ export function merge() {
 }
 export function stamp() { const canvas = picture({ ...state.doc, mode: "rgb" }); state.doc.layers.push(layer({ name: `Layer ${[...walk()].length + 1}`, canvas })); state.picked = [state.doc.layers.at(-1).id]; commit("Stamp Visible"); }
 export function flat() { const canvas = picture({ ...state.doc, mode: "rgb" }); state.doc.layers = [layer({ name: "Background", canvas })]; state.picked = [state.doc.layers[0].id]; state.onMask = false; commit("Flatten Image"); }
-export function discard() { const all = chosen(); if (!all.length) return; if (state.onMask && active()?.mask) { active().mask = null; state.onMask = false; return commit("Delete Layer Mask"); } const l = listOf(all[0].id), i = l.indexOf(all[0]); remove(all); const near = l[Math.max(0, i - 1)] || parentOf(all[0].id) || state.doc.layers.at(-1); state.picked = near ? [near.id] : []; commit("Delete Layer"); }
+export function discard() { const all = chosen(); if (!all.length) return; if (state.onMask === "filter" && active()?.fmask) return dropFilterMask(); if (state.onMask && active()?.mask) { active().mask = null; state.onMask = false; return commit("Delete Layer Mask"); } const l = listOf(all[0].id), i = l.indexOf(all[0]); remove(all); const near = l[Math.max(0, i - 1)] || parentOf(all[0].id) || state.doc.layers.at(-1); state.picked = near ? [near.id] : []; commit("Delete Layer"); }
 export function duplicate() {
   const node = active(); if (!node) return;
   if (state.sel && node.canvas) { const c = copy(node.canvas), d = c.getContext("2d"); d.globalCompositeOperation = "destination-in"; d.drawImage(state.sel, -node.x, -node.y); const made = tight(layer({ name: `Layer ${[...walk()].length + 1}`, canvas: c, x: node.x, y: node.y })); if (!made.canvas) return say("Nothing of this layer is inside the selection."); insert(made); state.sel = null; return commit("Layer Via Copy"); }

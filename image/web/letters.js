@@ -1,7 +1,9 @@
 /* Text and shapes, drawn from their description. */
 import { newCanvas, rgb } from "/shared/files/psd.js";
-import { area } from "./render.js";
+import { area, trail } from "./render.js";
+import { tight } from "./model.js";
 import { runs, paragraphs, leadingOf } from "./type.js";
+import { warping, onLine, bent } from "./bend.js";
 
 const WEIGHTS = { Thin: 100, ExtraLight: 200, Light: 300, Regular: 400, Medium: 500, SemiBold: 600, Bold: 700, ExtraBold: 800, Black: 900 }, four = (family, a, b, c, d) => [[family, a, "Regular"], [family, c, "Italic"], [family, b, "Bold"], [family, d, "Bold Italic"]].filter(f => f[1]);
 /** Family, what Photoshop calls the font, its style, and whether it comes with the app. */
@@ -63,28 +65,57 @@ const count = words => words.split(" ").length - 1, widthOf = (a, from, to) => t
 /** Spaces at the end of a line need no room. */
 const spaces = row => { let w = 0; for (const a of [...row].reverse()) { const bare = a.text.trimEnd(); if (bare.length === a.text.length) break; w += a.width - (bare ? measure(bare, a.style).width * a.style.horizontalScale : 0); if (bare) break; } return w; };
 
+/** The size of a text: its box, or as far as its letters go. */
+export const extentOf = (t, lines = layout(t).lines) => t.box || [Math.min(...lines.map(l => l.xs[0])), Math.min(...lines.map(l => l.y - l.up)), Math.max(...lines.map(l => l.xs.at(-1))), Math.max(...lines.map(l => l.y + l.down))];
+/** Where a point of the straight text comes to lie, or null when the text is straight. */
+export const bendOf = (t, lines) => t.path ? onLine(t.path) : t.warp ? warping(t.warp, extentOf(t, lines)) : null;
+const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /** The picture of a text. Lines below its box are not seen, as in Photoshop. */
 export function drawText(text) {
   if (!text.text.trim()) return null;
-  const { lines } = layout(text), pieces = lines.filter(l => !text.box || l.y <= text.box[3] + .5).flatMap(l => l.pieces).filter(p => p.text.trim() || p.style.underline || p.style.strikethrough); let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
-  for (const p of pieces) { const m = measure(p.text, p.style), X = p.style.horizontalScale, Y = p.style.verticalScale, line = p.style.underline ? sizeOf(p.style) * .2 : 0; l = Math.min(l, p.x - m.actualBoundingBoxLeft * X); r = Math.max(r, p.x + Math.max(p.width, m.actualBoundingBoxRight * X)); t = Math.min(t, p.y - m.actualBoundingBoxAscent * Y); b = Math.max(b, p.y + Math.max(line, m.actualBoundingBoxDescent) * Y); }
-  if (!(r > l)) return null; const [A, B, C, D, E, F] = text.matrix, corners = [[l, t], [r, t], [l, b], [r, b]].map(([p, q]) => [A * p + C * q + E, B * p + D * q + F]), ox = Math.floor(Math.min(...corners.map(p => p[0]))) - 2, oy = Math.floor(Math.min(...corners.map(p => p[1]))) - 2;
-  const canvas = newCanvas(Math.max(...corners.map(p => p[0])) - ox + 3, Math.max(...corners.map(p => p[1])) - oy + 3), d = canvas.getContext("2d");
+  const { lines } = layout(text), bend = bendOf(text, lines); let pieces = lines.filter(l => !text.box || l.y <= text.box[3] + .5).flatMap(l => l.pieces.map(p => ({ ...p, line: l }))).filter(p => p.text.trim() || p.style.underline || p.style.strikethrough);
+  if (bend?.frame) pieces = pieces.flatMap(p => [...letters.segment(p.text)].map(({ segment, index }) => { const at = p.from - p.line.from + index, x = p.line.xs[at], width = p.line.xs[at + segment.length] - x; return { ...p, text: segment, x, width, spread: 0, frame: bend.frame(x + width / 2) }; })).filter(p => p.frame.on); // letter by letter, each one straight
+  const [A, B, C, D, E, F] = text.matrix, corners = []; let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
   for (const p of pieces) {
-    const s = p.style, size = sizeOf(s); d.setTransform(A, B, C, D, E - ox, F - oy); d.translate(p.x, p.y); d.scale(s.horizontalScale, s.verticalScale); wear(d, s); d.wordSpacing = p.spread / s.horizontalScale + "px"; d.fillStyle = `rgb(${rgb(s.fillColor)})`; d.fillText(seen(p.text, s), 0, 0);
-    const width = p.width / s.horizontalScale; if (s.underline) d.fillRect(0, size * .1, width, size * .055); if (s.strikethrough) d.fillRect(0, -size * .28, width, size * .055);
+    const m = measure(p.text, p.style), X = p.style.horizontalScale, Y = p.style.verticalScale, line = p.style.underline ? sizeOf(p.style) * .2 : 0, box = [p.x - m.actualBoundingBoxLeft * X, p.y - m.actualBoundingBoxAscent * Y, p.x + Math.max(p.width, m.actualBoundingBoxRight * X), p.y + Math.max(line, m.actualBoundingBoxDescent) * Y];
+    if (p.frame) { const { x, y, angle } = p.frame, c = Math.cos(angle), s = Math.sin(angle), half = p.x + p.width / 2; for (const u of [box[0], box[2]]) for (const v of [box[1], box[3]]) corners.push([x + (u - half) * c - v * s, y + (u - half) * s + v * c]); }
+    l = Math.min(l, box[0]); t = Math.min(t, box[1]); r = Math.max(r, box[2]); b = Math.max(b, box[3]);
   }
-  return { canvas, x: ox, y: oy };
+  if (!(r > l)) return null;
+  const paint = (canvas, base) => {
+    const d = canvas.getContext("2d");
+    for (const p of pieces) {
+      const s = p.style, size = sizeOf(s); d.setTransform(...base); if (p.frame) { d.translate(p.frame.x, p.frame.y); d.rotate(p.frame.angle); d.translate(-p.width / 2, p.y); } else d.translate(p.x, p.y);
+      d.scale(s.horizontalScale, s.verticalScale); wear(d, s); d.wordSpacing = p.spread / s.horizontalScale + "px"; d.fillStyle = `rgb(${rgb(s.fillColor)})`; d.fillText(seen(p.text, s), 0, 0);
+      const width = p.width / s.horizontalScale; if (s.underline) d.fillRect(0, size * .1, width, size * .055); if (s.strikethrough) d.fillRect(0, -size * .28, width, size * .055);
+    }
+    return canvas;
+  };
+  if (bend && !bend.frame) { // drawn straight in twice the size, then bent
+    const k = Math.min(2 * Math.max(Math.hypot(A, B), Math.hypot(C, D)), 8000 / (r - l + 4), 8000 / (b - t + 4)), sheet = paint(newCanvas((r - l + 4) * k, (b - t + 4) * k), [k, 0, 0, k, (2 - l) * k, (2 - t) * k]);
+    return tight(bent(sheet, (u, v) => { const [p, q] = bend(u / k + l - 2, v / k + t - 2); return [A * p + C * q + E, B * p + D * q + F]; }));
+  }
+  const seenAt = (corners.length ? corners : [[l, t], [r, t], [l, b], [r, b]]).map(([p, q]) => [A * p + C * q + E, B * p + D * q + F]), ox = Math.floor(Math.min(...seenAt.map(p => p[0]))) - 2, oy = Math.floor(Math.min(...seenAt.map(p => p[1]))) - 2;
+  const made = { canvas: paint(newCanvas(Math.max(...seenAt.map(p => p[0])) - ox + 3, Math.max(...seenAt.map(p => p[1])) - oy + 3), [A, B, C, D, E - ox, F - oy]), x: ox, y: oy };
+  return bend ? tight(made) : made;
 }
 
+/** The picture of a shape: its fill, and its stroke inside, on, or outside of the line. */
 export function drawShape(node) {
-  const all = node.paths.flatMap(p => p.knots.flatMap(k => [[k.points[0], k.points[1]], [k.points[2], k.points[3]], [k.points[4], k.points[5]]]));
+  const all = node.paths.flatMap(p => p.knots.flatMap(k => [[k.points[0], k.points[1]], [k.points[2], k.points[3]], [k.points[4], k.points[5]]])), { line } = node, wide = line?.strokeEnabled ? line.lineWidth?.value * (UNIT[line.lineWidth?.units] || 1) : 0;
   if (!all.length) return null;
-  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x = Math.floor(Math.min(...xs)) - 1, y = Math.floor(Math.min(...ys)) - 1, canvas = newCanvas(Math.max(...xs) - x + 2, Math.max(...ys) - y + 2), c = canvas.getContext("2d");
-  c.fillStyle = `rgb(${rgb(node.paint?.color)})`;
-  area(c, node.paths, (px, py) => [px - x, py - y]);
-  return { canvas, x, y };
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), pad = Math.ceil(wide * 1.5) + 1, x = Math.floor(Math.min(...xs)) - pad, y = Math.floor(Math.min(...ys)) - pad, canvas = newCanvas(Math.max(...xs) - x + pad + 1, Math.max(...ys) - y + pad + 1), c = canvas.getContext("2d"), to = (px, py) => [px - x, py - y];
+  c.fillStyle = `rgb(${rgb(node.paint?.color)})`; const filled = line?.fillEnabled !== false; if (filled) area(c, node.paths, to);
+  if (wide > 0) {
+    const place = line.lineAlignment || "center", s = newCanvas(canvas.width, canvas.height), d = s.getContext("2d"), out = new Path2D(); for (const p of node.paths) trail(out, p, to);
+    Object.assign(d, { strokeStyle: `rgb(${rgb(line.content?.color)})`, lineWidth: place === "center" ? wide : wide * 2, lineCap: line.lineCapType || "butt", lineJoin: line.lineJoinType || "miter", miterLimit: line.miterLimit || 100 }); if (line.lineDashSet?.length) { d.setLineDash(line.lineDashSet.map(v => Math.max(.01, (v.value ?? v) * wide))); d.lineDashOffset = (line.lineDashOffset?.value || 0) * wide; } d.stroke(out);
+    if (place !== "center") { const inner = newCanvas(canvas.width, canvas.height); area(inner.getContext("2d"), node.paths, to); d.globalCompositeOperation = place === "inside" ? "destination-in" : "destination-out"; d.drawImage(inner, 0, 0); }
+    c.globalAlpha = line.opacity ?? 1; c.drawImage(s, 0, 0); c.globalAlpha = 1;
+  }
+  return tight({ canvas, x, y });
 }
+const UNIT = { Pixels: 1, Points: 1, None: 1 };
 const corner = (x, y) => ({ linked: false, points: [x, y, x, y, x, y] });
 export function shapePaths(kind, x, y, w, h) {
   const path = knots => [{ open: false, operation: "combine", fillRule: "non-zero", knots }];

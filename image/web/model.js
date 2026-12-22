@@ -8,8 +8,10 @@ import { newCanvas } from "/shared/files/psd.js";
 import { bounds, picture, Piece } from "./render.js";
 import { drawText, drawShape } from "./letters.js";
 
-export { newCanvas };
+export { newCanvas, bounds };
 export const state = { doc: null, picked: [], onMask: false, sel: null, color: "#1d3557", second: "#ffffff" };
+/** What other files hang in here. smart(node): draws a smart object again after it was sized or its filter mask was painted. */
+export const hooks = {};
 const listeners = new Set();
 export const onChange = work => listeners.add(work);
 /** what: "layers", "view", "sel", "doc", "tabs", or "live" (while something is being dragged) */
@@ -44,7 +46,7 @@ function unpark(entry) {
 }
 /** Open a picture in a tab of its own. */
 export function start(doc, more = {}) {
-  document.dispatchEvent(new Event("leaving")); doc.layers = number(doc.layers); park();
+  document.dispatchEvent(new Event("leaving")); doc.layers = number(doc.layers); doc.paths = number((doc.paths || []).map(p => ({ ...p }))); doc.pathOn = null; park();
   const entry = { doc, sel: null, onMask: false, picked: doc.layers.length ? [doc.layers.at(-1).id] : [], history: { list: [], at: 0 }, ...more };
   opened.push(entry); Object.assign(state, { doc, sel: null, onMask: false, picked: entry.picked }); entry.history.list = [snapshot("Open")];
   unpark(entry); return entry;
@@ -55,16 +57,17 @@ export function shut(entry) {
   if (entry === current) unpark(opened[Math.min(i, opened.length - 1)] || null); else changed("tabs");
 }
 
-const clone = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, ...(n.children ? { children: n.children.map(clone) } : {}) });
+const clone = n => ({ ...n, mask: n.mask && { ...n.mask }, mask2: n.mask2 && { ...n.mask2 }, ...(n.fmask ? { fmask: { ...n.fmask } } : {}), ...(n.children ? { children: n.children.map(clone) } : {}) });
 const snapshot = label => ({ label, doc: { ...state.doc, layers: state.doc.layers.map(clone) }, sel: state.sel, picked: [...state.picked], onMask: state.onMask });
 function weight() {
   const seen = new Set(); let sum = 0;
   const add = c => { if (c && !seen.has(c)) { seen.add(c); sum += c.width * c.height * 4; } };
-  for (const entry of history.list) { add(entry.sel); for (const [n] of walk(entry.doc.layers)) { add(n.canvas); add(n.mask?.canvas); add(n.mask2?.canvas); add(n.free?.canvas); } }
+  for (const entry of history.list) { add(entry.sel); for (const [n] of walk(entry.doc.layers)) { add(n.canvas); add(n.mask?.canvas); add(n.mask2?.canvas); add(n.fmask?.canvas); add(n.free?.canvas); } }
   return sum;
 }
 /** Remember what was just done. */
 export function commit(label, what = "layers") {
+  for (const [n] of walk()) if (n.stale) { delete n.stale; hooks.smart?.(n); }
   history.list.length = history.at + 1; history.list.push(snapshot(label)); history.at++;
   while (history.list.length > 2 && (history.list.length > 80 || weight() > 1.6e9 / Math.max(1, opened.length))) { history.list.shift(); history.at--; }
   if (state.sel) current.lastSel = state.sel;
@@ -90,8 +93,8 @@ export const copy = canvas => { const c = newCanvas(canvas.width, canvas.height)
 export function toPixels(node) {
   if (node.kind === "pixels") return node;
   if (node.kind === "fill" || !node.canvas) { const { width, height } = state.doc; node.canvas = node.kind === "fill" ? picture(state.doc, { nodes: [{ ...node, visible: true, clip: false, opacity: 1, fill: 1, blend: "normal", effects: null, mask: null, mask2: null }] }) : newCanvas(width, height); node.x = node.y = 0; }
-  const { vectorMask, ...keep } = node.keep;
-  Object.assign(node, { kind: "pixels", keep }); delete node.text; delete node.paths; delete node.paint; delete node.line; delete node.live; delete node.free;
+  const was = node.kind, { vectorMask, ...keep } = node.keep; if (was !== "shape" && vectorMask) keep.vectorMask = vectorMask;
+  Object.assign(node, { kind: "pixels", keep }); delete node.text; if (was === "shape") delete node.paths; delete node.paint; delete node.line; delete node.live; delete node.free; delete node.linked; delete node.fmask;
   return node;
 }
 /** A canvas of its own for this layer, as large as the picture, so that a brush can reach everywhere. */
@@ -139,16 +142,18 @@ function movePart(part, m) {
   const free = part.free || { canvas: part.canvas, m: [1, 0, 0, 1, part.x, part.y] }, next = { canvas: free.canvas, m: times(m, free.m) };
   return isMove(m) && m[4] % 1 === 0 && m[5] % 1 === 0 ? { ...part, x: part.x + m[4], y: part.y + m[5], free: next } : { ...part, ...resample(next.canvas, next.m), free: next };
 }
+const moved = (paths, m) => paths.map(p => ({ ...p, knots: p.knots.map(k => ({ ...k, points: [0, 2, 4].flatMap(i => at(m, k.points[i], k.points[i + 1])) })) }));
 /** Move, size, turn, or mirror a layer with everything that belongs to it. */
 export function place(node, m) {
   for (const child of node.children || []) place(child, m);
-  for (const key of ["mask", "mask2"]) if (node[key]?.linked !== false) node[key] = movePart(node[key], m);
-  if (node.paths) node.paths = node.paths.map(p => ({ ...p, knots: p.knots.map(k => ({ ...k, points: [0, 2, 4].flatMap(i => at(m, k.points[i], k.points[i + 1])) })) }));
+  for (const key of ["mask", "mask2", "fmask"]) if (node[key]?.linked !== false) node[key] = movePart(node[key], m);
+  if (node.paths) node.paths = moved(node.paths, m);
   if (node.paths && node.keep.vectorOrigination) { const { vectorOrigination, ...keep } = node.keep; node.keep = keep; } // it names the old place
   if (node.text) node.text = { ...node.text, matrix: times(m, node.text.matrix) };
   const { placedLayer, ink } = node.keep;
   if (placedLayer) node.keep = { ...node.keep, placedLayer: { ...placedLayer, ...Object.fromEntries(["transform", "nonAffineTransform"].filter(k => placedLayer[k]).map(k => [k, [0, 2, 4, 6].flatMap(i => at(m, placedLayer[k][i], placedLayer[k][i + 1]))])) } };
   if (ink) node.keep = { ...node.keep, ink: isMove(m) ? { ...ink, x: ink.x + m[4], y: ink.y + m[5] } : undefined };
+  if (node.kind === "smart" && !isMove(m)) node.stale = true;
   if (!node.canvas) return;
   if (node.live && !isMove(m)) return redraw(node);
   Object.assign(node, movePart(node, m));
@@ -159,6 +164,12 @@ export function redraw(node) {
   delete node.free; node.live = true;
   Object.assign(node, made || { canvas: null });
   if (node.kind === "shape" && node.mask?.canvas && node.keep.mask?.fromVectorData) node.mask = null;
+}
+
+/** After a change of its paths, a layer forgets what the file said about their old look. */
+export function dropStale(node) {
+  if (node.keep.vectorOrigination) { const { vectorOrigination, ...keep } = node.keep; node.keep = keep; }
+  if (node.mask && node.keep.mask?.fromVectorData) node.mask = null;
 }
 
 /* ---------- layers ---------- */
@@ -174,7 +185,7 @@ export function remove(nodes) {
   for (const n of nodes) { const list = listOf(n.id); list.splice(list.indexOf(n), 1); }
 }
 export function twin(node) {
-  const n = clone(node); (function fresh(x) { x.id = ++counter; x.children?.forEach(fresh); })(n);
+  const n = clone(node); (function fresh(x) { x.id = ++counter; if (x.linked && x.keep.placedLayer) { const id = x.fmask ? crypto.randomUUID() : x.linked.id; if (x.fmask) x.linked = { ...x.linked, id }; x.keep = { ...x.keep, placedLayer: { ...x.keep.placedLayer, id, placed: crypto.randomUUID() } }; } x.children?.forEach(fresh); })(n);
   return n;
 }
 /** Several layers as one. The lowest one decides how the result mixes with what is below. */
@@ -215,21 +226,23 @@ export function through(node, work, how = "source-over") {
 }
 
 /* ---------- the whole picture ---------- */
+const bring = (doc, m) => { for (const node of doc.layers) place(node, m); if (doc.paths) doc.paths = doc.paths.map(p => ({ ...p, paths: moved(p.paths, m) })); };
 export function crop(x, y, w, h) {
   const { doc } = state; x = Math.round(x); y = Math.round(y);
-  for (const node of doc.layers) place(node, [1, 0, 0, 1, -x, -y]);
+  bring(doc, [1, 0, 0, 1, -x, -y]);
   Object.assign(doc, { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) }); state.sel = null;
 }
 export function resize(width, height) {
   const { doc } = state, m = [width / doc.width, 0, 0, height / doc.height, 0, 0], k = Math.sqrt(m[0] * m[3]);
-  for (const node of doc.layers) place(node, m);
+  bring(doc, m);
   for (const [node] of walk()) if (node.effects) node.effects = { ...node.effects, scale: (node.effects.scale > 0 ? node.effects.scale : 1) * k };
+  for (const [node] of walk()) if (node.kind === "shape" && node.line?.lineWidth) { node.line = { ...node.line, lineWidth: { ...node.line.lineWidth, value: node.line.lineWidth.value * k } }; if (node.live) redraw(node); }
   Object.assign(doc, { width, height }); state.sel = null;
 }
 export function turn(quarter) {
   const { doc } = state, { width: w, height: h } = doc;
-  for (const node of doc.layers) place(node, quarter > 0 ? [0, 1, -1, 0, h, 0] : [0, -1, 1, 0, 0, w]);
+  bring(doc, quarter > 0 ? [0, 1, -1, 0, h, 0] : [0, -1, 1, 0, 0, w]);
   Object.assign(doc, { width: h, height: w }); state.sel = null;
 }
 /** The whole picture mirrored or turned halfway. */
-export function flip(m) { const { doc } = state, { width: w, height: h } = doc; for (const node of doc.layers) place(node, { across: [-1, 0, 0, 1, w, 0], down: [1, 0, 0, -1, 0, h], half: [-1, 0, 0, -1, w, h] }[m]); state.sel = null; }
+export function flip(m) { const { doc } = state, { width: w, height: h } = doc; bring(doc, { across: [-1, 0, 0, 1, w, 0], down: [1, 0, 0, -1, 0, h], half: [-1, 0, 0, -1, w, h] }[m]); state.sel = null; }

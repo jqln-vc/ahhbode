@@ -1,5 +1,5 @@
 /* Puts the screen together: menus, options bar, tool strip, tabs, and the keys. */
-import { state, onChange, commit, active, chosen, place, picked, pick, opened, here, docOf, show } from "./model.js";
+import { state, onChange, commit, active, chosen, place, picked, pick, opened, here, docOf, show, redraw, changed } from "./model.js";
 import { picture } from "./render.js";
 import { view, begin, fit, zoomTo, pan, draw, refresh, march } from "./view.js";
 import { TOOLS, STRIP, tool, settings, use, wear, faceNow, down, move, up, cancel, space, leave, endCrop, frameRatio, polyKey, transforming, endFree, freeNumbers, setFree, under } from "./tools.js";
@@ -7,12 +7,14 @@ import { arrangePanels, aligns, showPanel, switchPanel } from "./panels.js";
 import { MENUS, runKey, fillKey, proofing, pasteFile, selectionMenu, layerMenu, screenMode } from "./menus.js";
 import { SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
 import { nothing, duplicate, addMask, inverse, modify, discard, cutLayer } from "./commands.js";
-import { writing, end, pressText } from "./write.js";
+import { writing, end, pressText, warpText } from "./write.js";
 import { barFields, follow } from "./typepanel.js";
 import { pair, swatch, swap, usual } from "./color.js";
 import { printer } from "/shared/files/color.js";
-import { $, el, icon, button, choice, check, pull, mini, slider, dialog, menu, menubar, shutMenu, say } from "./ui.js";
-import { erase, fillAll } from "./tools.js";
+import { $, el, icon, button, choice, check, pull, mini, dialog, menu, menubar, shutMenu, say, hex, unhex } from "./ui.js";
+import { erase, fillAll, MORE } from "./tools.js";
+import { pickBrush, brushButton } from "./brushes.js";
+import { operate, arrangePath, lineOf, isSvg, pasteSvg, heldAs } from "./paths.js";
 
 /* ---------- top ---------- */
 menubar($("menus"), MENUS);
@@ -62,26 +64,39 @@ function transformBar() {
 }
 document.addEventListener("transform", () => transformBar.show?.());
 let barFor = null; // whether the options bar was built for typing
-const textBar = () => { barFor = !!writing(); return [...barFields(bar), button("panels", "Toggle the Character and Paragraph panels", () => switchPanel("character")), ...(writing() ? yesNo(() => end(false), () => end(true), "edits") : [])]; };
+const textBar = () => { barFor = !!writing(); return [...barFields(bar), button("panels", "Toggle the Character and Paragraph panels", () => switchPanel("character")), button("warp", "Create warped text", warpText, active()?.kind === "text" ? {} : { disabled: true }), ...(writing() ? yesNo(() => end(false), () => end(true), "edits") : [])]; };
+/** Fill and stroke: of the chosen shape layer, and of the next one. */
+function shapeBar() {
+  const s = settings.shape, node = active()?.kind === "shape" ? active() : null; if (!node && (tool.id === "node" || settings[tool.id].mode === "path")) return []; if (tool.id !== "node" && settings[tool.id].mode === "pixels") return [bar(), swatch("Color", state.color, c => { state.color = c; document.dispatchEvent(new Event("color")); })];
+  const l = node?.line, now = node ? { filled: l?.fillEnabled !== false, lined: !!l?.strokeEnabled, line: hex(l?.content?.color || { r: 0, g: 0, b: 0 }), width: l?.lineWidth?.value ?? s.width, place: l?.lineAlignment || s.place, fill: node.paint?.type === "color" ? hex(node.paint.color) : null } : { ...s, fill: state.color };
+  const set = more => { Object.assign(now, more); Object.assign(s, { filled: now.filled, lined: now.lined, line: now.line, width: now.width, place: now.place }); if (node) { node.line = { ...lineOf(unhex(now.line), now.width, now.place), ...l, strokeEnabled: now.lined, fillEnabled: now.filled, lineWidth: { value: now.width, units: "Pixels" }, lineAlignment: now.place, content: { type: "color", color: unhex(now.line) } }; redraw(node); changed("live"); } }, done = () => { if (node) commit("Shape Appearance"); };
+  const bare = box => { box.firstChild.remove(); return box; };
+  return [bar(), check("Fill:", now.filled, v => { set({ filled: v }); done(); }), now.fill && bare(swatch("Fill color", now.fill, c => { if (node) { node.paint = { type: "color", color: unhex(c) }; redraw(node); changed("live"); } else { state.color = c; document.dispatchEvent(new Event("color")); } }, done)), check("Stroke:", now.lined, v => { set({ lined: v }); done(); }), bare(swatch("Stroke color", now.line, c => set({ line: c }), done)), mini("Width:", [.1, 500, 3, .1, " px"], now.width, v => set({ width: v }), done), pull([["inside", "Inside"], ["center", "Center"], ["outside", "Outside"]], now.place, v => { set({ place: v }); done(); }, "Stroke position"), bar()].filter(Boolean);
+}
+const penButton = (key, sign, name) => { const s = settings[tool.id], b = button(sign, name, () => { s[key] = !s[key]; b.setAttribute("aria-pressed", String(s[key])); document.dispatchEvent(new Event("sized")); }, { "aria-pressed": String(!!s[key]) }); return b; };
 function options() {
-  const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip();
+  const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip(); if (t.paint) out.push(brushButton(), button("panels", "Toggle the Brush Settings panel (F5)", () => switchPanel("tips")), bar());
   $("hint").textContent = transforming() ? "Drag to move, the corners to resize, outside to turn. Enter applies, Esc cancels." : t.hint; if (!state.doc) return $("options").replaceChildren();
   if (transforming()) return $("options").replaceChildren(...transformBar());
   for (const [key, field] of Object.entries(t.fields)) {
-    const bucket = tool.id === "fill" && s.kind === "bucket"; if (tool.id === "fill" && ["tolerance", "near", "all"].includes(key) !== bucket || key === "thick" && s.shape !== "line") continue;
-    if (key === "how") out.push(choice(field, s[key], v => { s[key] = v; }, "Selection"), bar());
-    else if (!Array.isArray(field)) out.push(key === "kind" ? choice(field, s[key], v => { s[key] = v; strip(); }, "Kind") : pull(Object.entries(field), s[key], v => { s[key] = v; if (tool.id === "crop") frameRatio(); }, key === "range" ? "Range" : "Ratio"));
+    const bucket = tool.id === "fill" && s.kind === "bucket"; if (tool.id === "fill" && ["tolerance", "near", "all"].includes(key) !== bucket || key === "thick" && s.shape !== "line") continue; if (tool.id === "pen" && !({ pen: ["mode", "how", "auto", "band"], free: ["mode", "how", "fit"] }[s.face] || []).includes(key)) continue;
+    if (key === "how" && ["pen", "shape"].includes(tool.id)) out.push(pull(Object.entries(field), s.how, v => { if (!operate(v)) s.how = v; }, "Path operations"));
+    else if (key === "how") out.push(choice(field, s[key], v => { s[key] = v; }, "Selection"), bar());
+    else if (!Array.isArray(field)) out.push(key === "kind" ? choice(field, s[key], v => { s[key] = v; strip(); }, "Kind") : pull(Object.entries(field), s[key], v => { s[key] = v; if (tool.id === "crop") frameRatio(); if (key === "mode") options(); }, { range: "Range", mode: TOOLS[tool.id].paint ? "Mode" : "Pick tool mode" }[key] || "Ratio"));
     else if (typeof field[0] === "boolean") out.push(check(field[1], s[key], v => { s[key] = v; refresh(); }));
-    else { const turned = key === "soft", box = mini(field[0] + ":", [field[1], field[2], turned ? 100 - field[3] : field[3], field[4], field[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; refresh(); }); if (key === "size") sizeBox = box; if (turned) hardBox = box; if (["opacity", "strength"].includes(key)) opacityBox = [box, key]; out.push(box); }
+    else { const turned = key === "soft", box = mini(field[0] + ":", [field[1], field[2], turned ? 100 - field[3] : field[3], field[4], field[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; refresh(); if (["size", "soft"].includes(key)) document.dispatchEvent(new Event("sized")); }); if (key === "size") sizeBox = box; if (turned) hardBox = box; if (["opacity", "strength"].includes(key)) opacityBox = [box, key]; out.push(box); }
+    if (t.paint && ["opacity", "strength"].includes(key)) out.push(penButton("byOpacity", "penOpacity", "Pen pressure controls opacity")); if (t.paint && key === "soft") out.push(penButton("bySize", "penSize", "Pen pressure controls size"));
   }
   if (tool.id === "move") out.push(bar(), aligns());
   if (tool.id === "crop") out.push(...yesNo(() => endCrop(false), () => endCrop(true), "crop"));
   if (tool.id === "text") out.push(...textBar());
-  if (tool.id === "shape" || tool.id === "fill") out.unshift(swatch(tool.id === "fill" && s.kind !== "bucket" ? "From" : "Fill", state.color, c => { state.color = c; document.dispatchEvent(new Event("color")); }), ...(tool.id === "fill" && s.kind !== "bucket" ? [swatch("To", state.second, c => { state.second = c; document.dispatchEvent(new Event("color")); })] : []), bar());
+  if (tool.id === "pen" && ["pen", "free"].includes(s.face) || tool.id === "shape" || tool.id === "node") out.push(...shapeBar());
+  if (tool.id === "node") out.push(pull([["", "Path Operations"], ...Object.entries(TOOLS.pen.fields.how).slice(1)], "", v => { if (v && !operate(v)) say("Choose a path first."); options(); }, "Path operations"), pull([["", "Path Arrangement"], ["front", "Bring Shape To Front"], ["up", "Bring Shape Forward"], ["down", "Send Shape Backward"], ["back", "Send Shape To Back"]], "", v => { if (v) arrangePath(v); options(); }, "Path arrangement"));
+  if (tool.id === "fill") out.unshift(swatch(s.kind !== "bucket" ? "From" : "Fill", state.color, c => { state.color = c; document.dispatchEvent(new Event("color")); }), ...(s.kind !== "bucket" ? [swatch("To", state.second, c => { state.second = c; document.dispatchEvent(new Event("color")); })] : []), bar());
   if (["hand", "zoom"].includes(tool.id)) out.push(el("button", { type: "button", class: "plain", onclick: () => zoomTo(1 / view.dpr) }, "100%"), el("button", { type: "button", class: "plain", onclick: () => fit(true) }, "Fit Screen"));
   $("options").replaceChildren(el("span", { class: "face", title: face?.[1] }, icon(face?.[2] || "move")), bar(), ...out); if (tool.id === "text") follow();
 }
-document.addEventListener("tool", () => { options(); selection(); }); document.addEventListener("writing", () => { if (tool.id === "text" && barFor !== !!writing()) options(); }); document.addEventListener("color", () => { if (["shape", "fill"].includes(tool.id) && !document.querySelector(".picking") && !$("color").contains(document.activeElement)) options(); });
+document.addEventListener("tool", () => { options(); selection(); }); document.addEventListener("brush", options); document.addEventListener("sized", () => document.querySelector(".tipnow")?.replaceWith(brushButton())); document.addEventListener("writing", () => { if (tool.id === "text" && barFor !== !!writing()) options(); }); document.addEventListener("color", () => { if (["shape", "fill"].includes(tool.id) && !document.querySelector(".picking") && !$("color").contains(document.activeElement)) options(); });
 
 /** The bar that follows a selection. */
 function selection() {
@@ -107,7 +122,7 @@ over.addEventListener("dblclick", () => { if (transforming()) endFree(true); els
 over.addEventListener("contextmenu", e => {
   e.preventDefault(); if (!state.doc || writing()) return; const at = { x: e.clientX, y: e.clientY }, t = TOOLS[tool.id];
   if (transforming()) return menu(at, [...MENUS.Edit().find(i => i?.[0] === "Transform")[1]]);
-  if (t.paint) { const s = settings[tool.id], line = (label, key, turned) => { const f = t.fields[key]; return slider(label, [f[1], f[2], turned ? 100 - f[3] : f[3], f[4], f[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; (turned ? hardBox : sizeBox)?.show(v); }); }; shutMenu(); menu(at, []); return document.querySelector(".menu").append(el("div", { class: "brush" }, line("Size", "size"), line("Hardness", "soft", true))); }
+  if (t.paint) return pickBrush(at);
   if (["marquee", "wand"].includes(tool.id) && state.sel) return menu(at, selectionMenu());
   if (tool.id === "zoom" || tool.id === "hand") return menu(at, MENUS.View().slice(4, 7));
   const r = over.getBoundingClientRect(), x = (e.clientX - r.left - view.x) / view.zoom, y = (e.clientY - r.top - view.y) / view.zoom, hit = under(x, y); menu(at, [...(hit && !state.picked.includes(hit.id) ? [[`Select ${hit.name}`, () => pick(hit.id)], null] : []), ...layerMenu()]);
@@ -116,7 +131,7 @@ $("stage").addEventListener("wheel", e => { if (!state.doc) return; e.preventDef
 addEventListener("dragover", e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); document.body.classList.add("dropping"); } });
 addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
 addEventListener("drop", e => { const files = [...e.dataTransfer.files]; document.body.classList.remove("dropping"); if (!files.length) return; e.preventDefault(); take(files, !!state.doc && $("stage").contains(e.target)); }); // on the picture: a new layer. Anywhere else: a new tab
-addEventListener("paste", e => { if (e.target.matches("input, textarea") || document.querySelector("dialog[open]")) return; e.preventDefault(); pasteFile([...e.clipboardData.files].find(f => f.type.startsWith("image/"))); });
+addEventListener("paste", e => { if (e.target.matches("input, textarea") || document.querySelector("dialog[open]")) return; e.preventDefault(); const text = e.clipboardData.getData("text/plain") || e.clipboardData.getData("image/svg+xml"); if (state.doc && isSvg(text)) return pasteSvg(text, heldAs(text)); pasteFile([...e.clipboardData.files].find(f => f.type.startsWith("image/"))); });
 
 /* ---------- keys ---------- */
 let nudge = null, digits = "", digitsAt = 0;
@@ -133,11 +148,12 @@ addEventListener("keydown", e => {
   if (fillKey(e) || runKey(e) || !state.doc) return; if (ctrl) return;
   if (key === " ") { e.preventDefault(); return space(true); }
   if (key === "tab" && !e.target.closest(".group, #options, #top, .menu")) return run(() => { document.body.classList.toggle(e.shiftKey ? "nopanels" : "bare"); });
-  if (key === "escape") { if (!cancel()) if (tool.id === "crop") endCrop(false); return; }
+  if (key === "escape") { if (!cancel()) if (tool.id === "crop") endCrop(false); else polyKey("escape"); return; }
   if (key === "enter") { if (tool.id === "crop") run(() => endCrop(true)); else if (polyKey(key)) e.preventDefault(); return; }
   if (key === "delete" || key === "backspace") return run(() => { if (polyKey(key)) return; if (state.sel) erase(); else discard(); });
   if (key.startsWith("arrow") && !e.target.closest(".group, .tabs, .menu") && e.target.type !== "range") {
     const d = e.shiftKey ? 10 : 1, [x, y] = { arrowleft: [-d, 0], arrowright: [d, 0], arrowup: [0, -d], arrowdown: [0, d] }[key];
+    if (MORE[tool.id]?.nudge?.(x, y)) return e.preventDefault();
     if (state.sel && ["marquee", "wand"].includes(tool.id)) return run(() => { const c = document.createElement("canvas"); c.width = state.doc.width; c.height = state.doc.height; c.getContext("2d").drawImage(state.sel, x, y); state.sel = c; march(); clearTimeout(nudge); nudge = setTimeout(() => commit("Move Selection", "sel"), 350); });
     if (tool.id === "move") return run(() => { if (chosen().some(n => n.locked)) return say("This layer is locked."); for (const n of chosen()) place(n, [1, 0, 0, 1, x, y]); draw(); clearTimeout(nudge); nudge = setTimeout(() => commit("Nudge"), 350); });
   }
@@ -145,7 +161,7 @@ addEventListener("keydown", e => {
   if (/^[0-9]$/.test(key) && !e.shiftKey) return run(() => opacity(key));
   if (key === "x") return run(swap); if (key === "d") return run(usual);
   const smaller = e.code === "BracketLeft" || key === "[", larger = e.code === "BracketRight" || key === "]";
-  if ((smaller || larger) && sizeBox) return run(() => { const s = settings[tool.id], f = TOOLS[tool.id].fields.size; if (e.shiftKey) { s.soft = Math.max(0, Math.min(100, s.soft + (larger ? -25 : 25))); hardBox.show(100 - s.soft); } else { s.size = Math.max(f[1], Math.min(f[2], Math.round(larger ? s.size * 1.15 + 1 : s.size / 1.15 - 1))); sizeBox.show(s.size); } refresh(); });
+  if ((smaller || larger) && sizeBox) return run(() => { const s = settings[tool.id], f = TOOLS[tool.id].fields.size; if (e.shiftKey) { s.soft = Math.max(0, Math.min(100, s.soft + (larger ? -25 : 25))); hardBox.show(100 - s.soft); } else { s.size = Math.max(f[1], Math.min(f[2], Math.round(larger ? s.size * 1.15 + 1 : s.size / 1.15 - 1))); sizeBox.show(s.size); } refresh(); document.dispatchEvent(new Event("sized")); });
   const letter = /^[a-z]$/.test(key) ? key : e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : "", p = letter && STRIP.find(q => q?.key === letter); if (p) run(() => e.shiftKey ? cycle(p) : wear(lastFace.get(p)));
 });
 addEventListener("keyup", e => { if (e.key === " ") space(false); }); addEventListener("blur", () => space(false));
@@ -160,8 +176,8 @@ document.addEventListener("proof", () => { print(); draw(); });
 async function recent() { const all = await list().catch(() => []); $("recentTitle").hidden = !all.length; $("recent").replaceChildren(...all.slice(0, 12).map(p => el("button", { type: "button", class: "card face", onclick: () => openProject(p) }, p.small ? el("img", { src: `/api/projects/${p.id}/small.jpg?${p.saved}`, alt: "" }) : el("span", { class: "blank" }), el("b", {}, p.name), el("small", {}, `${p.width} × ${p.height}`)))); }
 onChange(what => {
   if (what === "live") return; const { doc } = state, had = document.body.classList.contains("open"); document.body.classList.toggle("open", !!doc); tabs(); $("export").disabled = !doc; document.title = doc ? `${doc.name}, Ahhbode Image` : "Ahhbode Image"; if (what === "tabs") return;
-  if (!doc) { $("size").textContent = ""; selection(); options(); for (const id of ["layers", "properties", "history", "character", "paragraph"]) $(id).replaceChildren(); return recent(); }
-  print(); $("size").textContent = `${doc.width} px × ${doc.height} px (${Math.round(doc.dpi)} ppi)`; selection(); if (!had || what === "doc") options();
+  if (!doc) { $("size").textContent = ""; selection(); options(); for (const id of ["paths", "layers", "properties", "history", "character", "paragraph"]) $(id).replaceChildren(); return recent(); }
+  print(); $("size").textContent = `${doc.width} px × ${doc.height} px (${Math.round(doc.dpi)} ppi)`; selection(); if (!had || what === "doc") options(); else if (["shape", "pen", "node"].includes(tool.id) && !$("options").contains(document.activeElement)) options();
 });
 begin(); options(); draw(); arrangePanels(); space(false); recent();
 window.ahhbode = { state, view, picture, commit, pick, take, tool, use, settings, opened, close, showPanel }; // for tests, and for trying things in the console

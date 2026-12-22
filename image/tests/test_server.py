@@ -17,7 +17,7 @@ class Helper(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.room = tempfile.TemporaryDirectory()
-        server.PROJECTS, server.FINISHED = Path(cls.room.name) / "projects", Path(cls.room.name) / "Finished images"
+        server.PROJECTS, server.FINISHED, server.BRUSHES = Path(cls.room.name) / "projects", Path(cls.room.name) / "Finished images", Path(cls.room.name) / "brushes"
         cls.web = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.port = cls.web.server_address[1]
         threading.Thread(target=cls.web.serve_forever, daemon=True).start()
@@ -64,6 +64,17 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.call("/api/delete", "POST", b'{"id": "../x"}')[0], 400)
         self.assertEqual(self.call("/api/delete", "POST", json.dumps({"id": made}).encode())[0], 200)
         self.assertFalse((server.PROJECTS / made).exists())
+
+    def test_brushes(self):
+        self.assertEqual(json.loads(self.call("/api/brushes")[1]), [])
+        self.assertEqual(self.call("/api/brushes/0123456789ab.json", "PUT", b'{"name": "Mine"}')[0], 200)
+        self.assertEqual(json.loads(self.call("/api/brushes")[1]), ["0123456789ab"])
+        self.assertEqual(self.call("/api/brushes/0123456789ab.json")[1], b'{"name": "Mine"}')
+        for bad in ("/api/brushes/../server.py", "/api/brushes/x.json", "/api/brushes/0123456789ab.exe"):
+            self.assertEqual(self.call(bad, "PUT", b"x")[0], 404, bad)
+        self.assertEqual(self.call("/api/brushes/delete", "POST", b'{"id": "../server"}')[0], 400)
+        self.assertEqual(self.call("/api/brushes/delete", "POST", b'{"id": "0123456789ab"}')[0], 200)
+        self.assertEqual(json.loads(self.call("/api/brushes")[1]), [])
 
     def test_finished_files_replace_nothing(self):
         names = [json.loads(self.call("/api/finished/My%20picture.png", "PUT", bytes([n]))[1])["name"] for n in range(3)]

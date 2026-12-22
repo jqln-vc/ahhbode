@@ -93,11 +93,13 @@ async function write({ psd, options, profile }) {
   return [bytes, [bytes.buffer]];
 }
 
+function brushes(bytes) { const found = agPsd.readAbr(bytes); return [{ brushes: found.brushes, samples: found.samples }, found.samples.map(s => s.alpha.buffer)]; }
+
 let turn = Promise.resolve();
 onmessage = ({ data: { id, task, value } }) => {
   turn = turn.then(async () => { // one file after the other, because INK belongs to one file
     try {
-      const [result, move] = await { read, write }[task](value);
+      const [result, move] = await { read, write, brushes }[task](value);
       postMessage({ id, result }, move);
     } catch (error) { postMessage({ id, error: String(error?.message || error) }); }
   });

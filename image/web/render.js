@@ -3,7 +3,7 @@
 import { rgb } from "/shared/files/psd.js";
 import { adjust, grey } from "./adjust.js";
 
-const NATIVE = { normal: "source-over", dissolve: "source-over", multiply: "multiply", screen: "screen", overlay: "overlay", darken: "darken", lighten: "lighten", "color dodge": "color-dodge", "color burn": "color-burn",
+export const NATIVE = { normal: "source-over", dissolve: "source-over", multiply: "multiply", screen: "screen", overlay: "overlay", darken: "darken", lighten: "lighten", "color dodge": "color-dodge", "color burn": "color-burn",
   "hard light": "hard-light", "soft light": "soft-light", difference: "difference", exclusion: "exclusion", hue: "hue", saturation: "saturation", color: "color", luminosity: "luminosity" };
 const sum = c => c[0] * .3 + c[1] * .59 + c[2] * .11;
 /** What the browser cannot do itself. b is below, s is the layer, both 0 to 1. */
@@ -59,6 +59,12 @@ function maskSheet(piece, mask) {
   if (mask.canvas) piece.put(m, mask.canvas, mask.x, mask.y);
   return m.canvas;
 }
+/** Every layer but a shape uses its paths as a mask. */
+export const vectorMask = node => !!node.paths && node.kind !== "shape" && !node.keep?.vectorMask?.disable && !(node.mask && node.keep?.mask?.fromVectorData);
+function vectorSheet(piece, node) {
+  const c = piece.sheet(); area(c, node.paths, (x, y) => [(x - piece.x) * piece.scale, (y - piece.y) * piece.scale]);
+  return node.keep?.vectorMask?.invert || !node.paths.length ? reverse(piece, c.canvas) : c.canvas;
+}
 const masks = node => [node.mask, node.mask2].filter(m => m?.on);
 
 function gradient(piece, g, box, angle = g.angle ?? 90, scale = (g.scale ?? 100) / 100) {
@@ -75,15 +81,19 @@ function gradient(piece, g, box, angle = g.angle ?? 90, scale = (g.scale ?? 100)
   return c.canvas;
 }
 
+/** Draws one path into a Path2D or a context. `to` turns places in the picture into places there. */
+export function trail(line, path, to) {
+  const k = path.knots; if (!k.length) return;
+  line.moveTo(...to(k[0].points[2], k[0].points[3]));
+  for (let i = 1; i <= k.length - (path.open ? 1 : 0); i++) { const p = k[i - 1].points, q = k[i % k.length].points; line.bezierCurveTo(...to(p[4], p[5]), ...to(q[0], q[1]), ...to(q[2], q[3])); }
+  if (!path.open) line.closePath();
+}
+/** Paths that belong together, like a letter and its hole, are filled in one go. */
+export function together(paths) { const out = []; for (const p of paths) if (p.operation || !out.length) out.push([p]); else out.at(-1).push(p); return out; }
 /** Shape paths, in the picture's pixels, as one filled area. */
 export function area(c, paths, to) {
-  for (const path of paths) {
-    const line = new Path2D(), k = path.knots;
-    if (k.length) {
-      line.moveTo(...to(k[0].points[2], k[0].points[3]));
-      for (let i = 1; i <= k.length - (path.open ? 1 : 0); i++) { const p = k[i - 1].points, q = k[i % k.length].points; line.bezierCurveTo(...to(p[4], p[5]), ...to(q[0], q[1]), ...to(q[2], q[3])); }
-      if (!path.open) line.closePath();
-    }
+  for (const [path, ...more] of together(paths)) {
+    const line = new Path2D(); for (const p of [path, ...more]) trail(line, p, to);
     c.globalCompositeOperation = { subtract: "destination-out", intersect: "destination-in", exclude: "xor" }[path.operation] || "source-over";
     c.fill(line, path.fillRule === "non-zero" ? "nonzero" : "evenodd");
   }
@@ -103,6 +113,7 @@ function pixels(node, piece, doc) {
   else if (node.canvas) piece.put(c, node.canvas, node.x, node.y);
   else if (node.paint && node.kind === "fill") fillWith(c, piece, node.paint, { x: 0, y: 0, w: doc.width, h: doc.height });
   for (const mask of masks(node)) cover(c, "destination-in", maskSheet(piece, mask));
+  if (vectorMask(node)) cover(c, "destination-in", vectorSheet(piece, node));
   return c;
 }
 function fillWith(c, piece, paint, box) {
@@ -156,6 +167,7 @@ function adjusted(node, c, piece, alpha) {
   for (let i = 3; i < d.length; i += 4) d[i] = d[i] ? 255 : 0;
   const s = piece.sheet(true); s.putImageData(whole, 0, 0);
   for (const mask of masks(node)) cover(s, "destination-in", maskSheet(piece, mask));
+  if (vectorMask(node)) cover(s, "destination-in", vectorSheet(piece, node));
   if (before) { blend(c, s.canvas, node.blend, alpha); cover(c, "destination-in", before.canvas); }
   else { c.save(); c.globalAlpha = alpha; c.globalCompositeOperation = "source-atop"; c.drawImage(s.canvas, 0, 0); c.restore(); }
 }
@@ -175,10 +187,11 @@ function one(node, clipped, c, piece, doc) {
   if (node.kind === "adjustment") return adjusted(node, c, piece, alpha * (node.fill ?? 1));
   const pad = extent(node.effects);
   if (node.children && blendable(node.blend) && node.blend !== "normal" && !clipped.length && !pad) {
-    if (alpha >= 1 && !masks(node).length) return compose(node.children, c, piece, doc);
+    if (alpha >= 1 && !masks(node).length && !vectorMask(node)) return compose(node.children, c, piece, doc);
     const s = copy(piece, c);
     compose(node.children, s, piece, doc);
     for (const mask of masks(node)) cover(s, "destination-in", maskSheet(piece, mask));
+    if (vectorMask(node)) cover(s, "destination-in", vectorSheet(piece, node));
     return blend(c, s.canvas, "normal", alpha);
   }
   if (!pad && !node.children && node.canvas && (node.x >= piece.x + piece.w || node.y >= piece.y + piece.h || node.x + node.canvas.width <= piece.x || node.y + node.canvas.height <= piece.y)) return;

@@ -178,22 +178,45 @@ export const tones = (range, amount) => table(v => {
   return 255 * x ** (amount > 0 ? 1 / (1 + a) : 1 + a);
 });
 
-/** The picture, made soft by the graphics card. Its edge does not turn see-through, because the border pixels continue outside. */
-export function blurred(canvas, radius) {
-  const { width: w, height: h } = canvas, pad = Math.ceil(radius * 2.5), sheet = document.createElement("canvas"), out = document.createElement("canvas"), s = sheet.getContext("2d"), c = out.getContext("2d");
-  sheet.width = w + 2 * pad; sheet.height = h + 2 * pad; out.width = w; out.height = h; s.imageSmoothingEnabled = false;
+/** The picture with a wide border that repeats its outermost pixels. */
+function edged(canvas, pad) {
+  const { width: w, height: h } = canvas, sheet = document.createElement("canvas"), s = sheet.getContext("2d"); sheet.width = w + 2 * pad; sheet.height = h + 2 * pad; s.imageSmoothingEnabled = false;
   for (const [x, y, dx, dy] of [[0, 0, 0, 0], [w - 1, 0, pad + w, 0], [0, h - 1, 0, pad + h], [w - 1, h - 1, pad + w, pad + h]]) s.drawImage(canvas, x, y, 1, 1, dx, dy, pad, pad);
   s.drawImage(canvas, 0, 0, w, 1, pad, 0, w, pad); s.drawImage(canvas, 0, h - 1, w, 1, pad, pad + h, w, pad); s.drawImage(canvas, 0, 0, 1, h, 0, pad, pad, h); s.drawImage(canvas, w - 1, 0, 1, h, pad + w, pad, pad, h);
-  s.drawImage(canvas, pad, pad); c.filter = `blur(${radius}px)`; c.drawImage(sheet, -pad, -pad);
-  return out;
+  s.drawImage(canvas, pad, pad); return sheet;
+}
+/** The picture, made soft by the graphics card. Its edge does not turn see-through, because the border pixels continue outside. */
+export function blurred(canvas, radius) {
+  const pad = Math.ceil(radius * 2.5), out = document.createElement("canvas"), c = out.getContext("2d"); out.width = canvas.width; out.height = canvas.height;
+  c.filter = `blur(${radius}px)`; c.drawImage(edged(canvas, pad), -pad, -pad); return out;
 }
 const data = canvas => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
 
+/** Each pixel becomes the mean of its row, `radius` to each side. Colors count as much as they are opaque. */
+function rows(canvas, radius) {
+  const p = data(canvas), { data: d, width: w, height: h } = p, r = Math.max(0, Math.min(w - 1, Math.round(radius))), n = 2 * r + 1, line = new Float32Array(w * 4);
+  if (r) for (let y = 0; y < h; y++) {
+    const at = y * w * 4; for (let x = 0; x < w; x++) { const i = at + x * 4, a = d[i + 3]; line[x * 4] = d[i] * a; line[x * 4 + 1] = d[i + 1] * a; line[x * 4 + 2] = d[i + 2] * a; line[x * 4 + 3] = a; }
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0; for (let k = -r; k <= r; k++) { const j = (k < 0 ? 0 : k) * 4; s0 += line[j]; s1 += line[j + 1]; s2 += line[j + 2]; s3 += line[j + 3]; }
+    for (let x = 0; x < w; x++) { const i = at + x * 4; if (s3 > .5) { d[i] = s0 / s3; d[i + 1] = s1 / s3; d[i + 2] = s2 / s3; } d[i + 3] = s3 / n; const j = Math.min(w - 1, x + r + 1) * 4, q = Math.max(0, x - r) * 4; s0 += line[j] - line[q]; s1 += line[j + 1] - line[q + 1]; s2 += line[j + 2] - line[q + 2]; s3 += line[j + 3] - line[q + 3]; }
+  }
+  return paint(p);
+}
+function turned(canvas, angle, w, h) { const out = document.createElement("canvas"), c = out.getContext("2d"); out.width = w; out.height = h; c.imageSmoothingQuality = "high"; c.translate(w / 2, h / 2); c.rotate(angle); c.drawImage(canvas, -canvas.width / 2, -canvas.height / 2); return out; }
+const px = value => ({ units: "Pixels", value }), size = v => v?.value ?? v;
+/** `smart`: how a Photoshop file writes the filter, `to` it and `from` it. Without it, the filter only works on pixels. `reach`: how far it goes beyond the edge. */
 export const FILTERS = {
-  blur: { name: "Gaussian Blur", fields: { radius: ["Radius", .5, 100, 6, .5] }, run: (canvas, { radius }) => blurred(canvas, radius) },
-  sharpen: { name: "Unsharp Mask", fields: { amount: ["Amount", 0, 300, 80, 1], radius: ["Radius", .5, 20, 1.5, .5] }, run(canvas, { amount, radius }) {
+  blur: { name: "Gaussian Blur", fields: { radius: ["Radius", .5, 100, 6, .5] }, reach: v => v.radius * 3, smart: { type: "gaussian blur", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, run: (canvas, { radius }) => blurred(canvas, radius) },
+  box: { name: "Box Blur", fields: { radius: ["Radius", 1, 500, 10, 1] }, reach: v => v.radius, smart: { type: "box blur", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, run: (canvas, { radius }) => { const { width: w, height: h } = canvas, side = Math.PI / 2; return turned(rows(turned(rows(canvas, radius), side, h, w), radius), -side, w, h); } },
+  motion: { name: "Motion Blur", fields: { angle: ["Angle", -90, 90, 0, 1, "°"], distance: ["Distance", 1, 999, 20, 1] }, reach: v => v.distance / 2 + 1, smart: { type: "motion blur", to: v => ({ angle: v.angle, distance: px(v.distance) }), from: f => ({ angle: f.angle, distance: size(f.distance) }) }, run(canvas, { angle, distance }) {
+    if (!angle) return rows(canvas, distance / 2); const { width: w, height: h } = canvas, a = angle * Math.PI / 180, W = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 2, H = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 2; const pad = Math.ceil(distance / 2) + 2, R = 2 * pad; return turned(rows(turned(edged(canvas, pad), a, W + R, H + R), distance / 2), -a, w, h);
+  } },
+  high: { name: "High Pass", fields: { radius: ["Radius", .5, 250, 10, .5] }, smart: { type: "high pass", to: v => ({ radius: px(v.radius) }), from: f => ({ radius: size(f.radius) }) }, run(canvas, { radius }) {
+    const a = data(canvas), b = data(blurred(canvas, radius)).data, d = a.data; for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = 128 + d[i + c] - b[i + c]; return paint(a);
+  } },
+  sharpen: { name: "Unsharp Mask", fields: { amount: ["Amount", 1, 500, 80, 1, "%"], radius: ["Radius", .1, 250, 1.5, .1], threshold: ["Threshold", 0, 255, 0, 1] }, smart: { type: "unsharp mask", to: v => ({ amount: v.amount / 100, radius: px(v.radius), threshold: v.threshold }), from: f => ({ amount: f.amount * 100, radius: size(f.radius), threshold: f.threshold || 0 }) }, run(canvas, { amount, radius, threshold = 0 }) {
     const a = data(canvas), b = data(blurred(canvas, radius)), k = amount / 100;
-    for (let i = 0; i < a.data.length; i += 4) for (let c = 0; c < 3; c++) a.data[i + c] += (a.data[i + c] - b.data[i + c]) * k;
+    for (let i = 0; i < a.data.length; i += 4) for (let c = 0; c < 3; c++) { const by = a.data[i + c] - b.data[i + c]; if (Math.abs(by) >= threshold) a.data[i + c] += by * k; }
     return paint(a);
   } },
   shadows: { name: "Shadows/Highlights", fields: { shadows: ["Shadows", 0, 100, 35, 1], highlights: ["Highlights", 0, 100, 0, 1], radius: ["Radius", 2, 100, 30, 1] }, run(canvas, { shadows, highlights, radius }) {
@@ -208,9 +231,9 @@ export const FILTERS = {
     }
     return paint(a);
   } },
-  noise: { name: "Add Noise", fields: { amount: ["Amount", 0, 100, 12, 1] }, run(canvas, { amount }) {
-    const a = data(canvas), d = a.data; let seed = 1;
-    for (let i = 0; i < d.length; i += 4) { seed = seed * 16807 % 2147483647; const n = (seed / 2147483647 - .5) * amount * 1.6; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  noise: { name: "Add Noise", fields: { amount: ["Amount", .1, 400, 12, .1, "%"], spread: ["Distribution", { uniform: "Uniform", gaussian: "Gaussian" }], grey: ["Monochromatic", true] }, smart: { type: "add noise", to: v => ({ amount: v.amount / 100, distribution: v.spread, monochromatic: v.grey, randomSeed: 1 }), from: f => ({ amount: f.amount * 100, spread: f.distribution, grey: !!f.monochromatic }) }, run(canvas, { amount, spread, grey }) {
+    const a = data(canvas), d = a.data, next = () => (seed = seed * 16807 % 2147483647) / 2147483647, one = spread === "gaussian" ? () => Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next()) * amount * .8 : () => (next() - .5) * amount * 1.6; let seed = 1;
+    for (let i = 0; i < d.length; i += 4) { const n = one(); d[i] += n; d[i + 1] += grey ? n : one(); d[i + 2] += grey ? n : one(); }
     return paint(a);
   } },
 };
