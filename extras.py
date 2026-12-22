@@ -76,9 +76,10 @@ def download(url, out, sha256=None, report=lambda done: None):
             raise RuntimeError("The download was interrupted. Try again to continue it.")
     if sha256:
         with part.open("rb") as handle:
-            if hashlib.file_digest(handle, "sha256").hexdigest() != sha256:
-                part.unlink()
-                raise RuntimeError("The downloaded file was damaged and was removed. Please try again.")
+            found = hashlib.file_digest(handle, "sha256").hexdigest()
+        if found != sha256:
+            part.unlink()
+            raise RuntimeError("The downloaded file was damaged and was removed. Please try again.")
     part.replace(out)
     return out
 
