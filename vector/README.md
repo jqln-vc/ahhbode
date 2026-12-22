@@ -7,12 +7,13 @@ Open it from the start page of Ahhbode (the shortcut, or `start.bat` at the top)
 ## What it does
 
 - **Draw:** pen with points and handles, freehand lines that become smooth, lines, rectangles, ellipses, polygons, and stars. Rotate, reflect, scale, cut paths open, and turn lines into shapes. A click with a shape tool asks for the exact size.
+- **Paint and cut:** Paintbrush with 14 brushes and your own, whose lines stay editable. Blob Brush, Eraser, Knife, Shape Builder, Smooth, Path Eraser, Curvature. The menu `Object > Path` joins, averages, offsets, simplifies, divides, and splits into a grid.
 - **Letters:** text written on the page itself, with any font of the computer, space between letters and lines, columns of text. "Create Outlines" makes every letter a shape whose points can be moved. Fonts are never made or exported.
 - **Pictures:** place PNG, JPG, WebP, and TIFF. "Image Trace" turns a picture into shapes.
 - **Shapes together:** Pathfinder, clipping masks, compound paths, groups, align, space evenly.
 - **Pages:** one or several, facing pages, margins, columns, bleed, rulers, and guides. The preset "Zine" has eight pages.
 - **Color:** RGB, CMYK, or grayscale. In CMYK, inks can be set exactly.
-- **Save:** PDF (also with crop marks, bleed, and booklet order), AI, SVG, PNG, JPG.
+- **Save:** PDF (also with crop marks, bleed, and booklet order), AI, SVG, PNG, JPG. "Keep everything editable in Ahhbode" puts the drawing itself into a PDF or AI, so that brushes are still brushes when you open it here.
 
 Drawings save themselves in `data`. Finished files go where you choose, or into `Finished drawings`.
 
@@ -20,7 +21,7 @@ Drawings save themselves in `data`. Finished files go where you choose, or into 
 
 Menus, tools, panels, and keys are where Illustrator has them. `Help > Keyboard Shortcuts` lists all keys. `Window > Workspace` has three arrangements: "Studio" (like Illustrator), "Page Layout" (closer to InDesign, for zines and pages), and "Simple" (few parts, tools with their names). `Window > Theme` changes the colors.
 
-Left out: the menu Effect and live effects, brushes, blob brush and eraser, shape builder, width, mesh, blend, symbols, graphs, perspective, 3D, actions, and libraries.
+Left out: the menu Effect and live effects, width, mesh, blend, symbols, graphs, perspective, 3D, actions, and libraries.
 
 ## What stays when files are opened
 

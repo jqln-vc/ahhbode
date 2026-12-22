@@ -67,6 +67,7 @@ function reverseThem() { commit(patched(new Set(leavesOf(picked()).map(n => n.id
 /** The line around a shape becomes a shape. The fill stays below it. */
 const outlineStroke = attempt(async () => {
   const lines = leavesOf(picked()).filter(n => n.type === "path" && n.stroke && (n.width ?? 1) > 0), made2 = new Map(); if (!lines.length) return note("Choose a path with a stroke first.");
+  if (lines.some(n => n.brush)) return expandBrush();
   for (const n of lines) { const { shape } = await api("outline", { shape: n.shape, width: n.width || 1, cap: n.cap, join: n.join, miter: n.miter, dash: n.dash }), edge = reshape({ ...n, id: newId(), fill: n.stroke, stroke: null, fillOpacity: n.strokeOpacity, rule: undefined, name: undefined }, shape); delete edge.dash; made2.set(n.id, n.fill ? { id: newId(), type: "group", name: "Group", opacity: 1, children: [{ ...n, stroke: null }, edge] } : edge); }
   commit(withLayers(remap(doc.layers, n => made2.get(n.id) || n))); choose([...made2.values()].map(n => n.id)); draw();
 });
@@ -141,7 +142,14 @@ const textToShapes = attempt(async () => {
 });
 
 let clipboard = [], clipboardFrom = null;
-function copy() { if (sel.size) { clipboard = picked(); clipboardFrom = key; navigator.clipboard?.writeText("Ahhbode Vector").catch(() => {}); } }
+let clipboardText = "Ahhbode Vector";
+/** Objects also go to the other apps, as SVG text in points from the top left of the artboard. */
+function copyText(nodes) {
+  const b = board(), num = v => r3(v), paint2 = (n, k) => n[k] ? (n[k].kind ? n[k].stops[0].rgb : n[k].rgb) || "#000000" : "none", paths = leavesOf(flatNodes(nodes)).filter(n => n.type === "path");
+  if (!paths.length) return "Ahhbode Vector"; const root = svg("svg", { xmlns: SVG, width: num(b.w) + "pt", height: num(b.h) + "pt", viewBox: `0 0 ${num(b.w)} ${num(b.h)}`, "data-ahhbode": "vector" }, ...paths.map(n => svg("path", { d: pathData(moveShape(n.shape, shift(-b.x, -b.y)).map(s => ({ ...s, p: s.p.map(a => a.map(r3)) }))), fill: paint2(n, "fill"), "fill-rule": n.rule || "nonzero", stroke: paint2(n, "stroke"), "stroke-width": n.stroke ? n.width || 1 : 0 })));
+  return new XMLSerializer().serializeToString(root);
+}
+function copy() { if (sel.size) { clipboard = picked(); clipboardFrom = key; clipboardText = copyText(clipboard); navigator.clipboard?.writeText(clipboardText).catch(() => {}); } }
 /** Paste goes to the middle of the view. "front" and "back" keep the place, next to the selected object. */
 const paste = attempt(async (where = "view") => {
   if (!clipboard.length) return;

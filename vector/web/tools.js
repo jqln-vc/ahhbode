@@ -11,7 +11,7 @@ const fullStyle = () => ({ fill: style.fill || (style.stroke ? null : { rgb: "#0
 /** The selection tool used last. Holding Ctrl brings it back for a moment. */
 let lastPick = "select";
 function setTool(name) {
-  if (name !== "pen") pen = null;
+  if (name !== "pen") pen = null; if (name !== "curvature" && bow) endBow(); builder = null;
   if (!POINT_TOOLS.includes(name)) points.clear(); if (name !== tool) pivot = null; if (name === "select" || name === "points") lastPick = name;
   stopTyping(); extra = null; guides = []; tool = name;
   if (POINT_TOOLS.includes(name)) { const only = [...sel].flatMap(id => [...walk([find(id).node])].filter(n => n.type === "path").map(n => n.id)); if (only.length && only.length < 60) { sel.clear(); only.forEach(id => sel.add(id)); } }
@@ -170,16 +170,6 @@ const TOOLS = {
       extra = () => [outline([{ closed: false, p: [[...a], corner(p[0], p[1])] }], "soon"), ...(ends ? [svg("circle", { cx: toScreen(...p)[0], cy: toScreen(...p)[1], r: 9, class: "soon" })] : [])]; drawOver();
     },
   },
-  free: {
-    down(p, e) {
-      const pts = [p];
-      extra = () => [svg("polyline", { points: pts.map(q => toScreen(...q).join(",")).join(" "), class: "ink", style: `stroke:${lineStyle().stroke.rgb || "#000"};stroke-width:${Math.max(1, style.width * view.z)}` })];
-      return { move(q, ev) { for (const c of ev.getCoalescedEvents?.() || [ev]) { const w = toWorld(c); if (Math.hypot(w[0] - pts[pts.length - 1][0], w[1] - pts[pts.length - 1][1]) * view.z > 1.5) pts.push(w); } drawOver(); },
-        up() { extra = null; if (pts.length < 3) return draw(); const closed = pts.length > 8 && near(pts[0], pts[pts.length - 1], 12); if (closed) pts[pts.length - 1] = pts[0];
-          const line = fitCurve(pts, (.4 + shapeSet.smooth / 14) / view.z); if (closed) { const end = line.pop(); line[0][2] = end[2]; line[0][3] = end[3]; }
-          const node = { id: newId(), type: "path", shape: [{ closed, p: line.map(a => a.map(r3)) }], ...lineStyle() }; sel.clear(); sel.add(node.id); commit(withNew([node])); } };
-    },
-  },
   text: {
     twice(p) { if (typing) wordAt(letterAt(p)); },
     down(p, e) {
@@ -201,7 +191,7 @@ const TOOLS = {
     },
   },
   dropper: {
-    down(p, e) { const id = hit(e), n = id && find(id).node; if (!n || n.type === "image") return; const look = { fill: n.fill, stroke: n.stroke, width: n.width || 1, cap: n.cap, join: n.join, dash: n.dash };
+    down(p, e) { const id = hit(e), n = id && find(id).node; if (!n || n.type === "image") return; const look = { fill: n.fill, stroke: n.stroke, width: n.width || 1, cap: n.cap, join: n.join, dash: n.dash, brush: n.brush };
       Object.assign(style, { fill: n.fill, stroke: n.stroke, width: n.width || style.width }); if (sel.size) restyle(look); else draw(); },
   },
   addpoint: { down(p, e) { for (const n of picked()) if (n.type === "path") { const c = closest(n.shape, p); if (c.d * view.z < 8) { points.clear(); points.add(`${n.id}:${c.s}:${c.i + 1}`); return commit(patched(new Set([n.id]), x => reshape(x, splitAt(x.shape, c)))); } } const id = hit(e), n = id && find(id).node; if (n?.type === "path") { choose([id]); adoptStyle(); draw(); } } },

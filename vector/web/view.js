@@ -28,8 +28,8 @@ function arrange(parent, nodes, seen) {
   let spot = parent.firstChild; const inner = [];
   for (const node of nodes) {
     seen.add(node.id);
-    let m = made.get(node.id);
-    if (!m) { m = { node: null, item: svg({ path: "path", text: "path", image: "image" }[node.type] || "g", { "data-id": node.id }) }; made.set(node.id, m); }
+    let m = made.get(node.id); if (m && node.type === "path" && !node.brush !== (m.item.tagName === "path")) { m.item.remove(); m = null; }
+    if (!m) { m = { node: null, item: svg({ path: node.brush ? "g" : "path", text: "path", image: "image" }[node.type] || "g", { "data-id": node.id }) }; made.set(node.id, m); }
     if (m.node !== node) { dress(m.item, node); m.node = node; if (node.children) inner.push([m.item, node.children]); }
     else if (node.children) for (const n of walk(node.children)) seen.add(n.id);
     if (m.item !== spot) parent.insertBefore(m.item, spot); else spot = spot.nextSibling;
@@ -59,6 +59,10 @@ function dress(item, n) {
     return put(item, { "clip-path": n.clip ? `url(#clip-${n.id})` : null });
   }
   if (n.type === "image") return put(item, { href: `/drawings/${key}/${n.src}`, width: n.w, height: n.h, preserveAspectRatio: "none", transform: matrix(n.m) });
+  if (n.brush) {
+    if (!item.firstChild) item.append(svg("path"), svg("path")); const [body, ink] = item.childNodes, paint2 = n.stroke ? color(n, "stroke") : "none";
+    put(body, { d: pathData(n.shape), fill: color(n, "fill"), "fill-rule": n.rule || null, "fill-opacity": n.fillOpacity ?? null }); return put(ink, { d: n.stroke ? pathData(inkOf(n)) : "M0 0", fill: paint2, "fill-rule": n.brush.kind === "art" ? "evenodd" : "nonzero", "fill-opacity": n.strokeOpacity ?? null });
+  }
   put(item, { d: n.type === "text" ? n.d || "M0 0" : pathData(n.shape), transform: n.type === "text" ? matrix(n.m) : null, fill: color(n, "fill", n.type === "text" && n.m), stroke: color(n, "stroke", n.type === "text" && n.m),
     "fill-rule": n.rule || null, "fill-opacity": n.fillOpacity ?? null, "stroke-opacity": n.strokeOpacity ?? null, "stroke-width": n.stroke ? n.width || 1 : null, "stroke-linecap": n.cap || null, "stroke-linejoin": n.join || null,
     "stroke-miterlimit": n.stroke ? n.miter || 10 : null, "stroke-dasharray": n.stroke && n.dash?.length ? n.dash.join(" ") : null });
@@ -140,7 +144,7 @@ function drawPoints(node) {
 }
 
 /** Tools that show the points of a path. */
-const POINT_TOOLS = ["points", "pen", "addpoint", "delpoint", "convert", "scissors"];
+const POINT_TOOLS = ["points", "pen", "curvature", "smooth", "patheraser", "addpoint", "delpoint", "convert", "scissors"];
 
 /* ---- moving around ---- */
 function zoomTo(z, x = $("canvas").clientWidth / 2, y = $("canvas").clientHeight / 2) {

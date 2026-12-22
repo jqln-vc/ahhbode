@@ -73,6 +73,12 @@ def open_file(raw, name):
     try:
         if b"%PDF-" in raw[:1024]:
             import pdf_read
+            import own_data
+            own = own_data.take(raw, folder(key))
+            if own:
+                own["name"] = re.sub(r"\.(pdf|ai)$", "", name, flags=re.I) or "Untitled"
+                save_drawing(key, own)
+                return {"key": key, "drawing": own, "notes": []}
             drawing, notes = pdf_read.read(raw, folder(key))
             shown = " ".join(n.get("text", "") for l in drawing["layers"] for n in walk(l["children"]))
             if "saved without PDF Content" in shown:  # the page only says so, and the drawing is in Illustrator's own data
@@ -251,6 +257,9 @@ def make_file(data):
         raw, notes = pdf_write.write(drawing, where, mode, data.get("marks"), data.get("bleed"))
         if data.get("booklet"):
             raw = booklet(raw)
+        elif data.get("whole"):
+            import own_data
+            raw = own_data.put(raw, data["whole"], where)
         return raw, notes
     if kind == "svg":
         import svg_write
@@ -352,6 +361,61 @@ def outline(data):
     return {"shape": shape_tools.outline(data["shape"], *(data.get(k) for k in ("width", "cap", "join", "miter", "dash")))}
 
 
+def faces(data):
+    """The areas for the Shape Builder, with the numbers of the shapes above each other there."""
+    import regions
+    from shape_tools import to_parts
+    return {"faces": [{"shape": to_parts(area), "of": owners} for area, owners in regions.faces(data["shapes"], True)]}
+
+
+def build(data):
+    """Take some areas out of the shapes. Put together, they are the new shape."""
+    import regions
+    from shape_tools import to_parts, to_path
+    area = regions.joined(to_path(s, None) for s in data["faces"])
+    left = []
+    for one in data["shapes"]:
+        path = to_path(one["shape"], one.get("rule"))
+        touched = not regions.only_line(one) and not regions.empty(regions.op(path, area, "intersect"))
+        left.append(regions.parts_of(regions.op(path, area, "minus")) if touched else None)
+    return {"shape": to_parts(area), "left": left}
+
+
+def pathfinder(data):
+    import regions
+    return {"made": regions.pathfinder(data["way"], data["shapes"])}
+
+
+def erase(data):
+    import regions
+    from shape_tools import to_path
+    area = regions.swept(data["points"], data["width"]) if data.get("points") else to_path(data["area"], None)
+    return {"left": regions.erase(data["shapes"], area)}
+
+
+def knife(data):
+    import regions
+    return {"left": regions.knife(data["shapes"], data["line"])}
+
+
+def blob(data):
+    """A painted area, together with the shapes of the same color that it touches."""
+    import regions
+    from shape_tools import to_parts, to_path
+    area, used = regions.swept(data["points"], data["width"]), []
+    for i, one in enumerate(data["shapes"]):
+        path = to_path(one["shape"], one.get("rule"))
+        if not regions.empty(regions.op(path, area, "intersect")):
+            area = regions.op(area, path, "unite")
+            used.append(i)
+    return {"shape": to_parts(area), "used": used}
+
+
+def offset(data):
+    import regions
+    return {"shapes": [regions.offset(s["shape"], s.get("rule"), data["distance"], data.get("join", "miter"), data.get("miter", 4)) for s in data["shapes"]]}
+
+
 def trace(data):
     import shape_tools
     where = folder(data["key"])
@@ -362,7 +426,7 @@ def trace(data):
     return {"shapes": found, "w": size[0], "h": size[1]}
 
 
-ASK = {"text": draw_text, "letters": letters, "fonts": font_list, "font": nearest_font, "keep": keep, "bring": bring, "drawings": drawings, "load": load, "remove": remove, "finish": finish, "combine": combine, "outline": outline, "trace": trace}
+ASK = {"text": draw_text, "letters": letters, "fonts": font_list, "font": nearest_font, "keep": keep, "bring": bring, "drawings": drawings, "load": load, "remove": remove, "finish": finish, "combine": combine, "outline": outline, "faces": faces, "build": build, "pathfinder": pathfinder, "erase": erase, "knife": knife, "blob": blob, "offset": offset, "trace": trace}
 
 
 class Handler(BaseHTTPRequestHandler):

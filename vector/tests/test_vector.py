@@ -187,6 +187,34 @@ class Drawings(unittest.TestCase):
         points = [a[:2] for p in out for a in p["p"]]
         self.assertEqual((0, -5, 100, 5), (min(x for x, _ in points), min(y for _, y in points), max(x for x, _ in points), max(y for _, y in points)))
 
+    def test_cutting(self):
+        two = [{"shape": [rect(0, 0, 100, 100)], "rule": None, "fill": {"rgb": "#000000"}}, {"shape": [rect(50, 0, 100, 100)], "rule": None, "fill": {"rgb": "#000000"}}]
+        faces = server.faces({"shapes": two})["faces"]
+        self.assertEqual([[0], [0, 1], [1]], sorted(f["of"] for f in faces))
+        built = server.build({"shapes": two, "faces": [faces[0]["shape"]]})
+        self.assertEqual(2, len(built["left"]))
+        self.assertEqual({"divide": 3, "trim": 2, "crop": 1, "minusBack": 1}, {way: len(server.pathfinder({"way": way, "shapes": two})["made"]) for way in ("divide", "trim", "crop", "minusBack")})
+        left = server.erase({"shapes": two[:1], "points": [[-20, 50], [120, 50]], "width": 10})["left"][0]
+        self.assertEqual(2, len(left))
+        self.assertEqual(2, len(server.knife({"shapes": two[:1], "line": [{"closed": False, "p": [[30, -5] * 3, [30, 105] * 3]}]})["left"][0]))
+        points = [a[:2] for p in server.offset({"shapes": two[:1], "distance": 5, "join": "miter", "miter": 4})["shapes"][0] for a in p["p"]]
+        self.assertEqual((-5, 105), (min(x for x, _ in points), max(x for x, _ in points)))
+
+    def test_the_drawing_inside_a_saved_file(self):
+        import pikepdf
+        whole = self.everything()
+        whole["layers"][0]["children"][0]["brush"] = {"name": "Mine"}
+        raw = server.make_file({"drawing": whole, "whole": whole, "key": self.key, "format": "ai"})[0]
+        back = server.open_file(raw, "a.ai")
+        self.assertEqual({"name": "Mine"}, back["drawing"]["layers"][0]["children"][0].get("brush"))
+        src = next(n["src"] for n in every(back["drawing"]["layers"]) if n["type"] == "image")
+        self.assertTrue((server.folder(back["key"]) / src).is_file())
+        with pikepdf.open(io.BytesIO(raw)) as pdf:  # another program changed a page: now the pages count
+            pdf.pages[0].contents_add(b"q Q")
+            out = io.BytesIO()
+            pdf.save(out)
+        self.assertFalse(any(n.get("brush") for n in every(server.open_file(out.getvalue(), "a.ai")["drawing"]["layers"])))
+
     def test_paste_from_another_drawing(self):
         first = server.open_file(export(drawing(text("Fonte", 20, 60), shape(5, 5, 20, 20)), server.new_folder()), "a.pdf")
         node = [n for n in every(first["drawing"]["layers"]) if n["type"] == "text"][0]
