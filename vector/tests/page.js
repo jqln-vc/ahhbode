@@ -93,6 +93,21 @@ await menu("Object", "Image Trace", "Make"); await page.waitForFunction(() => pi
     await file("a.psd", "image/vnd.adobe.photoshop", psd); await page.waitForFunction(() => /^Open\. /.test($("note").textContent), null, { timeout: 15000 }); await pause(200); let d = await get(() => doc);
     check("PSD", d.artboards[0].w === 100 && d.layers[0].children.length === 3 && d.layers[0].children[2].wrap === 120 && d.layers[0].children[2].fill.rgb === "#c80000" && d.layers[0].children[0].blend === "multiply" && d.layers[0].children[1].children?.length === 1 && Math.abs(d.layers[0].children[1].opacity - .5) < .01, d); await shot("psd");
 
+    // more from the image app: styles, a bend, text on a path, saved paths
+    const more = await get(async () => {
+      const { writePsd, newCanvas } = await import("/shared/files/psd.js"), knot = (x, y, a, b) => ({ linked: true, points: [x - a, y - b, x, y, x + a, y + b] }), look = o => ({ font: { name: "ArialMT" }, fontSize: 40, fillColor: { r: 0, g: 0, b: 0 }, underline: false, ...o });
+      const ring = { open: false, operation: "combine", knots: [knot(700, 480, 0, -40), knot(780, 400, 40, 0), knot(860, 480, 0, 40), knot(780, 560, -40, 0)] }, words = "Red words here\nand small centered ones";
+      const layer = (name, text) => { const canvas = newCanvas(100, 50); canvas.getContext("2d").fillRect(0, 0, 100, 50); return { name, kind: "text", x: 100, y: 60, canvas, opacity: 1, fill: 1, blend: "normal", visible: true, text: { font: "ArialMT", size: 40, color: [0, 0, 0], align: "left", leading: 48, tracking: 0, matrix: [1, 0, 0, 1, 60, 60], ...text } }; };
+      const bytes = await writePsd({ width: 1000, height: 700, dpi: 72, mode: "rgb", paths: [{ name: "Ring", work: false, paths: [ring] }], layers: [
+        layer("Styles", { text: words, box: [0, 0, 400, 300], styleRuns: [{ length: 3, style: look({ fillColor: { r: 200, g: 0, b: 0 }, underline: true }) }, { length: 12, style: look({ tracking: 50 }) }, { length: words.length - 15, style: look({ fontSize: 20 }) }], paragraphRuns: [{ length: 15, style: { justification: "left" } }, { length: words.length - 15, style: { justification: "center" } }] }),
+        layer("Path", { text: "on a path", align: "center", path: { open: true, start: 200, flip: false, knots: [knot(100, 60, 60, 0), knot(500, 60, 60, 0)] } }),
+        layer("Bent", { text: "bent", styleRuns: [{ length: 4, style: look({}) }], paragraphRuns: [{ length: 4, style: { justification: "left" } }], warp: { style: "arch", value: 50, perspective: 0, perspectiveOther: 0, rotate: "horizontal" } })] });
+      await openPsd(new File([bytes], "more.psd")); return { layers: doc.layers.map(l => l.name), list: doc.layers[0].children, paths: doc.layers[1]?.children };
+    }), [styles, onPath, bent] = more.list;
+    check("PSD text keeps all its styles", styles.fill.rgb === "#c80000" && styles.style.underline && styles.runs.length === 3 && styles.runs[1].s.tracking === 50 && styles.runs[1].s.underline === false && styles.runs[2].s.fontSize === 20 && styles.paras[1].justification === "center" && styles.bits.length > 1, styles);
+    const letters2 = await get(d => { const b = document.createElementNS("http://www.w3.org/2000/svg", "path"); b.setAttribute("d", d); $("canvas").append(b); const r = b.getBBox(); b.remove(); return r.x + r.width / 2; }, onPath.d); check("PSD text on a path keeps its place", Math.abs(letters2 - 300) < 3, [letters2, onPath.along]);
+    check("bent text looks the same as a picture", bent.type === "image", bent); check("saved paths of a PSD", more.layers[1] === "Paths" && more.paths[0].name === "Ring" && more.paths[0].shape[0].p.length === 4 && !more.paths[0].fill, more.paths); await get(() => settled()); await get(() => closeDoc(current)); await pause(300); await get(() => { const d = docs.find(d => d.name === "a" || d.doc?.name === "a"); if (d && doc.name !== "a") showDoc(d); }); await pause(200);
+
     // detailed text
     const texts = () => get(() => [...walk(doc.layers)].filter(n => n.type === "text")), letters = (a, b) => get(([a, b]) => markLetters(a, b), [a, b]);
     await get(() => { commit({ ...doc, artboards: [{ ...doc.artboards[0], w: 420, h: 640 }], layers: [{ ...doc.layers[0], children: [] }] }); showBoard(); }); await pause(100);

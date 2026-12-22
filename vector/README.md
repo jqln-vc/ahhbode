@@ -31,7 +31,7 @@ Left out: the menu Effect and live effects, width, mesh, blend, symbols, graphs,
 | --- | --- | --- |
 | **AI saved with "Create PDF Compatible File"** (the usual setting) and **PDF** | Shapes and their points, colors with their exact inks, special inks, gradients, groups by clipping, layers if the file names them, pages, pictures, text with its font | Text comes in lines. "Join Lines into One Text" in the menu Type joins them. Live effects are plain shapes. Meshes, patterns, and soft masks stay as they are, but cannot be edited |
 | **AI saved without it**, and old AI and EPS files made by Illustrator | Shapes and their points, inks, simple gradients, groups, clipping, layers, pages, most pictures, text | Text is set anew with the fonts of the computer, in one style for each text. Brushes, symbols, meshes, and patterns can be missing. Compare with the original |
-| **PSD** | Layers, groups, opacity, most blendings, text in the look of its first letter, shapes in one color | Masks are worked into the pictures. Adjustment layers and effects are left out: use the image editor for those |
+| **PSD** | Layers, groups, opacity, most blendings, text with all its styles, text on a path from the image app, saved paths, shapes in one color | Masks are worked into the pictures. Warped text becomes a picture. Adjustment layers and effects are left out: use the image editor for those |
 | **SVG** | Shapes, groups, gradients, text, pictures | Patterns, masks, filters, and clipping are left out |
 
 EPS files from other programs cannot be opened.
