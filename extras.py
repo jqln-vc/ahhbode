@@ -36,7 +36,13 @@ def _open(url, start=0):
     headers = {"User-Agent": "video-editor"}
     if start:
         headers["Range"] = f"bytes={start}-"
-    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60, context=context)
+    try:
+        return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60, context=context)
+    except urllib.error.HTTPError:
+        raise
+    except OSError as error:
+        print("No connection:", url, error)
+        raise RuntimeError("The download service could not be reached. Check the internet connection and try again.")
 
 
 def read(url):
@@ -53,16 +59,19 @@ def download(url, out, sha256=None, report=lambda done: None):
         answer = _open(url, have)
     except urllib.error.HTTPError as error:
         if error.code != 416:  # 416: everything is already here
-            raise
+            raise RuntimeError(f"The download service answered with error {error.code}. Please try again later.")
         answer = None
     if answer:
         with answer, part.open("ab" if have and answer.status == 206 else "wb") as handle:
             done = handle.tell()
             size = done + int(answer.headers.get("Content-Length") or 0)
-            while block := answer.read(1 << 20):
-                handle.write(block)
-                done += len(block)
-                report(done)
+            try:
+                while block := answer.read(1 << 20):
+                    handle.write(block)
+                    done += len(block)
+                    report(done)
+            except (TimeoutError, ConnectionError, ssl.SSLError):
+                pass  # what arrived is kept, and the size check below notices
         if done < size:
             raise RuntimeError("The download was interrupted. Try again to continue it.")
     if sha256:

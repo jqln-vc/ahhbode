@@ -10,3 +10,4 @@
 - Look: burgundy, moss green, terracotta, and deep blue lead; glass, leather, and curves; dark and light themes; neutral grey around the preview. Colors are variables at the top of `web/style.css`.
 - Interface text: short, plain sentences, no emoji, no em dashes.
 - New Python packages go in `requirements.txt`, which `update.bat` installs.
+- The installer packages every tracked file and everything in `requirements.txt`. Write files only under `extras.DATA`, because the program folder may be read-only. Do not use tkinter or start a visible terminal. Downloads need a question and a progress bar first. List new bundled programs in `packaging/THIRD_PARTY.txt`.
