@@ -2,6 +2,9 @@
    An export is the same work for the whole picture at full size. */
 import { rgb } from "/shared/files/psd.js";
 import { adjust, grey } from "./adjust.js";
+import { shade, shadeInk, shadeGrey, shadeBlend } from "./chip.js";
+
+let quickly = false; // while something is drawn for the screen: colors on the graphics chip, if it can
 
 export const NATIVE = { normal: "source-over", dissolve: "source-over", multiply: "multiply", screen: "screen", overlay: "overlay", darken: "darken", lighten: "lighten", "color dodge": "color-dodge", "color burn": "color-burn",
   "hard light": "hard-light", "soft light": "soft-light", difference: "difference", exclusion: "exclusion", hue: "hue", saturation: "saturation", color: "color", luminosity: "luminosity" };
@@ -73,6 +76,7 @@ export function blend(c, sheet, mode, alpha = 1) {
   if (alpha <= 0) return;
   const native = NATIVE[mode];
   if (native || !(MORE[mode] || mode === "darker color" || mode === "lighter color")) { c.save(); c.globalAlpha = alpha; c.globalCompositeOperation = native || "source-over"; c.drawImage(sheet, 0, 0); c.restore(); return; }
+  const done = quickly && shadeBlend(c.canvas, sheet, mode, alpha); if (done) { c.save(); c.globalAlpha = 1; c.globalCompositeOperation = "copy"; done(c); c.restore(); return; }
   const { width, height } = sheet, below = c.getImageData(0, 0, width, height), b = below.data, s = sheet.getContext("2d").getImageData(0, 0, width, height).data, f = MORE[mode], darker = mode === "darker color";
   for (let i = 0; i < b.length; i += 4) {
     const as = s[i + 3] / 255 * alpha; if (!as) continue;
@@ -195,10 +199,13 @@ function withEffects(node, own, c, piece, doc, alpha, ground) {
 }
 
 function adjusted(node, c, piece, alpha) {
-  const whole = c.getImageData(0, 0, piece.W, piece.H), before = blendable(node.blend) ? null : copy(piece, c), d = whole.data;
-  adjust(d, node.adjustment);
-  for (let i = 3; i < d.length; i += 4) d[i] = d[i] ? 255 : 0;
-  const s = piece.sheet(true); s.putImageData(whole, 0, 0);
+  const done = quickly && shade(c.canvas, node.adjustment), s = piece.sheet(!done); if (done) done(s);
+  else {
+    const whole = c.getImageData(0, 0, piece.W, piece.H), d = whole.data; adjust(d, node.adjustment);
+    for (let i = 3; i < d.length; i += 4) d[i] = d[i] ? 255 : 0;
+    s.putImageData(whole, 0, 0);
+  }
+  const before = blendable(node.blend) ? null : copy(piece, c);
   for (const mask of masks(node)) cover(s, "destination-in", maskSheet(piece, mask));
   if (vectorMask(node)) cover(s, "destination-in", vectorSheet(piece, node));
   if (before) { blend(c, s.canvas, node.blend, alpha); cover(c, "destination-in", before.canvas); }
@@ -257,7 +264,8 @@ export function bounds(node) {
 export function picture(doc, { x = 0, y = 0, w = doc.width, h = doc.height, scale = 1, nodes = doc.layers, ink = null, paper = false, quick = false } = {}) {
   const piece = new Piece(x, y, w, h, scale, quick), special = doc.mode === "grey" || ink, c = piece.sheet(special || nodes.some(function deep(n) { return n.adjustment || n.children?.some(deep); }));
   if (paper) { c.fillStyle = "#fff"; c.fillRect(0, 0, piece.W, piece.H); }
-  compose(nodes, c, piece, doc);
+  quickly = quick; try { compose(nodes, c, piece, doc); } finally { quickly = false; }
+  const done = quick && special && (doc.mode === "grey" ? shadeGrey(c.canvas) : shadeInk(c.canvas, ink)); if (done) { c.globalCompositeOperation = "copy"; done(c); return c.canvas; }
   if (special) { const all = c.getImageData(0, 0, piece.W, piece.H); if (doc.mode === "grey") grey(all.data); else ink.preview(all.data); c.putImageData(all, 0, 0); }
   return c.canvas;
 }

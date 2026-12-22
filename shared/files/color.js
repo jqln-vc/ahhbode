@@ -4,6 +4,7 @@
    ink.toInk(rgba)      four numbers for each pixel, 0 to 255, 255 is full ink. Pure black becomes black ink only, so text stays sharp.
    ink.toScreen(cmyk)   RGBA, opaque
    ink.preview(rgba)    changes RGBA in place to what the print will look like
+   ink.cube()           the table behind it: RGBA for 33 steps of red, of green, of blue. Blue runs fastest
    ink.profile, ink.name   to put into a file, and to show
 
    Relative colorimetric, with black point compensation, as in the vector app. Works in a page and in a worker. */
@@ -44,13 +45,16 @@ async function make(bytes) {
   const toScreen = cmyk => { const rgba = run(back, cmyk, new Uint8ClampedArray(cmyk.length)); for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255; return rgba; };
   let table = null;
   /** Through a table of 33 steps, because the preview has to follow every movement. */
-  const preview = data => {
-    const N = 33, step = 255 / (N - 1);
+  const N = 33, step = 255 / (N - 1), cube = () => {
     if (!table) {
       const grid = new Uint8ClampedArray(N ** 3 * 4);
       for (let r = 0, p = 0; r < N; r++) for (let g = 0; g < N; g++) for (let b = 0; b < N; b++, p += 4) { grid[p] = r * step; grid[p + 1] = g * step; grid[p + 2] = b * step; grid[p + 3] = 255; }
       table = toScreen(toInk(grid));
     }
+    return table;
+  };
+  const preview = data => {
+    cube();
     const X = N * N * 4, Y = N * 4, Z = 4;
     for (let i = 0; i < data.length; i += 4) {
       if (!data[i + 3]) continue;
@@ -64,7 +68,7 @@ async function make(bytes) {
     }
     return data;
   };
-  return { toInk, toScreen, preview, profile: bytes, name: cms.cmsGetProfileInfoASCII(paper, 0, "en", "US").replace(/\0.*$/s, "") };
+  return { toInk, toScreen, preview, cube, profile: bytes, name: cms.cmsGetProfileInfoASCII(paper, 0, "en", "US").replace(/\0.*$/s, "") };
 }
 
 export async function printer(profile) {

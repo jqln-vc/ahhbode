@@ -9,7 +9,7 @@ const chain = (...tables) => table(i => tables.reduce((v, t) => t[v], i));
 function apply(d, r, g = r, b = r) { for (let i = 0; i < d.length; i += 4) { d[i] = r[d[i]]; d[i + 1] = g[d[i + 1]]; d[i + 2] = b[d[i + 2]]; } }
 const light = (r, g, b) => .299 * r + .587 * g + .114 * b;
 
-function toHsl(r, g, b) {
+export function toHsl(r, g, b) {
   r /= 255; g /= 255; b /= 255;
   const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
   if (!d) return [0, 0, l];
@@ -53,7 +53,7 @@ function brightness({ brightness: b = 0, contrast: c = 0, useLegacy }) {
 }
 const levels = ({ shadowInput: a = 0, highlightInput: b = 255, shadowOutput: c = 0, highlightOutput: d = 255, midtoneInput: m = 1 }) => table(v => c + (d - c) * (cut((v - a) / Math.max(1, b - a) * 255) / 255) ** (1 / (m || 1)));
 
-const RANGES = [["reds", 0], ["yellows", 60], ["greens", 120], ["cyans", 180], ["blues", 240], ["magentas", 300]];
+export const RANGES = [["reds", 0], ["yellows", 60], ["greens", 120], ["cyans", 180], ["blues", 240], ["magentas", 300]];
 /** Here and below, no small lists for single pixels: making them took most of the time. */
 function hue(d, a) {
   const { hue: H = 0, saturation: S = 25, lightness: L = 0 } = a.colorization || {}, one = !!a.colorize, master = a.master || {}, parts = one ? [] : RANGES.filter(([name]) => { const p = a[name]; return p && (p.hue || p.saturation || p.lightness); });
