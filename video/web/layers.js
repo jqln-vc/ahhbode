@@ -45,13 +45,21 @@ function whereIs(l) {
 }
 let spots = null;
 /** Layers with their timeline seconds: [{l, from, to}]. */
-function placed() {
+function everywhere() {
   return spots ??= layers.flatMap(l => { const from = whereIs(l); return from == null ? [] : [{ l, from, to: Math.min(total(), from + l.dur) }]; });
 }
+/** The ones that are switched on. The preview, the looks, and the export use only these. */
+const placed = () => everywhere().filter(p => !p.l.off);
 function anchor(time) { const p = at(clamp(time, 0, Math.max(0, total() - .1))); return { m: p.seg.m, s: p.src }; }
 function addLayer(props, time = head) {
   const l = { id: uid(), dur: 4, x: .5, y: .5, move: "fade", ...props, ...anchor(time) };
   picked = l.id; selected = null; commit({ layers: [...layers, l] }); openTab("adjust"); return l;
+}
+function turnLayer(l) { if (l) commit({ layers: layers.map(x => x === l ? { ...l, off: !l.off } : x) }); }
+/** Select a layer and go to it. */
+function pickLayer(l) {
+  pause(); picked = l.id; selected = range = null; const p = everywhere().find(p => p.l === l);
+  if (p && (head < p.from || head >= p.to)) seek(p.from + Math.min(.5, l.dur / 2)); draw(); openTab("adjust");
 }
 function dropLayer(id) { picked = null; commit({ layers: layers.filter(l => l.id !== id) }); }
 const pickedLayer = () => layers.find(l => l.id === picked);
@@ -190,7 +198,7 @@ function nodeFor(l) {
   n.append(el("b", { className: "grip" })); nodes.set(l.id, n); $("layers").append(n); return n;
 }
 function drawLayers() {
-  const alive = new Set(layers.map(l => l.id)); let split = null;
+  const alive = new Set(placed().map(p => p.l.id)); let split = null;
   for (const [id, n] of nodes) if (!alive.has(id)) { n.querySelector("video,audio")?.pause(); n.remove(); nodes.delete(id); }
   placed().forEach(({ l, from, to }, order) => {
     if (!KINDS[l.kind]) return;
@@ -224,7 +232,7 @@ function drawCaptions() {
 function playAlong(v, l, on, into) {
   const m = media[l.media], url = m?.preview ? `/media/${m.id}/${m.preview}` : ""; if (!url) return;
   if (v.dataset.url !== url) { v.dataset.url = url; v.src = url; }
-  const want = clamp(l.src + Math.max(0, into), 0, m.duration - .05); v.volume = Math.min(1, l.volume / 100);
+  const want = clamp(l.src + Math.max(0, into), 0, m.duration - .05); v.volume = Math.min(1, l.volume / 100) * loud();
   if (on && playing && l.src + into < m.duration - .05) { if (Math.abs(v.currentTime - want) > .2) v.currentTime = want; if (v.paused) v.play().catch(() => {}); }
   else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - want) > .03 && !v.seeking) v.currentTime = want; }
 }
@@ -249,31 +257,32 @@ const snap = v => Math.abs(v - .5) < .012 ? .5 : v;
 const ROW = 25;
 function laneName(l) { return l.kind === "drawing" ? l.name : l.kind === "zoom" ? ZOOMS[l.style] : l.kind === "look" ? LOOKS[l.look] + (l.text ? ": " + l.text.split("\n")[0] : "") : l.kind === "text" ? l.text.split("\n")[0] || "Text" : l.kind === "video" ? media[l.media].name : l.name || KINDS[l.kind]; }
 function drawLane() {
-  const rows = [], list = placed().slice().sort((a, b) => a.from - b.from);
+  const rows = [], list = everywhere().slice().sort((a, b) => a.from - b.from);
   const chips = list.map(({ l, from, to }) => {
     let r = rows.findIndex(end => end <= from + 1e-3); if (r < 0) r = rows.length < 4 ? rows.push(0) - 1 : 3; rows[r] = to;
-    const n = el("div", { className: `chip is-${l.kind}${l.id === picked ? " on" : ""}`, title: KINDS[l.kind] }, el("u"), el("span", { textContent: laneName(l) }), el("u"));
+    const n = el("div", { className: `chip is-${l.kind}${l.id === picked ? " on" : ""}${l.off ? " off" : ""}`, title: KINDS[l.kind] + (l.off ? ", switched off" : "") }, el("u"), el("span", { textContent: laneName(l) }), el("u"));
     n.dataset.id = l.id; n.style.cssText = `left:${from * pps}px;width:${Math.max(8, (to - from) * pps - 2)}px;top:${r * ROW}px`; return n;
   });
   $("track").style.setProperty("--lane", rows.length ? rows.length * ROW + 4 + "px" : "0px"); $("lane").replaceChildren(...chips);
 }
 $("lane").onpointerdown = e => {
   const n = e.target.closest(".chip"); if (!n || e.button) return; e.stopPropagation();
-  const l = layers.find(x => x.id === n.dataset.id), { from } = placed().find(p => p.l === l), was = { ...l }, x0 = e.clientX, edge = e.target.tagName === "U" ? (e.target === n.firstChild ? -1 : 1) : 0; pause();
+  const l = layers.find(x => x.id === n.dataset.id), { from } = everywhere().find(p => p.l === l), was = { ...l }, x0 = e.clientX, edge = e.target.tagName === "U" ? (e.target === n.firstChild ? -1 : 1) : 0; pause();
   drag(e, ev => {
     const d = (ev.clientX - x0) / pps;
     if (edge > 0) touch(l, { dur: clamp(was.dur + d, .3, total() - from) });
     else { const t = clamp(from + d, 0, edge ? from + was.dur - .3 : total() - .3); touch(l, { ...anchor(t), ...(edge ? { dur: was.dur + from - t, ...(l.src != null ? { src: Math.max(0, was.src + t - from) } : {}) } : {}) }); }
     drawLane();
   }, moved => {
-    picked = !moved && picked === l.id ? null : l.id; selected = null; range = null;
-    if (moved) settle(); else { const p = placed().find(p => p.l === l); if (picked && (head < p.from || head >= p.to)) seek(p.from + Math.min(.5, l.dur / 2)); draw(); }
-    if (picked) openTab("adjust");
+    if (!moved) { if (picked !== l.id) return pickLayer(l); picked = null; return draw(); }
+    picked = l.id; selected = range = null; settle(); openTab("adjust");
   });
 };
 
 /* ---------- panel of the selected layer ---------- */
 const field = (label, node) => el("label", { className: "field" }, el("span", { textContent: label }), node);
+/** A small switch without a text of its own. */
+function toggle(on, name, run) { return el("label", { className: "switch bare", title: on ? "Switch off" : "Switch on" }, el("input", { type: "checkbox", checked: on, ariaLabel: name, onchange: run }), el("i")); }
 /** A row of choices. `now` is the chosen key. */
 function choices(options, now, onpick, cls = "") {
   const box = el("div", { className: "choices " + cls });
@@ -305,7 +314,7 @@ function drawLayerPanel() {
   if ("text picture video drawing".includes(l.kind)) parts.push(field("Entrance", choices(MOVES, l.move, k => set({ move: k }))));
   parts.push(gauge("Seconds", Math.round(l.dur * 10) / 10, .5, Math.max(10, Math.ceil(l.dur * 1.5)), v => touch(l, { dur: v }), .1));
   if (l.credit) parts.push(el("p", { className: "scope" }, "Photo: ", el("a", { href: l.link, target: "_blank", rel: "noreferrer", textContent: l.credit })));
-  $("layerPane").replaceChildren(el("p", { className: "scope", textContent: KINDS[l.kind] }), ...parts, el("div", { className: "row" }, el("button", { className: "text", textContent: "Remove", onclick: () => dropLayer(l.id) }), el("button", { className: "text", textContent: "Done", onclick: () => { settle(); picked = null; draw(); } })));
+  $("layerPane").replaceChildren(el("div", { className: "row headline" }, el("span", { textContent: KINDS[l.kind] }), toggle(!l.off, `Show ${laneName(l)}`, () => turnLayer(l))), ...parts, el("div", { className: "row" }, el("button", { className: "text", textContent: "Remove", onclick: () => dropLayer(l.id) }), el("button", { className: "text", textContent: "Done", onclick: () => { settle(); picked = null; draw(); } })));
   return true;
 }
 
@@ -373,7 +382,7 @@ function sheet(title, ...kids) {
 }
 function videoOnTop() {
   const take = m => { $("sheet").close(); addVideo(m); };
-  const cards = Object.values(media).filter(m => !m.missing).map(m => { const pic = el("i"); if (m.strip) pic.style.backgroundImage = `url(/media/${m.id}/${m.strip})`; return el("button", { className: "tile", onclick: () => take(m) }, pic, el("span", { textContent: m.name })); });
+  const cards = mine().filter(m => !m.missing).map(m => { const pic = el("i"); if (m.strip) pic.style.backgroundImage = `url(/media/${m.id}/${m.strip})`; return el("button", { className: "tile", onclick: () => take(m) }, pic, el("span", { textContent: m.name })); });
   const open = el("button", { className: "add", textContent: "Open another video", onclick: async () => { try { const got = await api("pick", {}); if (got.fallback) return toast("Drop the video on the window first, then choose it here."); for (const m of got.media) { if (!media[m.id]) await enlist(m); drawBin(); take(media[m.id]); } } catch (e) { toast(e.message); } } });
   sheet("Choose the video to put on top", el("div", { className: "tiles" }, ...cards), open);
 }

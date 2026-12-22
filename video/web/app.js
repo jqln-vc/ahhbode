@@ -12,6 +12,7 @@ const COLOR = [["brightness", "Brightness"], ["contrast", "Contrast"], ["saturat
 const media = {};
 let segs = [], selected = null, range = null, head = 0, playing = false, pps = 40;
 let layers = [], subs = { on: false }, picked = null; // what lies over the video, see layers.js
+let projectId = null, bin = new Set(); // recordings that belong to this project, also when they are not in the film
 let short = null; // the open short, or null for the main timeline, see shorts.js
 let undoStack = [], redoStack = [], proposal = null, caps = {}, spent = { calls: 0, tokens: 0 }, lastTurn = "";
 
@@ -46,8 +47,16 @@ async function follow(job, onProgress) {
 }
 let toastTimer;
 function toast(text) { $("toast").textContent = text; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 3800); }
-let saveTimer;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = 0; api("project", projectNow()).catch(() => toast("The project could not be saved.")); }, 500); }
+let saveTimer, saves = Promise.resolve();
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 500); showSaved("Saving"); }
+/** Save at once, after any save still under way. Resolves to true when the project is on disk. */
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = 0;
+  return saves = saves.then(async () => {
+    try { projectId = (await api("project", projectNow())).id; if (!saveTimer) showSaved("Saved"); return true; }
+    catch { showSaved("Not saved"); toast("The project could not be saved. Is the editor still open?"); return false; }
+  });
+}
 /* Closing the window right after a change must not lose it. */
 addEventListener("pagehide", () => { if (saveTimer) navigator.sendBeacon("/api/project", JSON.stringify(projectNow())); });
 
@@ -89,7 +98,21 @@ function redo() { if (redoStack.length) { undoStack.push(snapshot()); restore(JS
 
 /* ---------- player: two videos, the hidden one waits at the next cut ---------- */
 const players = ["A", "B"].map(k => ({ v: $("video" + k), matrix: document.querySelector(`#look${k} feColorMatrix`), seg: null, gain: null }));
-let live = 0, audio = null;
+let live = 0, audio = null, master = null, stopAt = null;
+/* How loud the person listens. This never changes the film: that is `volume` of a clip or a layer. */
+const listen = { volume: clamp(+(localStorage.listen ?? 1), 0, 1), mute: localStorage.mute === "yes" };
+const loud = () => listen.mute ? 0 : listen.volume;
+function hear(change) {
+  Object.assign(listen, change); localStorage.listen = listen.volume; localStorage.mute = listen.mute ? "yes" : "no";
+  if (master) master.gain.value = loud(); players.forEach(dress); drawListen(); if (segs.length) drawLayers();
+  if (!localStorage.listenTold) { localStorage.listenTold = "yes"; toast("This changes only what you hear now. The film's own sound is under Adjust."); }
+}
+function drawListen() {
+  const off = !loud(); $("loudness").value = loud(); $("loudness").style.setProperty("--t", filled(loud()));
+  $("mute").querySelector("use").setAttribute("href", off ? "#i-mute" : "#i-sound"); $("mute").setAttribute("aria-pressed", off); $("mute").title = off ? "Sound on (M)" : "Mute while you watch (M)"; $("mute").setAttribute("aria-label", off ? "Sound on" : "Mute");
+}
+/** The filled part of a slider's track. */
+const filled = share => `linear-gradient(90deg,var(--terracotta) ${share * 100}%,var(--rail) ${share * 100}%)`;
 /** Same matrix as `color_matrix` in engine.py, so preview and export match. */
 function colorMatrix(c) {
   const t = c.temperature / 100, n = c.tint / 100, g = [1 + .25 * t, 1 - .15 * n, 1 - .25 * t];
@@ -100,7 +123,7 @@ function dress(p) {
   if (!p.seg) return;
   p.matrix.setAttribute("values", colorMatrix(p.seg.color));
   if (p === players[live]) $("still").style.filter = `url(#look${"AB"[live]})`;
-  if (p.gain) p.gain.gain.value = p.seg.volume / 100; else p.v.volume = Math.min(1, p.seg.volume / 100);
+  if (p.gain) p.gain.gain.value = p.seg.volume / 100; else p.v.volume = Math.min(1, p.seg.volume / 100) * loud();
 }
 let stillTimer;
 /** While a recording has no playable preview yet, show single pictures from it instead. */
@@ -133,13 +156,13 @@ function play() {
   if (!segs.length) return;
   if (segs.some(s => !media[s.m].preview)) return toast("Playback starts when the light preview is ready. You can already cut and adjust.");
   if (!audio) {
-    audio = new AudioContext();
-    for (const p of players) { p.gain = audio.createGain(); p.v.volume = 1; audio.createMediaElementSource(p.v).connect(p.gain).connect(audio.destination); dress(p); }
+    audio = new AudioContext(); master = audio.createGain(); master.gain.value = loud(); master.connect(audio.destination);
+    for (const p of players) { p.gain = audio.createGain(); p.v.volume = 1; audio.createMediaElementSource(p.v).connect(p.gain).connect(master); dress(p); }
   }
   audio.resume(); playing = true;
   seek(head >= total() - 0.06 ? 0 : head); playIcon(); requestAnimationFrame(tick);
 }
-function pause() { playing = false; players.forEach(p => p.v.pause()); playIcon(); }
+function pause() { playing = false; stopAt = null; players.forEach(p => p.v.pause()); playIcon(); }
 function playIcon() { $("play").querySelector("use").setAttribute("href", playing ? "#i-pause" : "#i-play"); $("play").setAttribute("aria-label", playing ? "Pause" : "Play"); if (segs.length) drawLayers(); }
 function tick() {
   if (!playing) return;
@@ -151,7 +174,7 @@ function tick() {
     const n = players[1 - live];
     if (n.seg?.id !== segs[i + 1].id) load(n, segs[i + 1], segs[i + 1].in);
     n.v.play().catch(() => {}); show(1 - live); p.v.pause(); standby();
-  } else if (!p.v.seeking) { head = startOf(seg) + clamp(p.v.currentTime - seg.in, 0, len(seg)); drawHead(true); }
+  } else if (!p.v.seeking) { head = startOf(seg) + clamp(p.v.currentTime - seg.in, 0, len(seg)); drawHead(true); if (stopAt != null && head >= stopAt) return pause(); }
   requestAnimationFrame(tick);
 }
 
@@ -165,10 +188,13 @@ function draw() {
   $("welcome").hidden = segs.length > 0;
   $("total").textContent = fine(total());
   $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length;
-  for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "compare", "balance", "level", "reset", "more", "short"]) $(id).disabled = !segs.length;
+  for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "backward", "forward", "progress", "full", "balance", "level", "silent", "reset", "more", "short"]) $(id).disabled = !segs.length;
   drawRuler(); drawRange(); drawMarks(); drawPanel(); if (!$("looks").hidden && !gesture) drawLooks(); drawWords(); drawHead(); drawContext(); drawShorts();
-  prepareLooks();
+  $("compare").hidden = !altered(); if (!altered()) raw(false);
+  drawBin(); drawOverview(); prepareLooks();
 }
+/** Is there anything that makes the film look different from the recording? */
+const altered = () => placed().length > 0 || subs.on || segs.some(s => Object.values(s.color).some(v => v));
 /** Only the visible part is drawn, so an hour with hundreds of cuts stays smooth. */
 function drawStrip() {
   const box = $("scroll"), a = box.scrollLeft - 500, b = box.scrollLeft + box.clientWidth + 500, nodes = []; let t = 0;
@@ -206,19 +232,19 @@ function drawRuler() {
   }
 }
 function drawHead(follow) {
-  const x = head * pps + PAD; $("head").style.left = x + "px"; $("now").textContent = fine(head); drawLayers();
+  const x = head * pps + PAD; $("head").style.left = x + "px"; $("now").textContent = fine(head); $("progress").max = total() || 1; $("progress").value = head; $("progress").style.setProperty("--t", filled(head / (total() || 1))); drawLayers();
   const box = $("scroll"); if (follow && (x > box.scrollLeft + box.clientWidth - 40 || x < box.scrollLeft)) box.scrollLeft = x - 80;
   let a = 0, b = spoken.length; while (a < b) { const c = (a + b) >> 1; if (spoken[c].t <= head + .02) a = c + 1; else b = c; }
   const word = spoken[a - 1]?.node; if (word !== lit) { lit?.classList.remove("on"); word?.classList.add("on"); lit = word; if (playing && word && !$("words").hidden) word.scrollIntoView({ block: "nearest" }); }
   if (!playing) drawHint();
 }
 function drawRange() {
-  $("range").hidden = !range; $("cut").disabled = !range && !selected && !picked;
+  $("range").hidden = !range; document.querySelector(".timeline").classList.toggle("picking", !!range); $("cut").disabled = !range && !selected && !picked;
   if (range) $("range").style.cssText = `left:${range[0] * pps + PAD}px;width:${(range[1] - range[0]) * pps}px`;
   drawHint();
 }
 function drawHint() {
-  $("hint").textContent = !segs.length ? "" : range ? `Selected ${fine(range[0])} to ${fine(range[1])}` : selected || picked ? "Drag the edges to trim, or drag it to move it" : "Drag along the time ruler to select a part";
+  $("hint").textContent = !segs.length ? "" : range ? `${fine(range[0])} to ${fine(range[1])}, ${fine(range[1] - range[0])} long` : picked || selected && segs.length > 1 ? "Drag the edges to trim, or drag it to move it" : selected ? "Drag the edges to trim" : "Drag over the clips to select a part";
 }
 function drawMarks() {
   const spans = proposal?.spans || [];
@@ -240,13 +266,32 @@ function doing(m) {
   return null;
 }
 function meterBar(share) { const i = el("i"), b = el("div", { className: "bar" + (share ? "" : " busy") }, i); if (share) i.style.width = share * 100 + "%"; return b; }
+/** Everything that uses a recording: clips, shorts, and videos on top. */
+const main = () => short ? film.segs : segs;
+const uses = id => [...main(), ...shorts.flatMap(x => x.segs)].some(s => s.m === id) || [...layers, ...(film?.layers || []), ...shorts.flatMap(x => x.layers || [])].some(l => l.media === id);
+const mine = () => Object.values(media).filter(m => bin.has(m.id) || uses(m.id));
+/** Clips that show exactly the same part of a recording as an earlier one. */
+const repeated = id => { const seen = new Set(); return main().filter(s => { const k = `${s.m} ${s.in} ${s.out}`, again = seen.has(k); seen.add(k); return again && s.m === id; }); };
+function addClip(m) { closeShort(); const at = total(); commit([...segs, segment(m)]); seek(at); toast("Added at the end of the film."); }
+/** Show where a recording is in the film. It is added only when it is not there yet. */
+function findClip(m) {
+  closeShort(); const s = segs.find(s => s.m === m.id); if (!s) return addClip(m);
+  pause(); selected = s.id; picked = range = null; if (at(head)?.seg.m !== m.id) seek(startOf(s)); draw();
+}
 function drawBin() {
-  $("bin").replaceChildren(...Object.values(media).map(m => {
+  $("bin").replaceChildren(...mine().map(m => {
     const pic = el("div", { className: "pic" }), now = doing(m); if (m.strip) pic.style.backgroundImage = `url(/media/${m.id}/${m.strip})`;
-    const b = el("button", { className: "card" + (m.missing ? " missing" : ""), title: m.missing ? "Find this recording" : "Add to the end of the timeline" }, pic,
+    const count = main().filter(s => s.m === m.id).length, twice = repeated(m.id);
+    const b = el("button", { className: "open", title: m.missing ? "Find this recording" : count ? "Show it in the film" : "Add to the film" }, pic,
       el("div", { className: "meta" }, el("b", { textContent: m.name }), el("small", { textContent: m.missing ? "This file was moved. Click to find it." : `${clock(m.duration)}  ·  ${m.width} × ${m.height}` }),
+        ...(m.missing ? [] : [el("small", { textContent: count ? `In the film${count > 1 ? `, ${count} clips` : ""}` : "Not in the film" })]),
         ...(now && !m.missing ? [el("small", { className: "now", textContent: now[0] }), ...(now[1] == null ? [] : [meterBar(now[1])])] : [])));
-    b.onclick = () => { if (m.missing) return relink(m); closeShort(); commit([...segs, segment(m)]); toast("Added to the timeline."); }; return b;
+    b.onclick = () => m.missing ? relink(m) : findClip(m);
+    const small = (icon, title, run) => { const n = el("button", { className: "icon", title, ariaLabel: `${title}: ${m.name}`, onclick: run }); n.innerHTML = `<svg><use href="#${icon}"/></svg>`; return n; };
+    const tools = el("div", { className: "cardTools" }, ...(m.missing ? [] : [small("i-plus", count ? "Add it again at the end" : "Add to the film", () => addClip(m))]),
+      ...(uses(m.id) ? [] : [small("i-close", "Take out of this project", () => { bin.delete(m.id); drawBin(); save(); toast("Taken out of the project. The recording is still on your computer."); })]));
+    const fix = twice.length ? [el("button", { className: "text", textContent: `The same part is in ${twice.length + 1} times. Keep one`, onclick: () => { closeShort(); const extra = new Set(twice.map(s => s.id)); commit(segs.filter(s => !extra.has(s.id))); toast("The repeats are gone. Undo brings them back."); } })] : [];
+    return el("div", { className: "card" + (m.missing ? " missing" : "") }, b, tools, ...fix);
   }));
   drawWait();
 }
@@ -340,10 +385,12 @@ function drawPanel() {
   const s = targets()[0] || { color: NEUTRAL, volume: 100 }, i = segs.indexOf(s);
   $("scope").textContent = selected ? `Clip ${i + 1} of ${segs.length}` : "All clips. Select one to adjust it alone.";
   for (const [k, { input, out }] of Object.entries(inputs)) { input.value = k in NEUTRAL ? s.color[k] : s[k] ?? 0; out.textContent = input.value; input.disabled = !segs.length; }
+  $("silent").textContent = targets().length && targets().every(s => s.volume === 0) ? "Sound on" : "Mute";
   $("denoise").checked = !!s.denoise; $("denoise").disabled = !segs.length;
 }
 const change = fn => { const ids = new Set(targets().map(s => s.id)); commit(segs.map(s => ids.has(s.id) ? fn(s) : s), true); };
 $("denoise").onchange = e => change(s => ({ ...s, denoise: e.target.checked }));
+$("silent").onclick = () => { const off = targets().every(s => s.volume === 0); change(s => ({ ...s, volume: off ? 100 : 0 })); toast(off ? "The sound is back." : `${selected ? "This clip" : "The film"} has no sound now, also when exported.`); };
 $("reset").onclick = () => change(s => ({ ...s, color: { ...NEUTRAL }, volume: 100, denoise: false, shift: 0 }));
 /** Free tools. They run on this computer. Returns a sentence for the person. */
 async function auto(kind) {
@@ -381,14 +428,31 @@ function remove() {
   if (range) { const a = range[0]; commit(cutSpans(segs, spansOf(...range))); return seek(a); }
   if (selected) commit(segs.filter(s => s.id !== selected));
 }
+/** Keep the selected part and drop the rest, with what lies over the rest. */
+function keepOnly() {
+  if (!range) return; const [a, b] = range, over = everywhere().filter(p => p.to > a && p.from < b).map(p => p.l);
+  range = null; commit({ segs: cutSpans(segs, [...spansOf(0, a), ...spansOf(b, total())]), layers: layers.filter(l => over.includes(l)) }); seek(0);
+}
+function playRange() { if (!range) return; const [a, b] = range; pause(); seek(a); play(); if (playing) stopAt = b; }
+/** Move one edge of the selected part to the playhead. */
+function mark(end) { if (!segs.length) return; pause(); const [a, b] = range || [0, total()], next = end ? [Math.min(a, head), head] : [head, b > head ? b : total()]; if (end && a >= head) next[0] = 0; if (next[1] - next[0] < .05) return; range = next; selected = picked = null; draw(); }
+$("keepOnly").onclick = keepOnly; $("cutOut").onclick = remove; $("playRange").onclick = playRange; $("unpick").onclick = () => { range = null; draw(); };
 $("split").onclick = split; $("cutLeft").onclick = () => trimAt(true); $("cutRight").onclick = () => trimAt(false); $("cut").onclick = remove; $("undo").onclick = undo; $("redo").onclick = redo;
-$("play").onclick = () => playing ? pause() : play(); $("start").onclick = () => seek(0);
+$("play").onclick = () => playing ? pause() : play(); $("start").onclick = () => seek(0); $("backward").onclick = () => seek(head - 5); $("forward").onclick = () => seek(head + 5);
+$("progress").oninput = () => seekSoon(+$("progress").value); $("loudness").oninput = () => hear({ volume: +$("loudness").value, mute: false });
+$("progress").onchange = $("loudness").onchange = e => e.target.blur(); // so Space and the arrow keys work on the film again
+$("mute").onclick = () => hear(loud() ? { mute: true } : { mute: false, volume: listen.volume || 1 });
+$("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.querySelector(".stage").requestFullscreen?.().catch(() => toast("Full screen is not available here."));
+document.addEventListener("fullscreenchange", () => { const on = !!document.fullscreenElement; $("full").querySelector("use").setAttribute("href", on ? "#i-small" : "#i-full"); $("full").title = on ? "Leave full screen (F)" : "Full screen (F)"; draw(); });
 $("zoom").oninput = () => { draw(); $("scroll").scrollLeft = head * pps - $("scroll").clientWidth / 2; };
 let queued = false, dragging = false;
 $("scroll").onscroll = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; drawRuler(); if (!dragging) drawStrip(); }); } }; addEventListener("resize", () => { if (document.readyState !== "loading") draw(); });
-const raw = on => $("screen").classList.toggle("raw", on);
-$("compare").onpointerdown = () => raw(true); for (const e of ["pointerup", "pointerleave", "pointercancel"]) $("compare").addEventListener(e, () => raw(false));
-$("compare").onkeydown = e => { if (e.key === " " || e.key === "Enter") raw(true); }; $("compare").onkeyup = $("compare").onblur = () => raw(false);
+/* Compare: hold to see the recording as it was filmed, or click to switch between the two. */
+function raw(on) { $("screen").classList.toggle("raw", on); $("compare").textContent = on ? "Back to yours" : "Compare"; $("compare").setAttribute("aria-pressed", on); }
+let pressed = 0;
+$("compare").onpointerdown = () => { pressed = $("screen").classList.contains("raw") ? 0 : performance.now(); if (pressed) raw(true); };
+$("compare").onclick = e => { if (!e.detail) raw(!$("screen").classList.contains("raw")); else if (!pressed || performance.now() - pressed > 350) raw(false); };
+$("compare").onpointerleave = e => { if (e.buttons) raw(false); };
 
 /** Follow the pointer until it is released. */
 function drag(e, move, done) {
@@ -398,14 +462,32 @@ function drag(e, move, done) {
   addEventListener("pointermove", mv); addEventListener("pointerup", up); addEventListener("pointercancel", up);
 }
 const timeAt = ev => clamp((ev.clientX - $("strip").getBoundingClientRect().left) / pps, 0, total());
-$("ruler").onpointerdown = e => {
-  if (!segs.length) return; const a = timeAt(e); pause(); range = null; seek(a); drawRange();
-  drag(e, ev => { const b = timeAt(ev); range = [Math.min(a, b), Math.max(a, b)]; drawRange(); }, () => { if (range && range[1] - range[0] < .05) range = null; if (range) { selected = picked = null; seek(range[0]); } draw(); });
-};
-$("track").onpointerdown = e => { if (e.target === $("track") && segs.length) { selected = picked = null; range = null; seek(timeAt(e)); draw(); } };
+let wanted = null;
+/** Seek at most once for each picture on the screen. */
+function seekSoon(time) { if (wanted == null) requestAnimationFrame(() => { const t = wanted; wanted = null; seek(t); }); wanted = time; }
+/** Drag on from here and call `move` with the time under the pointer. Near the left or right end, the timeline moves along. */
+function dragTime(e, move, done) {
+  let last = null; const box = $("scroll");
+  const slide = () => {
+    if (!last) return; const r = box.getBoundingClientRect(), by = last.clientX < r.left + 20 ? -12 : last.clientX > r.right - 20 ? 12 : 0, was = box.scrollLeft;
+    if (by) { box.scrollLeft += by; if (box.scrollLeft !== was) move(timeAt(last)); } requestAnimationFrame(slide);
+  };
+  drag(e, ev => { const first = !last; last = ev; move(timeAt(ev)); if (first) slide(); }, (moved, ev) => { last = null; done(moved, ev); });
+  dragging = false; // the clips stay in place, so new ones may be drawn while the timeline moves
+}
+/** Select from second `a` to the pointer. `click` runs when the pointer did not move. */
+function selectFrom(e, a, click) {
+  pause();
+  dragTime(e, b => { range = [Math.min(a, b), Math.max(a, b)]; selected = picked = null; drawRange(); seekSoon(b); }, (moved, ev) => {
+    if (!moved) return click?.(ev); wanted = null; if (range && range[1] - range[0] < .05) range = null; if (range) head = range[0]; draw(); seek(head);
+  });
+}
+$("ruler").onpointerdown = e => { if (!segs.length || e.button) return; pause(); seek(timeAt(e)); dragTime(e, seekSoon, () => {}); };
+$("track").onpointerdown = e => { if (e.target === $("track") && segs.length && !e.button) selectFrom(e, timeAt(e), ev => { selected = picked = range = null; seek(timeAt(ev)); draw(); }); };
+$("range").onpointerdown = e => { if (e.target.tagName === "U" && !e.button) selectFrom(e, range[e.target === $("range").firstElementChild ? 1 : 0]); };
 $("strip").onpointerdown = e => {
-  const node = e.target.closest(".seg"); if (!node || e.button) return; picked = null;
-  const i = segs.findIndex(s => s.id === node.dataset.id), s = segs[i], x0 = e.clientX;
+  const node = e.target.closest(".seg"); if (!node || e.button) return;
+  const click = ev => { selected = selected === s.id ? null : s.id; range = picked = null; seek(timeAt(ev)); draw(); }, i = segs.findIndex(s => s.id === node.dataset.id), s = segs[i], x0 = e.clientX;
   if (e.target.tagName === "U") {
     const left = e.target === node.querySelector("u"), before = segs; let next = segs; pause();
     return drag(e, ev => {
@@ -416,24 +498,30 @@ $("strip").onpointerdown = e => {
       $("hint").textContent = `${fine(len(n))} long`; load(players[live], n, left ? n.in : n.out - .03);
     }, moved => { if (moved) { selected = s.id; commit(next); } });
   }
+  if (selected !== s.id || segs.length < 2) return selectFrom(e, timeAt(e), click); // only a selected clip moves
   drag(e, ev => { node.classList.add("drag"); node.style.transform = `translateX(${ev.clientX - x0}px)`; }, (moved, ev) => {
-    if (!moved) { selected = selected === s.id ? null : s.id; range = null; seek(timeAt(ev)); return draw(); }
+    if (!moved) return click(ev);
     const rest = segs.filter(q => q !== s), mid = startOf(s) + len(s) / 2 + (ev.clientX - x0) / pps; let t = 0, k = 0;
     for (const q of rest) { if (mid > t + len(q) / 2) k++; t += len(q); }
     if (k === i) return draw(); selected = s.id; commit([...rest.slice(0, k), s, ...rest.slice(k)]);
   });
 };
 addEventListener("keydown", e => {
-  if (e.target.matches("textarea, input:not([type=range]):not([type=checkbox])") || $("dialog").open) return;
+  if (e.target.matches("textarea, select, input:not([type=range]):not([type=checkbox])") || document.querySelector("dialog[open]")) return;
   const ctrl = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (ctrl && key === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
   if (ctrl && key === "y") { e.preventDefault(); return redo(); }
+  if (ctrl && key === "s") { e.preventDefault(); return $("saved").click(); }
   const press = ctrl && { b: "split", e: "export", i: "add2" }[key];
   if (press) { e.preventDefault(); return $(press).click(); }
   if (ctrl && "+=-".includes(key)) { e.preventDefault(); return zoomBy(key === "-" ? -10 : 10); }
   if (ctrl || e.altKey) return;
-  if (key === " " && !e.target.matches("button, input")) { e.preventDefault(); playing ? pause() : play(); }
+  if (key === " " && !e.target.matches("button, input:not([type=range])")) { e.preventDefault(); playing ? pause() : play(); }
   else if (key === "q" || key === "w") trimAt(key === "q");
+  else if (key === "i" || key === "o") mark(key === "o");
+  else if (key === "m") $("mute").click();
+  else if (key === "f") $("full").click();
+  else if (key === "v" && picked) turnLayer(pickedLayer());
   else if (key === "delete" || key === "backspace") { e.preventDefault(); remove(); }
   else if (key === "escape") { range = selected = picked = null; draw(); }
   else if ((key === "arrowleft" || key === "arrowright") && !e.target.matches("input,[role=tab]")) { e.preventDefault(); pause(); seek(head + (key === "arrowleft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); }
@@ -450,7 +538,10 @@ function opening(text, share) {
 /** Put new recordings on the timeline at once. Everything else arrives while the person works. */
 async function place(list) {
   closeShort();
-  for (const m of list) { const fresh = !media[m.id]; if (fresh) await enlist(m); commit([...segs, segment(media[m.id])]); }
+  for (const m of list) {
+    if (!media[m.id]) await enlist(m); bin.add(m.id);
+    if (segs.some(s => s.m === m.id)) { findClip(media[m.id]); toast("This video is already in the film. The plus on its card adds it again."); } else commit([...segs, segment(media[m.id])]);
+  }
   drawBin();
 }
 /** The system's file window: the recording is opened where it is, with no copy. */
@@ -575,7 +666,7 @@ $("export").onclick = async () => {
   pause(); const want = await askExport(frameSize()); if (!want) return;
   try { await exportAll([{ name: $("name").value, segments: segs, ...want, ...await layersForExport(want.frame) }]); } catch (e) { toast(e.message); }
 };
-$("name").onchange = save;
+$("name").oninput = save;
 
 /* ---------- assistant ---------- */
 /** Requests simple enough to do here, with no tokens. Whole short sentences only. */
@@ -733,12 +824,15 @@ document.querySelector(".layouts").onclick = e => { const b = e.target.closest("
 $("theme").onclick = () => theme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 
 /* ---------- tabs and start ---------- */
-for (const bar of document.querySelectorAll(".tabs")) bar.onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; for (const t of bar.children) { t.setAttribute("aria-selected", t === b); $(t.dataset.tab).hidden = t !== b; } if (b.dataset.tab === "looks") drawLooks(); if (b.dataset.tab === "shorts") drawShorts(); if (b.dataset.tab === "ask" && e.isTrusted) $("prompt").focus(); };
-theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
+for (const bar of document.querySelectorAll(".tabs")) bar.onclick = e => { const b = e.target.closest("[data-tab]"); if (!b) return; for (const t of bar.children) { t.setAttribute("aria-selected", t === b); $(t.dataset.tab).hidden = t !== b; } if (b.dataset.tab === "looks") drawLooks(); if (b.dataset.tab === "shorts") drawShorts(); if (b.dataset.tab === "overview") drawOverview(); if (b.dataset.tab === "ask" && e.isTrusted) $("prompt").focus(); };
+drawListen(); theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 async function begin() {
   caps = await api("state"); await layerFonts(); await document.fonts.ready;
-  for (const m of caps.media) await enlist(m);
+  // Projects from before there were several have no list of their own recordings, so they show all of them.
+  const saved = caps.project, used = saved && new Set(JSON.stringify([saved.segs, saved.layers, saved.shorts]).match(/"(m|media)":"\w+"/g)?.map(x => x.split('"')[3]));
+  projectId = saved?.id || null; if (saved?.bin) bin = new Set(saved.bin); else caps.media.forEach(m => bin.add(m.id));
+  for (const m of caps.media) if (bin.has(m.id) || used?.has(m.id)) await enlist(m);
   if (caps.project) { $("name").value = caps.project.name; segs = caps.project.segs.filter(s => media[s.m]); layers = caps.project.layers || []; subs = caps.project.subs || subs; ideas = caps.project.ideas || []; shorts = (caps.project.shorts || []).map(x => ({ ...x, segs: x.segs.filter(s => media[s.m]) })).filter(x => x.segs.length); }
   const hello = say(caps.claude ? "Tell me what to change. Simple edits happen on your computer. I ask Claude only when judgment is needed, and nothing changes until you apply it." : "Simple edits work now. For edits that need judgment, connect your Claude account. The rest of the editor works without it."); if (!caps.claude) offerClaude(hello);
-  drawBin(); layout(localStorage.layout || "classic"); seek(0);
+  drawBin(); layout(localStorage.layout || "classic"); seek(0); showSaved("Saved"); if (!segs.length) offerProjects();
 }

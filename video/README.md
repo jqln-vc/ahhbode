@@ -24,11 +24,11 @@ Closing the window ends the editor, after a running export. The project saves it
 
 | Folder | Content |
 | --- | --- |
-| `data` | The project, previews, speech models, Claude Code with its sign-in, and `log.txt` for finding problems |
+| `data` | The projects, previews, speech models, Claude Code with its sign-in, and `log.txt` for finding problems |
 | `Finished videos` | Exported films and thumbnails |
 | `tools`, `.venv` | Python, FFmpeg, and packages |
 
-Git ignores all of these, so an update does not touch them. **To remove the editor, close it and delete the whole folder that was cloned.** That also deletes the project and the finished videos, so first copy the videos you want to keep. Recordings are only read where they are, and are never deleted.
+Git ignores all of these, so an update does not touch them. **To remove the editor, close it and delete the whole folder that was cloned.** That also deletes the projects and the finished videos, so first copy the videos you want to keep. Recordings are only read where they are, and are never deleted.
 
 The [README of the repository](../README.md) says what happens when only `video` is deleted.
 
@@ -37,6 +37,18 @@ Three things are outside the folder, because they belong to other programs: Git 
 ## Changes by the person's own Claude
 
 In the Claude tab, "Change the editor itself" lets their Claude change a copy of the editor. The copy is opened in a hidden window and must export a small film before it can be used. Every version stays in a list, and the files from GitHub are never touched, so `update.bat` keeps working. After an update, Claude can repeat the changes on the new version. Claude gets no tool that runs programs, and only sees that copy.
+
+## Projects
+
+"Projects" at the top starts, opens, copies, and removes projects. Each has its own film, layers, shorts, and recordings. Everything saves itself after each change, and "Saved" next to the name shows it; Ctrl+S saves at once. Projects are small files in `data/projects`, and the open one is also in `data/project.json`, where earlier versions look for it. A project holds only the edits. Recordings are never changed, and every export is a new file.
+
+## Finding what is in the film
+
+The "Layers" tab lists everything over the video and every clip with its adjustments. Click one to go to it. The switch hides a layer without deleting it, in the preview and in the export. A click on a card under "Clips" shows that recording in the film; the plus on the card adds it again at the end.
+
+Drag over the clips on the timeline to select a part, then cut it out, keep only it, play it, or make a short. Its edges can be dragged. Click a clip to select all of it; a selected clip can be moved and trimmed. Drag along the time ruler to move the playhead.
+
+"Compare" under the preview shows the picture as it was filmed, without color, layers, and captions, while it is held or until the next click. It appears once something was changed. The speaker button and its slider change only how loud the editor plays. The sound of the film is under "Adjust".
 
 ## Opening recordings
 
@@ -70,11 +82,14 @@ Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the
 | Space | Play or pause |
 | Ctrl+B | Split at the playhead |
 | Q, W | Delete left or right of the playhead |
+| I, O | Start or end the selected part at the playhead |
+| M, F | Mute while you watch, full screen |
+| V | Switch the selected layer off or on |
 | Delete | Delete the selected clip, time range, or words |
 | Left, Right | One frame; with Shift, one second |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+plus, Ctrl+minus | Zoom the timeline |
-| Ctrl+I, Ctrl+E | Add a video, export |
+| Ctrl+I, Ctrl+E, Ctrl+S | Add a video, export, save now |
 
 CapCut's list: https://www.capcut.com/resource/capcut-desktop-tutorial
 
@@ -104,7 +119,7 @@ The "Looks" tab can put a title behind the speaker, leave color only on them, cu
 
 ## Shorts
 
-Drag along the time ruler or select words in the transcript, then press "Make short". The short opens as a small vertical video with captions, and every tool works on it. "Full video" goes back. The frame holds still while the speaker sits and follows when they walk. "Position" moves it by hand, and "App buttons" shows what TikTok covers. The "Shorts" tab exports several at once, at 1080 x 1920. None of this uses tokens.
+Drag over the clips on the timeline or select words in the transcript, then press "Make short". The short opens as a small vertical video with captions, and every tool works on it. "Full video" goes back. The frame holds still while the speaker sits and follows when they walk. "Position" moves it by hand, and "App buttons" shows what TikTok covers. The "Shorts" tab exports several at once, at 1080 x 1920. None of this uses tokens.
 
 "Find shorts" lets Claude choose up to ten moments and write their titles. The editor first picks about 20 likely passages by itself: strong openings, lively speech, few fillers. Claude gets those in full and only the opening words of the rest. For a 52-minute Ukrainian transcript that came to about 8,000 tokens, against 17,000 for every word (both estimated). "Read every word" sends it all. The answer is kept in the project, and long pauses are cut from each short.
 
@@ -124,7 +139,8 @@ The first transcription offers to download a Whisper model. English and Portugue
 
 | File | Purpose |
 | --- | --- |
-| `server.py` | Serves the page and saves the project, on this computer only |
+| `server.py` | Serves the page, on this computer only |
+| `projects.py` | Saves the projects |
 | `engine.py` | FFmpeg and Whisper work |
 | `overlays.py` | Draws captions, text, pictures, drawings, a second video, and zooms into an export, and mixes music |
 | `looks.py` | Finds the speaker and draws the looks around them |

@@ -66,7 +66,7 @@ function closeShort(quiet) {
 /** What is saved. Undo steps are not. */
 function projectNow() {
   keepTimeline(); const main = short ? film : { segs, layers, subs };
-  return { name: $("name").value, segs: main.segs, layers: main.layers, subs: main.subs, ideas, shorts: shorts.map(({ undo, redo, ...kept }) => kept) };
+  return { id: projectId, name: $("name").value, bin: [...bin], segs: main.segs, layers: main.layers, subs: main.subs, ideas, shorts: shorts.map(({ undo, redo, ...kept }) => kept) };
 }
 
 /* ---------- making one ---------- */
@@ -83,7 +83,7 @@ function makeShort(parts, title) {
 $("short").onclick = () => {
   const words = wordSpans(), one = segs.find(s => s.id === selected), parts = words.length ? words : range ? spansOf(...range) : one && segs.length > 1 ? [{ seg: one.id, from: one.in, to: one.out }] : [];
   const long = parts.reduce((t, p) => t + p.to - p.from, 0);
-  if (!parts.length) { if (document.body.dataset.layout !== "focus") openTab("shorts"); return toast("First drag along the time ruler, or select words in the transcript."); }
+  if (!parts.length) { if (document.body.dataset.layout !== "focus") openTab("shorts"); return toast("First drag over the clips on the timeline, or select words in the transcript."); }
   if (long > SHORT_LIMIT) return toast(`That is ${clock(long)}. A short can be up to 3 minutes, so select less.`);
   const x = makeShort(parts); getSelection().removeAllRanges(); if (!x) return toast("That part is too small.");
   if (document.body.dataset.layout !== "focus") openTab("shorts"); openShort(x);
@@ -202,7 +202,7 @@ function drawShorts() {
     return el("div", { className: "shortcard" + (short === x ? " on" : "") }, take, open, drop);
   });
   const ready = shorts.filter(x => x.take !== false), go = el("button", { className: "primary", textContent: ready.length === 1 ? "Export 1 short" : `Export ${ready.length} shorts`, disabled: !ready.length }); go.onclick = () => exportShorts(ready);
-  $("shorts").replaceChildren(...finder(), ...(shorts.length ? [...cards, go] : [el("p", { className: "empty", textContent: "To make one yourself, drag along the time ruler or select words in the transcript, then press Make short. That uses no tokens." })]));
+  $("shorts").replaceChildren(...finder(), ...(shorts.length ? [...cards, go] : [el("p", { className: "empty", textContent: "To make one yourself, drag over the clips on the timeline or select words in the transcript, then press Make short. That uses no tokens." })]));
 }
 function dropShort(x) {
   dialog("Remove this short?", `"${x.title}" will be removed from the project. The recording is not changed.`, null, el("button", { className: "discard", textContent: "Keep it", onclick: () => $("dialog").close() }),
