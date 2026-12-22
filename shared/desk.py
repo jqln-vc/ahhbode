@@ -3,7 +3,7 @@
     tools\\python\\pythonw.exe shared\\desk.py image
 
 What an app has in its folder:
-- app.json: name, one line about it, and a port of its own.
+- app.json: name, one line about it, a port of its own, and its place on the start page (1 is the first, without it the last).
 - server.py: a class `Handler` for the page and its addresses. Importing the file starts nothing. Optional functions:
   `begin()` runs before the window opens, and `busy()` is true while closing has to wait.
 - requirements.txt, when it needs packages, and icon.ico.
@@ -43,6 +43,7 @@ class App:
         self.folder, self.key = folder, folder.name
         facts = json.loads((folder / "app.json").read_text(encoding="utf-8"))
         self.name, self.about, self.port = facts["name"], facts["about"], facts["port"]
+        self.place = int(facts.get("place", 99))
         self.script = folder / facts["start"] if "start" in facts else None
         self.data, self.icon = folder / "data", folder / facts.get("icon", "icon.ico")
         # A moved folder gets another ID, so its window does not join a pin that no longer works.
@@ -69,14 +70,14 @@ class App:
 
 
 def apps():
-    """All apps but the start page, in the order of their ports. A broken app.json hides only its own app."""
+    """All apps but the start page, in the order of "place" in app.json. A broken app.json hides only its own app."""
     found = []
     for facts in TOP.glob("*/app.json"):
         try:
             found.append(App(facts.parent))
         except (OSError, ValueError, KeyError) as error:
             print("Left out:", facts, error)
-    return sorted((a for a in found if a.key != "home"), key=lambda a: a.port)
+    return sorted((a for a in found if a.key != "home"), key=lambda a: (a.place, a.port))
 
 
 def outside():

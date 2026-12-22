@@ -1,5 +1,6 @@
 {
   "name": "Ahhbode Image",
   "about": "Photos and layers, also from Photoshop files",
-  "port": 8430
+  "port": 8430,
+  "place": 1
 }

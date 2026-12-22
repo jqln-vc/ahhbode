@@ -1,5 +1,6 @@
 {
   "name": "Ahhbode Vector",
   "about": "Draw, lay out pages, and prepare them for print",
-  "port": 8440
+  "port": 8440,
+  "place": 2
 }
