@@ -38,14 +38,13 @@ h1{font:400 34px/1.1 Comfortaa,sans-serif;margin:4px 0 0}
 "use strict";
 const NEWEST = { looking: "Looking for a new version.", new: "The newest version is here.", same: "You have the newest version.",
   none: "GitHub did not answer, so everything opens as it is.", open: "Close all apps before the next start to get a new version." };
-const $ = id => document.getElementById(id), buttons = {};
-let chosen = "";
+const $ = id => document.getElementById(id), buttons = {}, before = {};
 
 function make(app) {
   const button = document.createElement("button");
   button.innerHTML = `<picture><source media="(prefers-color-scheme:dark)"><img alt=""></picture><b></b><span></span><em></em>`;
   button.querySelector("source").srcset = `logo/${app.key}-dark`; button.querySelector("img").src = `logo/${app.key}`;
-  button.onclick = async () => { chosen = app.key; await fetch("open/" + app.key, { method: "POST" }); look(); };
+  button.onclick = async () => { await fetch("open/" + app.key, { method: "POST" }); look(); };
   $("apps").append(button);
   return button;
 }
@@ -56,7 +55,7 @@ function show(now) {
     const button = buttons[app.key] ||= make(app), words = !app.built ? "Coming soon" : app.state === "opening" ? (now.newest === "looking" ? "Getting the newest version" : "Opening") : app.state === "open" ? "" : app.state;
     button.disabled = !app.built || app.state === "opening";
     for (const [tag, text] of [["b", app.name], ["span", app.about], ["em", words]]) if (button.querySelector(tag).textContent !== text) button.querySelector(tag).textContent = text;
-    if (app.key === chosen && app.state === "open") window.close();  // the app's own window has opened
+    before[app.key] ??= app.state; if (app.state === "open" && before[app.key] !== "open") window.close();  // the app's own window has opened
   }
 }
 async function look() { try { show(await (await fetch("apps")).json()); } catch { window.close(); } }
