@@ -1,0 +1,26 @@
+# Clones the repository, with the video editor, on a clean Windows machine, uses it the way a person would, and deletes the folder.
+name: windows
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [video/**, "*.bat", .github/workflows/windows.yml]
+permissions:
+  contents: read
+jobs:
+  video:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install --quiet pillow
+      - run: python -X utf8 video/tests/try_folder.py
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pictures
+          path: video/build/pictures

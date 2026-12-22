@@ -1,17 +1,10 @@
-# Working on this editor
+# Working in this repository
 
-- Run: `python server.py` (`--no-browser` to skip opening it). Test: `python -m unittest discover tests`. Needs FFmpeg.
-- Python standard library, FFmpeg, and plain HTML, CSS, and JavaScript. No build step: a pull and a restart must be enough on Windows.
-- Main goal: spend as few Claude tokens as possible. Do work locally first, send transcript text instead of video, and accept only the listed edit operations back. All Claude code stays in `claude_link.py`.
-- The preview (`colorMatrix` in `web/app.js`) and the export (`color_matrix` in `engine.py`) must give the same colors. Change both together.
-- What lies over the video is drawn twice: `web/layers.js` for the preview and `overlays.py` for the export. Change both together. Places are fractions of the frame, so any output size works.
-- Looks around the speaker are drawn only in `looks.py`. The preview plays a small clip from it, so there is no second version to keep equal. What moves in a look depends only on the frame number.
-- The vertical frame of a short is placed twice: `placeAt` in `web/shorts.js` for the preview and `crop_filter` in `engine.py` for the export. Change both together.
-- Files a feature downloads go through `models.py`, which asks the person first.
-- Long work runs in the background with progress. Opening an hour-long recording must stay almost immediate.
-- Graphics card code always needs a processor fallback.
-- Recordings are used where they are. Never copy, move, or change them, and never commit media.
-- Look: burgundy, moss green, terracotta, and deep blue lead; glass, leather, and curves; dark and light themes; neutral grey around the preview. Colors are variables at the top of `web/style.css`.
-- Interface text: short, plain sentences, no emoji, no em dashes.
-- New Python packages go in `requirements.txt`, which `update.bat` installs.
-- The installer packages every tracked file and everything in `requirements.txt`. Write files only under `extras.DATA`, because the program folder may be read-only. Do not use tkinter or start a visible terminal. Downloads need a question and a progress bar first. List new bundled programs in `packaging/THIRD_PARTY.txt`.
+One folder per app: `video` (in use), `vector` and `image` (planned, only a README so far). Work inside the folder of the app that was asked about, and read its own `CLAUDE.md` first.
+
+- Each app stands alone: its own start, packages, tests, saved work, and `.gitignore`. An app never reads or writes another app's folder. Share code only when a second app really needs it, in a folder agreed on first.
+- At the top are only the README, this file, `start.bat` and `update.bat` (they open the video editor), and `.github`, because GitHub reads workflows only there. A workflow runs only for its own app's folder.
+- Nothing may depend on the name of the repository or of its folder. The shared name is not chosen yet.
+- `main` must always work: a pull and a restart must be enough on Windows.
+- Projects and downloads of earlier versions must survive every update.
+- Interface text: short, plain sentences, no emoji, no em dashes. Never commit recordings, projects, or sign-ins.

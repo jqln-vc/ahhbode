@@ -1,6 +1,3 @@
 @echo off
-cd /d "%~dp0"
-set "RUN=python"
-where py >nul 2>nul && set "RUN=py"
-%RUN% server.py
-pause
+rem Opens the video editor. Each app also has its own start.bat in its folder.
+call "%~dp0video\start.bat"

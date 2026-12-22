@@ -29,6 +29,7 @@ import shorts
 import stock
 import thumbs
 import translate
+import tweak
 
 ROOT = Path(__file__).resolve().parent
 WEB, DATA = ROOT / "web", extras.DATA
@@ -53,6 +54,11 @@ def load_media():
     found = {}
     for meta in DATA.glob("media/*/meta.json"):
         item = json.loads(meta.read_text(encoding="utf-8"))
+        if "hdr" not in item and item.get("path") and Path(item["path"]).is_file():  # opened with an older version, which looked at less
+            try:
+                item.update(engine.probe(item["path"]))
+            except (RuntimeError, OSError, LookupError, ValueError):
+                pass  # it stays as it was
         found[item["id"]] = item
     return found
 
@@ -128,7 +134,7 @@ def start_steps(item):
     def pictures(report):
         full = max(4, min(120, round(item["duration"] / 2)))
         for count in sorted({min(12, full), full}):  # a quick rough strip, then the full one
-            engine.thumbnails(source, item["duration"], folder / f"thumbs{count}.jpg", count)
+            engine.thumbnails(item, source, folder / f"thumbs{count}.jpg", count)
             item["thumbs"], item["strip"] = count, f"thumbs{count}.jpg"
 
     def sound(report):
@@ -318,7 +324,7 @@ def clean_layers(raw):
                  "move": x["move"] if x["move"] in ("fade", "rise", "slide") else "none"}
         if x["kind"] == "video":
             item = MEDIA[x["media"]]
-            layer.update(source=source_of(item), matrix=item["matrix"], audio=item["audio"], src=number(x["src"], 0, item["duration"]),
+            layer.update(source=source_of(item), **{k: item.get(k) for k in engine.TRAITS}, audio=item["audio"], src=number(x["src"], 0, item["duration"]),
                          volume=number(x["volume"], 0, 200), speaker=clean_box(x["speaker"]) if x.get("speaker") else None)
         elif x["kind"] == "picture" and x.get("clip"):  # a living photo
             layer.update(kind="video", source=asset_path(x["clip"]), matrix="bt709", audio=False, src=0, volume=0, speaker=None, loop=living.SECONDS)
@@ -465,27 +471,30 @@ def clean_name(name, otherwise):
 
 
 def export_job(body):
+    kind = body.get("kind") if body.get("kind") in engine.FORMATS else "mp4"
     segments = clean_segments(body["segments"])
     layers, captions = clean_layers(body.get("layers") or []), clean_captions(body.get("captions"))
     if any(x["kind"] == "look" for x in layers):
         looks.ready()
-    name = clean_name(body.get("name", ""), "video") + ".mp4"
     size = shorts.TALL if body.get("tall") else None
+    scaled = body.get("frame") and tuple(int(number(body["frame"][side], 64, 8192)) // 2 * 2 for side in ("w", "h"))
+    kept = (f" {min(scaled)}p" if scaled and kind != "sound" else "") + (" H.265" if kind == "small" else "")  # so one kind does not replace another
+    name = clean_name(body.get("name", ""), "video") + kept + engine.FORMATS[kind][0]
 
     def work(progress):
         EXPORTS.mkdir(parents=True, exist_ok=True)
         media = {k: dict(v, source=source_of(v)) for k, v in MEDIA.items()}
         with tempfile.TemporaryDirectory(dir=DATA) as folder:
-            engine.export(segments, media, Path(folder), EXPORTS / name, progress, layers, captions, size)
+            engine.export(segments, media, Path(folder), EXPORTS / name, progress, layers, captions, size, kind, scaled)
         return {"name": name, "path": str(EXPORTS / name)}
-    return dict(start_job(work), device=engine.CARDS[engine.encoder()])
+    return dict(start_job(work), device=engine.device(kind))
 
 
 def analyze(body):
     item = MEDIA[body["media"]]
     source, kind = source_of(item), body["kind"]
     if kind == "balance":
-        return engine.white_balance(source, item["duration"])
+        return engine.white_balance(item, source)
     if not item["audio"]:
         return {"silence": []} if kind == "silence" else {"volume": 100}
     if kind == "silence":
@@ -547,7 +556,7 @@ def still_job(body):
     """One moment in high quality, and the person cut out of it if the design needs that."""
     item, at, cut = MEDIA[body["media"]], number(body["at"], 0, 1e6), bool(body.get("cut"))
     if cut and not faces.available():
-        raise RuntimeError("Cutting out people needs a part that is not installed. Run update.bat once, or use the plain picture.")
+        raise RuntimeError("Cutting out people needs a part that is not installed. Open the editor with start.bat once, or use the plain picture.")
     if cut:
         models.require("person")
     color = {k: number(body.get("color", {}).get(k) or 0, -100, 100) for k in ("brightness", "contrast", "saturation", "temperature", "tint")}
@@ -565,7 +574,7 @@ def still_job(body):
 def chat(body):
     image = None
     if body.get("shots"):
-        shots = [(source_of(MEDIA[s["m"]]), float(s["at"])) for s in body["shots"][:9]]
+        shots = [(MEDIA[s["m"]], source_of(MEDIA[s["m"]]), float(s["at"])) for s in body["shots"][:9]]
         with tempfile.TemporaryDirectory() as folder:
             image = engine.contact_sheet(shots, Path(folder) / "sheet.jpg")
     try:
@@ -659,7 +668,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({
                 "media": [public(m) for m in sorted(MEDIA.values(), key=lambda m: m["added"])],
                 "project": json.loads(project.read_text(encoding="utf-8")) if project.exists() else None,
-                "claude": claude_link.available(), "whisper": importlib.util.find_spec("faster_whisper") is not None})
+                "inside": EXPORTS.name == "Finished videos", "claude": claude_link.available(), "whisper": importlib.util.find_spec("faster_whisper") is not None})
         if path.startswith("/api/job/"):
             job = JOBS.get(path.rsplit("/", 1)[1])
             return self.reply(job or {"error": "Not found"}, 200 if job else 404)
@@ -669,7 +678,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/frame":
             item = MEDIA.get(query.get("m", [""])[0])
             try:
-                return self.send_bytes(engine.frame(source_of(item), max(0.0, float(query["at"][0]))), "image/jpeg")
+                return self.send_bytes(engine.frame(item, source_of(item), max(0.0, float(query["at"][0]))), "image/jpeg")
             except Exception:
                 return self.reply({"error": "Not found"}, 404)
         if path == "/api/voice":
@@ -771,7 +780,7 @@ class Handler(BaseHTTPRequestHandler):
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
                       "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face, "/api/living": living_job, "/api/music": music_job, "/api/draw": draw,
                       "/api/follow": follow_job, "/api/shorts": find_shorts, "/api/moments": moments_job, "/api/still": still_job,
-                      "/api/speech": speech, "/api/claude": claude_setup, "/api/show": lambda body: SHOW[-1]()}
+                      "/api/speech": speech, "/api/claude": claude_setup, "/api/tweak": tweak.handle, "/api/show": lambda body: SHOW[-1]()}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:
@@ -797,7 +806,7 @@ def start(port=PORT):
     server = Server(("127.0.0.1", port), Handler)
 
     def look():  # before it is needed, and visible in this window
-        print(f"Previews and exports use the {engine.CARDS[engine.encoder()]}. "
+        print(f"Previews and exports use the {engine.device()}. "
               f"Transcription uses the {'NVIDIA graphics card' if engine.whisper_card() else 'processor'}.", flush=True)
     threading.Thread(target=look, daemon=True).start()
     for item in list(MEDIA.values()):

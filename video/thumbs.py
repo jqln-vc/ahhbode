@@ -15,7 +15,7 @@ def rgb(source, info, at, width):
     width = min(width, info["width"]) // 2 * 2
     height = max(2, round(info["height"] * width / info["width"] / 2) * 2)
     raw = engine.run(["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{at:.3f}", "-i", source, "-an", "-frames:v", "1",
-                      "-vf", f"scale={width}:{height}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+                      "-vf", f"{engine.ordinary(info, (width, height))}scale={width}:{height}:in_color_matrix={info.get('matrix', 'auto')}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], cwd=engine.table_folder(info))
     return np.frombuffer(raw, np.uint8).reshape(height, width, 3) if len(raw) == width * height * 3 else None
 
 
