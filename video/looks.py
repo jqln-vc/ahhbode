@@ -150,7 +150,7 @@ class Painter:
         self.unit, self.hue = min(size) / 1080, _hue(spec["color"])
         rough = numpy.random.default_rng(3).normal(0, 1, (4, self.h // 2 + 1, self.w // 2 + 1)).astype("float32")
         self.grain = [cv2.resize(g, size) for g in rough] if spec["style"] == "paper" else []
-        self.words = cv2.imread(str(spec["words"]), cv2.IMREAD_UNCHANGED) if spec.get("words") else None
+        self.words = cv2.imdecode(numpy.fromfile(str(spec["words"]), "uint8"), cv2.IMREAD_UNCHANGED) if spec.get("words") else None  # `imread` fails on some Windows paths
         if self.words is not None:
             self.words = cv2.cvtColor(cv2.resize(self.words, (max(2, round(spec["wide"] * self.w)), max(2, round(spec["high"] * self.h))), interpolation=cv2.INTER_AREA), cv2.COLOR_BGRA2RGBA)
         if spec["style"] == "paper":
