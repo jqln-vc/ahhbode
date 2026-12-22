@@ -3,17 +3,18 @@
 
 let tool = "select", snap = true, pen = null, work = null, lastPoint = [0, 0];
 /** How new shapes look. Follows the last color that was chosen. */
-const style = { fill: { rgb: "#6e1a2d" }, stroke: null, width: 2, cap: "round", join: "round" };
+const style = { fill: { rgb: "#ffffff" }, stroke: { rgb: "#000000" }, width: 1, cap: "butt", join: "miter" };
 const shapeSet = { sides: 5, inner: .45, smooth: 40 };
-const lineStyle = () => ({ fill: null, stroke: style.stroke || style.fill || { rgb: "#000000" }, width: style.width, cap: style.cap, join: style.join, miter: 10, opacity: 1 });
+const lineStyle = () => ({ fill: null, stroke: style.stroke || (style.fill && !style.fill.kind ? style.fill : { rgb: "#000000" }), width: style.width, cap: style.cap, join: style.join, miter: 10, opacity: 1 });
 const fullStyle = () => ({ fill: style.fill || (style.stroke ? null : { rgb: "#000000" }), stroke: style.stroke, width: style.width, cap: style.cap, join: style.join, miter: 10, opacity: 1 });
 
+/** The selection tool used last. Holding Ctrl brings it back for a moment. */
+let lastPick = "select";
 function setTool(name) {
   if (name !== "pen") pen = null;
-  if (!["points", "pen"].includes(name)) points.clear();
+  if (!POINT_TOOLS.includes(name)) points.clear(); if (name !== tool) pivot = null; if (name === "select" || name === "points") lastPick = name;
   stopTyping(); extra = null; guides = []; tool = name;
-  if (name === "points" || name === "pen") { const only = [...sel].flatMap(id => [...walk([find(id).node])].filter(n => n.type === "path").map(n => n.id)); if (only.length && only.length < 60) { sel.clear(); only.forEach(id => sel.add(id)); } }
-  for (const b of document.querySelectorAll("button[data-tool]")) b.setAttribute("aria-pressed", b.dataset.tool === name);
+  if (POINT_TOOLS.includes(name)) { const only = [...sel].flatMap(id => [...walk([find(id).node])].filter(n => n.type === "path").map(n => n.id)); if (only.length && only.length < 60) { sel.clear(); only.forEach(id => sel.add(id)); } }
   $("canvas").dataset.tool = name; draw();
 }
 
@@ -56,6 +57,7 @@ let marks = { x: [], y: [] };
 function collectMarks(skip = new Set()) {
   const xs = [], ys = [], add = b => { if (b) { xs.push(b[0], (b[0] + b[2]) / 2, b[2]); ys.push(b[1], (b[1] + b[3]) / 2, b[3]); } };
   for (const b of doc.artboards) { add(boardBox(b)); if (showLines) for (const [x, w] of columnsOf(b)) { xs.push(x, x + w); ys.push(b.y + b.margin, b.y + b.h - b.margin); } }
+  if (guidesShown) for (const [way, v] of doc.guides || []) (way === "x" ? xs : ys).push(v);
   for (const l of doc.layers) if (l.visible !== false) for (const n of l.children.slice(-400)) if (!skip.has(n.id) && n.visible !== false) add(boxOf(n));
   marks = { x: xs, y: ys };
 }
@@ -76,10 +78,32 @@ function marquee(from, e, choose) {
 }
 const touches = (a, b) => a && a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 
+/** Rotate, reflect, and scale: a click sets the center, dragging does the work, Alt makes a copy. */
+function byPivot(matrixOf) {
+  return { down(p, e) {
+    if (!sel.size) { const id = hit(e); if (!id) return; choose([meant(id).id]); adoptStyle(); return draw(); }
+    const before = doc, center = middle(), was = [...sel]; let m = null, twin = false;
+    return { move(q, ev) { m = matrixOf(q, p, center, ev); twin = ev.altKey; doc = before; choose(was); doc = transformed(m, twin); if (twin) choose(transformed.twins); draw(); }, up(q, moved) { if (moved && m) { again = { m, copy: twin }; if (pivot && !twin) pivot = center; commit(doc, "", before); } else { pivot = snapPoint(p, e); guides = []; draw(); } } };
+  } };
+}
+/** Cuts a path open. An open path becomes two. */
+function cutPath(n, c) {
+  let shape = n.shape, i = c.t < .02 ? c.i : c.t > .98 ? (c.i + 1) % shape[c.s].p.length : -1; if (i < 0) { shape = splitAt(shape, c); i = c.i + 1; }
+  const { p, closed } = shape[c.s], rest = shape.filter((_, k) => k !== c.s), end = a => [a[0], a[1], a[2], a[3], a[0], a[1]], start = a => [a[0], a[1], a[0], a[1], a[4], a[5]];
+  if (closed) { const line = [...p.slice(i), ...p.slice(0, i)]; commit(patched(new Set([n.id]), x => reshape(x, [{ closed: false, p: [start(line[0]), ...line.slice(1), end(line[0])] }, ...rest]))); choose([n.id]); points.add(`${n.id}:0:0`); return draw(); }
+  if (!i || i === p.length - 1) return note("This is the end of the path."); const twin = { ...n, id: newId(), shape: [{ closed: false, p: [start(p[i]), ...p.slice(i + 1)] }] }; delete twin.rect;
+  commit(withLayers(remap(doc.layers, x => x.id === n.id ? [reshape(x, [{ closed: false, p: [...p.slice(0, i), end(p[i])] }, ...rest]), twin] : x))); choose([twin.id]); draw();
+}
+/** Drag one of the rings in a rectangle: all its corners become round. */
+function rounding([rx, ry]) {
+  const before = doc, id = [...sel][0], { x, y, w, h } = find(id).node.rect;
+  return { move(p) { const d = Math.min(rx ? x + w - p[0] : p[0] - x, ry ? y + h - p[1] : p[1] - y); doc = patched(new Set([id]), n => withCorner(n, d * view.z < 6 ? 0 : d), before); draw(); }, up(p, moved) { if (moved) commit(doc, "", before); } };
+}
 const TOOLS = {
   select: {
     down(p, e) {
-      const grip = e.target.dataset?.grip;
+      const grip = e.target.dataset?.grip, round = e.target.dataset?.round, pulled = e.target.dataset?.guide;
+      if (pulled != null) return pullGuide(doc.guides[pulled][0], +pulled, e); if (round) return rounding(round.split(",").map(Number));
       if (grip) return grip === "turn" ? turning(p) : stretching(p, grip.split(",").map(Number));
       const id = hit(e);
       if (!id) { if (!e.shiftKey) sel.clear(); inside = null; return marquee(p, e, (b, before) => { sel.clear(); before.forEach(i => sel.add(i)); if (b[0] !== b[2]) for (const l of doc.layers) if (!l.locked && l.visible !== false) for (const n of l.children) if (!n.locked && n.visible !== false && touches(boxOf(n), b)) sel.add(n.id); }); }
@@ -90,11 +114,12 @@ const TOOLS = {
       adoptStyle(); draw();
       return moving(p, e.altKey);
     },
-    twice(p, e) { const id = hit(e); if (!id) return; const what = meant(id); if (what.type === "text") return startTyping(what.id); if (what.children) { inside = what.id; sel.clear(); sel.add(meant(id).id); draw(); } else if (what.type === "path") setTool("points"); },
+    twice(p, e) { const id = hit(e); if (!id) return; const what = meant(id); if (what.type === "text") { setTool("text"); return startTyping(what.id, p); } if (what.children) { inside = what.id; sel.clear(); sel.add(meant(id).id); draw(); } else if (what.type === "path") setTool("points"); },
   },
   points: {
     down(p, e) {
-      const h = e.target.dataset?.handle, a = e.target.dataset?.point;
+      const h = e.target.dataset?.handle, a = e.target.dataset?.point, round = e.target.dataset?.round, pulled = e.target.dataset?.guide;
+      if (pulled != null) return pullGuide(doc.guides[pulled][0], +pulled, e); if (round) return rounding(round.split(",").map(Number));
       if (h) return bending(h, e.altKey);
       if (a) { if (e.shiftKey && points.has(a)) { points.delete(a); return drawOver(); } if (!points.has(a) && !e.shiftKey) points.clear(); points.add(a); draw(); return movingPoints(p); }
       const id = hit(e), node = id && find(id).node;
@@ -111,7 +136,7 @@ const TOOLS = {
     },
     twice(p, e) {
       const a = e.target.dataset?.point; if (a) { points.clear(); points.add(a); return toggleSmooth(); }
-      const id = hit(e), node = id && find(id).node; if (node?.type === "text") return startTyping(id); if (node?.type !== "path") return;
+      const id = hit(e), node = id && find(id).node; if (node?.type === "text") { setTool("text"); return startTyping(id, p); } if (node?.type !== "path") return;
       const c = closest(node.shape, p); if (c.d * view.z > 9) return;
       points.clear(); points.add(`${id}:${c.s}:${c.i + 1}`); commit(patched(new Set([id]), n => reshape(n, splitAt(n.shape, c))));
     },
@@ -156,8 +181,11 @@ const TOOLS = {
     },
   },
   text: {
+    twice(p) { if (typing) wordAt(letterAt(p)); },
     down(p, e) {
-      const id = hit(e); if (id && find(id).node.type === "text") { sel.clear(); sel.add(id); draw(); startTyping(id); return; }
+      const id = hit(e); if (id && find(id).node.type === "text") { sel.clear(); sel.add(id); draw();
+        if (typing === id) { const a = letterAt(p); $("typing").focus(); markLetters(a, a); return { move(q) { markLetters(a, letterAt(q)); } }; }
+        startTyping(id, p); return; }
       if (typing) return stopTyping();
       collectMarks(); const from = snapPoint(p, e);
       return { move(q) { const b = [Math.min(from[0], q[0]), Math.min(from[1], q[1]), Math.max(from[0], q[0]), Math.max(from[1], q[1])]; extra = () => [outline(boxShape(b, ONE), "marquee")]; drawOver(); },
@@ -176,6 +204,24 @@ const TOOLS = {
     down(p, e) { const id = hit(e), n = id && find(id).node; if (!n || n.type === "image") return; const look = { fill: n.fill, stroke: n.stroke, width: n.width || 1, cap: n.cap, join: n.join, dash: n.dash };
       Object.assign(style, { fill: n.fill, stroke: n.stroke, width: n.width || style.width }); if (sel.size) restyle(look); else draw(); },
   },
+  addpoint: { down(p, e) { for (const n of picked()) if (n.type === "path") { const c = closest(n.shape, p); if (c.d * view.z < 8) { points.clear(); points.add(`${n.id}:${c.s}:${c.i + 1}`); return commit(patched(new Set([n.id]), x => reshape(x, splitAt(x.shape, c)))); } } const id = hit(e), n = id && find(id).node; if (n?.type === "path") { choose([id]); adoptStyle(); draw(); } } },
+  delpoint: { down(p, e) { const a = e.target.dataset?.point; if (a) return removePoints(new Set([a])); const id = hit(e), n = id && find(id).node; if (n?.type === "path") { choose([id]); adoptStyle(); draw(); } } },
+  convert: {
+    down(p, e) {
+      const h = e.target.dataset?.handle, a = e.target.dataset?.point; if (h) return bending(h, true);
+      if (!a) { const id = hit(e), n = id && find(id).node; if (n?.type === "path") { choose([id]); adoptStyle(); draw(); } return; }
+      const [id, s, i] = a.split(":"); points.clear(); points.add(a); commit(editPoints(q => corner(q[0], q[1]))); return pulling(id, +s, +i);
+    },
+  },
+  scissors: {
+    down(p, e) {
+      const id = hit(e), nodes = [...(id && find(id).node.type === "path" ? [find(id).node] : []), ...picked().filter(n => n.type === "path")];
+      for (const n of nodes) { const c = closest(n.shape, p); if (c.d * view.z < 8) return cutPath(n, c); } if (nodes[0] && !sel.has(nodes[0].id)) { choose([nodes[0].id]); return draw(); } note("Click on the line of a path.");
+    },
+  },
+  rotate: byPivot((p, from, [x, y], e) => { let a = Math.atan2(p[1] - y, p[0] - x) - Math.atan2(from[1] - y, from[0] - x); if (e.shiftKey) a = Math.round(a / (Math.PI / 4)) * Math.PI / 4; return around(turn(a), x, y); }),
+  reflect: byPivot((p, from, [x, y], e) => { let a = Math.atan2(p[1] - y, p[0] - x); if (e.shiftKey) a = Math.round(a / (Math.PI / 4)) * Math.PI / 4; return around(mirror(a), x, y); }),
+  scale: byPivot((p, from, [x, y], e) => { const part = i => { const a = from[i] - [x, y][i], v = Math.abs(a) * view.z < 4 ? 1 : (p[i] - [x, y][i]) / a; return Math.abs(v) < .002 ? .002 : v; }; let [sx, sy] = [part(0), part(1)]; if (e.shiftKey) sx = sy = Math.abs(sx) > Math.abs(sy) ? sx : sy; return around([sx, 0, 0, sy, 0, 0], x, y); }),
   page: {
     down(p, e) {
       const grip = e.target.dataset?.page?.split(",").map(Number), before = doc;
@@ -193,13 +239,19 @@ const dragShape = make => ({ down(p, e) {
   const build = (a, b, ev) => { let w = b[0] - a[0], h = b[1] - a[1]; if (ev?.shiftKey) { const s = Math.max(Math.abs(w), Math.abs(h)); w = s * (Math.sign(w) || 1); h = s * (Math.sign(h) || 1); } let x = a[0], y = a[1]; if (ev?.altKey) { x -= w; y -= h; w *= 2; h *= 2; } return make(Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h), a, ev); };
   const show = shape => { doc = before; const node = { id, type: "path", ...(tool === "line" ? lineStyle() : fullStyle()), ...shape }; sel.clear(); sel.add(id); doc = withNew([node]); };
   return { move(q, ev) { q = snapPoint(q, ev); show(tool === "line" ? { shape: [{ closed: false, p: [corner(...from), corner(...(ev.shiftKey ? steady(from, q) : q))] }] } : build(from, q, ev)); some = true; draw(); },
-    up(q, moved) { guides = []; if (!moved && !some) { if (tool === "line") return draw(); show(build(from, [from[0] + 100, from[1] + 100])); } commit(doc, "", before); } };
+    up(q, moved) { guides = []; if (!moved && !some) return shapeDialog(tool, from); commit(doc, "", before); } };
 } });
 TOOLS.rect = dragShape((x, y, w, h) => ({ rect: { x: r3(x), y: r3(y), w: r3(w), h: r3(h), r: 0 }, shape: rectShape(r3(x), r3(y), r3(w), r3(h)) }));
 TOOLS.ellipse = dragShape((x, y, w, h) => ({ shape: ellipseShape(x, y, w, h) }));
-TOOLS.star = dragShape((x, y, w, h) => ({ shape: fitInto(starShape(0, 0, 50, shapeSet.sides, shapeSet.inner), x, y, w, h) }));
+TOOLS.round = dragShape((x, y, w, h) => { const r = r3(Math.min(lastShape.r, w / 2, h / 2)); return { rect: { x: r3(x), y: r3(y), w: r3(w), h: r3(h), r }, shape: rectShape(r3(x), r3(y), r3(w), r3(h), r) }; });
+/** Polygon and star grow from their center and turn with the pointer. */
+const dragStar = { down(p, e) {
+  collectMarks(); const from = snapPoint(p, e), id = newId(), before = doc; guides = []; let some = false, last = null;
+  const show = (q, ev) => { last = [q, ev]; const r = Math.max(Math.hypot(q[0] - from[0], q[1] - from[1]), .1), a = ev.shiftKey ? -Math.PI / 2 : Math.atan2(q[1] - from[1], q[0] - from[0]); doc = before; choose([id]); doc = withNew([{ id, type: "path", ...fullStyle(), shape: starShape(from[0], from[1], r, shapeSet.sides, tool === "star" ? shapeSet.inner : 1, a).map(s => ({ ...s, p: s.p.map(v => v.map(r3)) })) }]); some = true; draw(); };
+  return { move: show, key(k) { if (last && (k === "ArrowUp" || k === "ArrowDown")) { shapeSet.sides = clamp(shapeSet.sides + (k === "ArrowUp" ? 1 : -1), 3, 60); show(...last); } }, up(q, moved) { if (!moved && !some) return shapeDialog(tool, from); commit(doc, "", before); } };
+} };
+TOOLS.polygon = TOOLS.star = dragStar;
 TOOLS.line = dragShape(() => ({}));
-function fitInto(shape, x, y, w, h) { const b = shapeBox(shape); return moveShape(shape, mul(shift(-b[0], -b[1]), [w / (b[2] - b[0]) || 1e-3, 0, 0, h / (b[3] - b[1]) || 1e-3, x, y])); }
 
 /* ---- what dragging does ---- */
 function moving(from, copy) {
@@ -213,6 +265,7 @@ function moving(from, copy) {
     let dx = p[0] - from[0], dy = p[1] - from[1]; guides = [];
     if (!e.ctrlKey) { dx += snapOne("x", [start[0] + dx, (start[0] + start[2]) / 2 + dx, start[2] + dx]); dy += snapOne("y", [start[1] + dy, (start[1] + start[3]) / 2 + dy, start[3] + dy]); }
     doc = patched(ids, n => moveNode(n, shift(r3(dx), r3(dy))), before); draw();
+    again = { m: shift(r3(dx), r3(dy)), copy };
   }, up(p, moved) { guides = []; if (moved) commit(doc, "", origin); else draw(); } };
 }
 function stretching(from, [gx, gy]) {
@@ -225,12 +278,12 @@ function stretching(from, [gx, gy]) {
     let sx = gx === .5 || !w ? 1 : (p[0] - ox) / ((gx === 0 ? b[0] : b[2]) - ox), sy = gy === .5 || !h ? 1 : (p[1] - oy) / ((gy === 0 ? b[1] : b[3]) - oy);
     if (gx !== .5 && gy !== .5 && e.shiftKey !== keepShape) { const s = Math.max(Math.abs(sx), Math.abs(sy)); sx = s * Math.sign(sx || 1); sy = s * Math.sign(sy || 1); }
     if (Math.abs(sx) < .002) sx = .002; if (Math.abs(sy) < .002) sy = .002;
-    const m = around([sx, 0, 0, sy, 0, 0], ox, oy); doc = patched(ids, n => moveNode(n, m), before); draw();
+    const m = around([sx, 0, 0, sy, 0, 0], ox, oy); doc = patched(ids, n => moveNode(n, m), before); again = { m }; draw();
   }, up(p, moved) { guides = []; extra = null; if (frameText) { const w = frameText.next; delete frameText.next; if (w) retype(frameText.id, { wrap: r3(w), ...(gx === 0 ? { m: [...frameText.m.slice(0, 4), p[0], frameText.m[5]] } : !frameText.wrap ? { m: [...frameText.m.slice(0, 4), b[0], frameText.m[5]] } : {}) }); return draw(); } if (moved) commit(doc, "", before); } };
 }
 function turning(from) {
   const before = doc, ids = new Set(sel), b = pickedBox(), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, start = Math.atan2(from[1] - cy, from[0] - cx);
-  return { move(p, e) { let a = Math.atan2(p[1] - cy, p[0] - cx) - start; if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * Math.PI / 12; doc = patched(ids, n => moveNode(n, around(turn(a), cx, cy)), before); draw(); }, up(p, moved) { if (moved) commit(doc, "", before); } };
+  return { move(p, e) { let a = Math.atan2(p[1] - cy, p[0] - cx) - start; if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * Math.PI / 12; const m = around(turn(a), cx, cy); again = { m }; doc = patched(ids, n => moveNode(n, m), before); draw(); }, up(p, moved) { if (moved) commit(doc, "", before); } };
 }
 const pointList = () => [...points].map(k => { const [id, s, i] = k.split(":"); return { id, s: +s, i: +i }; });
 /** Change selected anchors: change(anchor, part, index) gives the new anchor. */
@@ -302,16 +355,17 @@ function startPointer() {
     if (space || e.button === 1 || tool === "hand") { const v = { ...view }; fingers = { pan: true, start, v }; return e.preventDefault(); }
     if (tool === "zoom") { const r = c.getBoundingClientRect(); return zoomTo(view.z * (e.altKey ? .5 : 2), e.clientX - r.left, e.clientY - r.top); }
     if (typing && tool !== "text") stopTyping();
-    fingers = { start, moved: false, act: TOOLS[tool].down?.(toWorld(e), e) };
+    let now = tool; if ((e.ctrlKey || e.metaKey) && !["select", "points"].includes(tool)) { now = lastPick; pen = null; extra = null; } fingers = { start, moved: false, now };
+    const act = TOOLS[now].down?.(toWorld(e), e); if (fingers) fingers.act = act;
   });
   c.addEventListener("pointermove", e => {
     lastPoint = toWorld(e);
     if (fingers?.pan) { view.x = fingers.v.x + e.clientX - fingers.start[0]; view.y = fingers.v.y + e.clientY - fingers.start[1]; placeView(); drawOver(); return moveTyping(); }
     if (fingers) { if (!fingers.moved && Math.hypot(e.clientX - fingers.start[0], e.clientY - fingers.start[1]) < 3) return; fingers.moved = true; return fingers.act?.move?.(lastPoint, e); }
-    TOOLS[tool]?.hover?.(lastPoint, e);
+    if (rulers) markRulers(e); TOOLS[tool]?.hover?.(lastPoint, e);
   });
   const end = e => { const f = fingers; fingers = null; if (f && !f.pan) f.act?.up?.(toWorld(e), f.moved, e); };
   c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
   c.addEventListener("dblclick", e => TOOLS[tool]?.twice?.(toWorld(e), e));
-  c.addEventListener("wheel", e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) { const r = c.getBoundingClientRect(); zoomTo(view.z * Math.exp(-e.deltaY * .0022), e.clientX - r.left, e.clientY - r.top); } else { view.x -= e.shiftKey ? e.deltaY : e.deltaX; view.y -= e.shiftKey ? 0 : e.deltaY; placeView(); drawOver(); moveTyping(); } }, { passive: false });
+  c.addEventListener("wheel", e => { e.preventDefault(); if (e.ctrlKey || e.metaKey || e.altKey) { const r = c.getBoundingClientRect(); zoomTo(view.z * Math.exp(-e.deltaY * .0022), e.clientX - r.left, e.clientY - r.top); } else { view.x -= e.shiftKey ? e.deltaY : e.deltaX; view.y -= e.shiftKey ? 0 : e.deltaY; placeView(); drawOver(); moveTyping(); } }, { passive: false });
 }

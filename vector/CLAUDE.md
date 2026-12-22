@@ -4,6 +4,7 @@ All paths here are inside `vector`. Rules for the whole repository are in `../CL
 
 - Run for development: `python server.py`, then open the address it prints. `../shared/desk.py` opens it for the person.
 - Test: `python -m unittest discover tests`, and `node tests/page.js python` (needs Playwright), which uses the page like a person. Run both after every change.
+- The person knows Adobe Illustrator and wants to feel at home: menus, tool order, names, keys, panels, and dialogs are where Illustrator has them, without the tools the person does not use. Keep it so when something is added. Icons, name, and logo are our own: never copy Adobe artwork.
 - Nodes of a drawing are never changed in place. Every edit makes new ones and goes through `commit`, or undo breaks.
 - What the page shows and what a file holds must be equal. Letters are placed only in Python (`fonts.py`, `inside_text.py`), and the page gets finished outlines. `inkToScreen` in `web/color.js` and `cmyk_to_rgb` in `colors.py` use the same table: change both together.
 - Opening and saving again must not change a file's look. Check with real files, page by page, after changes in `pdf_read.py` or `pdf_write.py`.

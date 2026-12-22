@@ -6,6 +6,7 @@ original parts of opened files.
 import io
 import json
 import re
+import shutil
 import sys
 import threading
 import time
@@ -135,7 +136,7 @@ def draw_text(node):
     if node["font"].get("key") not in fonts.LIST:
         node["font"]["key"] = fonts.find(node["font"].get("name", ""), node["text"])[0]
     out = fonts.draw(node)
-    return {"d": out["d"], "box": out["box"], "parts": out["parts"], "font": {"key": node["font"]["key"], "name": node["font"]["key"].replace("|", " ")}, "lost": lost, "missing": not fonts.covers(node["font"]["key"], node["text"])}
+    return {"d": out["d"], "box": out["box"], "parts": out["parts"], "lines": out["lines"], "font": {"key": node["font"]["key"], "name": node["font"]["key"].replace("|", " ")}, "lost": lost, "missing": not fonts.covers(node["font"]["key"], node["text"])}
 
 
 def letters(data):
@@ -169,6 +170,52 @@ def keep(data):
     key = data.get("key") or new_folder()
     save_drawing(key, data["drawing"])
     return {"key": key}
+
+
+def bring(data):
+    """Objects pasted from another drawing: their pictures, fonts, and unchanged parts of an opened file come along."""
+    import pikepdf
+    target, source, nodes = folder(data["key"]), folder(data["from"]), data["nodes"]
+    if target == source:
+        return {"nodes": nodes}
+    read = lambda place: pikepdf.open(io.BytesIO(raw.read_bytes())) if (raw := place / "originals.pdf").exists() else None
+    old, new, moved = None, None, {}
+
+    def both():
+        nonlocal old, new
+        if new is None:
+            old, new = read(source), read(target) or pikepdf.new()
+            if "/AhhFonts" not in new.Root:
+                new.Root.AhhFonts = new.make_indirect(pikepdf.Dictionary())
+        return old
+
+    def carry(node):
+        name = node.get("src")
+        if name and (source / Path(name).name).is_file():
+            if node.get("original") is not None and both():
+                if name not in moved:
+                    new.pages.append(old.pages[node["original"]])
+                    moved[name] = len(new.pages) - 1
+                node["original"], node["src"] = moved[name], f"original-{moved[name]}.png"
+            if not (target / Path(node["src"]).name).exists():
+                shutil.copyfile(source / Path(name).name, target / Path(node["src"]).name)
+        key = (node.get("font") or {}).get("inside")
+        if key and both() and f"/{key}" in old.Root.AhhFonts:
+            if ("font", key) not in moved:
+                moved["font", key] = f"F{uuid.uuid4().hex[:8]}"
+                new.Root.AhhFonts[f"/{moved['font', key]}"] = new.copy_foreign(old.Root.AhhFonts[f"/{key}"])
+            node["font"]["inside"] = moved["font", key]
+        for child in node.get("children", []):
+            carry(child)
+
+    with LOCK:
+        for node in nodes:
+            carry(node)
+        if moved:
+            raw = io.BytesIO()
+            new.save(raw)
+            write_safely(target / "originals.pdf", raw.getvalue())
+    return {"nodes": nodes}
 
 
 def drawings(_=None):
@@ -258,14 +305,19 @@ def booklet(raw):
 
 
 def finish(data):
-    """Save a finished file in the app's own folder. The page uses this when the browser has no window for saving."""
+    """Save a finished file in the app's own folder. The page uses this when the browser has no window for saving. `again` is the file that this drawing was saved in before."""
     raw, notes = make_file(data)
     FINISHED.mkdir(exist_ok=True)
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", data["drawing"].get("name") or "Untitled").strip(". ")[:80] or "Untitled"
     path, n = FINISHED / f"{name}.{data['format']}", 2
-    while path.exists():
-        path, n = FINISHED / f"{name} {n}.{data['format']}", n + 1
-    path.write_bytes(raw)
+    if data.get("again"):
+        path = FINISHED / Path(str(data["again"])).name
+        if path.suffix != f".{data['format']}":
+            raise ValueError("This file has another format. Use Save As.")
+    else:
+        while path.exists():
+            path, n = FINISHED / f"{name} {n}.{data['format']}", n + 1
+    write_safely(path, raw)
     return {"file": f"{FINISHED.name}/{path.name}", "notes": notes}
 
 
@@ -295,6 +347,11 @@ def combine(data):
     return {"shape": shape_tools.combine(data["way"], data["shapes"])}
 
 
+def outline(data):
+    import shape_tools
+    return {"shape": shape_tools.outline(data["shape"], *(data.get(k) for k in ("width", "cap", "join", "miter", "dash")))}
+
+
 def trace(data):
     import shape_tools
     where = folder(data["key"])
@@ -305,7 +362,7 @@ def trace(data):
     return {"shapes": found, "w": size[0], "h": size[1]}
 
 
-ASK = {"text": draw_text, "letters": letters, "fonts": font_list, "font": nearest_font, "keep": keep, "drawings": drawings, "load": load, "remove": remove, "finish": finish, "combine": combine, "trace": trace}
+ASK = {"text": draw_text, "letters": letters, "fonts": font_list, "font": nearest_font, "keep": keep, "bring": bring, "drawings": drawings, "load": load, "remove": remove, "finish": finish, "combine": combine, "outline": outline, "trace": trace}
 
 
 class Handler(BaseHTTPRequestHandler):

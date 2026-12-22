@@ -17,11 +17,11 @@ function paint() {
   arrange($("art"), doc.layers, seen);
   for (const [id, m] of made) if (!seen.has(id)) { m.item.remove(); dropDefs(id); made.delete(id); }
   $("art").classList.toggle("grey", doc.mode === "grey");
-  drawBoards(); placeView(); drawOver(); drawPanels(); drawPages();
+  drawBoards(); placeView(); drawOver(); drawPanels(); drawFrame();
 }
 function placeView() {
   $("world").setAttribute("transform", `matrix(${view.z} 0 0 ${view.z} ${view.x} ${view.y})`);
-  $("zoom").textContent = Math.round(view.z * 100) + "%";
+  $("zoom").textContent = Math.round(view.z * 100) + " %"; if (current) { drawDocs(); drawRulers(); }
 }
 
 function arrange(parent, nodes, seen) {
@@ -98,19 +98,25 @@ const GRIPS = [[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1], [.5, 1], [0, 1], [0, .5
 function drawOver() {
   const out = [], nodes = picked();
   if (inside && find(inside)) { const b = boxOf(find(inside).node); if (b) out.push(outline(boxShape([b[0] - 6 / view.z, b[1] - 6 / view.z, b[2] + 6 / view.z, b[3] + 6 / view.z], ONE), "inside")); }
-  for (const n of nodes) for (const s of shapesIn(n).slice(0, 300)) out.push(outline(s, "picked"));
-  if (tool === "select" && nodes.length) {
+  if (guidesShown) (doc.guides || []).forEach(([way, v], i) => { const p = toScreen(v, v), at0 = way === "x" ? { x1: p[0], x2: p[0], y1: 0, y2: 9999 } : { x1: 0, x2: 9999, y1: p[1], y2: p[1] }; out.push(svg("line", { ...at0, class: "pulled" })); if (!guidesLocked && ["select", "points"].includes(tool)) out.push(svg("line", { ...at0, class: "pull " + way, "data-guide": i })); });
+  if (edges) for (const n of nodes) { const k = layerColor(n.id); for (const s of shapesIn(n).slice(0, 300)) { const o = outline(s, "picked"); o.style.stroke = k; out.push(o); } }
+  if (edges && (tool === "select" && nodes.length)) {
     const b = pickedBox();
-    if (b) {
+    if (b && !boundingBox) {} else if (b) {
       const [x0, y0] = toScreen(b[0], b[1]), [x1, y1] = toScreen(b[2], b[3]), small = Math.max(x1 - x0, y1 - y0) < 26, room = [x1 - x0 > 34, y1 - y0 > 34];
       out.push(svg("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, class: "frame" }));
       if (!nodes.some(n => n.locked)) {
-        out.push(svg("line", { x1: (x0 + x1) / 2, y1: y0, x2: (x0 + x1) / 2, y2: y0 - 22, class: "frame" }), svg("circle", { cx: (x0 + x1) / 2, cy: y0 - 24, r: 5.5, class: "grip", "data-grip": "turn" }));
-        for (const [gx, gy] of GRIPS) if (small ? gx === 1 && gy === 1 : (gx !== .5 || room[0]) && (gy !== .5 || room[1])) out.push(svg("rect", { x: x0 + (x1 - x0) * gx - 4.5, y: y0 + (y1 - y0) * gy - 4.5, width: 9, height: 9, rx: 2.5, class: "grip", "data-grip": `${gx},${gy}` }));
+        for (const [gx, gy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) out.push(svg("circle", { cx: x0 + (x1 - x0) * gx + (gx ? 9 : -9), cy: y0 + (y1 - y0) * gy + (gy ? 9 : -9), r: 11, class: "turnzone", "data-grip": "turn" }));
+        for (const [gx, gy] of GRIPS) if (small ? gx === 1 && gy === 1 : (gx !== .5 || room[0]) && (gy !== .5 || room[1])) out.push(svg("rect", { x: x0 + (x1 - x0) * gx - 3.5, y: y0 + (y1 - y0) * gy - 3.5, width: 7, height: 7, class: "grip", "data-grip": `${gx},${gy}` }));
       }
     }
   }
-  if (tool === "points" || tool === "pen") for (const n of nodes) if (n.type === "path") out.push(...drawPoints(n));
+  if (edges && ["select", "points"].includes(tool) && nodes.length === 1 && nodes[0].rect && !nodes[0].locked) { // drag a small ring to round the corners
+    const { x, y, w, h, r } = nodes[0].rect, [x0, y0] = toScreen(x, y), [x1, y1] = toScreen(x + w, y + h), d = Math.max(r * view.z, 15);
+    if (Math.min(x1 - x0, y1 - y0) > 60) for (const [cx, cy] of [[x0 + d, y0 + d], [x1 - d, y0 + d], [x1 - d, y1 - d], [x0 + d, y1 - d]]) out.push(svg("circle", { cx, cy, r: 4, class: "cornergrip", "data-round": `${cx < (x0 + x1) / 2 ? 0 : 1},${cy < (y0 + y1) / 2 ? 0 : 1}` }));
+  }
+  if (["rotate", "scale", "reflect"].includes(tool) && nodes.length) { const [x, y] = toScreen(...middle()); out.push(svg("circle", { cx: x, cy: y, r: 5, class: "pivot" }), svg("path", { d: `M${x - 9} ${y}H${x + 9}M${x} ${y - 9}V${y + 9}`, class: "pivot" })); }
+  if (POINT_TOOLS.includes(tool)) for (const n of nodes) if (n.type === "path") out.push(...drawPoints(n));
   if (tool === "gradient" && nodes.length === 1 && nodes[0].fill?.kind) {
     const f = nodes[0].fill, a = toScreen(...at(f.m, f.p[0], f.p[1])), b = toScreen(...(f.kind === "linear" ? at(f.m, f.p[2], f.p[3]) : at(f.m, f.p[0] + f.p[2], f.p[1])));
     out.push(svg("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: "gline" }), svg("circle", { cx: a[0], cy: a[1], r: 6, class: "grip" }), svg("rect", { x: b[0] - 5, y: b[1] - 5, width: 10, height: 10, class: "grip" }));
@@ -118,19 +124,23 @@ function drawOver() {
   if (tool === "page") { const b = board(), [x, y] = toScreen(b.x, b.y), w = b.w * view.z, h = b.h * view.z;
     out.push(svg("rect", { x, y, width: w, height: h, class: "pageframe" }), ...[[1, .5], [1, 1], [.5, 1]].map(([gx, gy]) => svg("rect", { x: x + w * gx - 6, y: y + h * gy - 6, width: 12, height: 12, rx: 3, class: "grip", "data-page": `${gx},${gy}` }))); }
   for (const [way, v] of guides) { const p = toScreen(v, v); out.push(svg("line", way === "x" ? { x1: p[0], x2: p[0], y1: 0, y2: 9999, class: "guide" } : { x1: 0, x2: 9999, y1: p[1], y2: p[1], class: "guide" })); }
+  if (typing) out.push(...drawCaret());
   if (extra) out.push(...extra());
   $("over").replaceChildren(...out);
 }
 function drawPoints(node) {
-  const out = [], total = node.shape.reduce((n, s) => n + s.p.length, 0);
+  const tint = layerColor(node.id), out = [], total = node.shape.reduce((n, s) => n + s.p.length, 0);
   node.shape.forEach((s, si) => s.p.forEach((a, i) => {
     const id = `${node.id}:${si}:${i}`, on = points.has(id), [x, y] = toScreen(a[0], a[1]);
     const count = s.p.length, near = [i - 1, i + 1].some(j => points.has(`${node.id}:${si}:${s.closed ? (j + count) % count : j}`));
-    if (on || near) for (const h of [2, 4]) if (a[h] !== a[0] || a[h + 1] !== a[1]) { const [hx, hy] = toScreen(a[h], a[h + 1]); out.push(svg("line", { x1: x, y1: y, x2: hx, y2: hy, class: "arm" }), svg("circle", { cx: hx, cy: hy, r: 4, class: "handle", "data-handle": `${id}:${h}` })); }
-    if (total < 3000) out.push(svg("rect", { x: x - 4, y: y - 4, width: 8, height: 8, rx: a[2] !== a[0] || a[3] !== a[1] || a[4] !== a[0] || a[5] !== a[1] ? 4 : 1, class: "point" + (on ? " on" : ""), "data-point": id }));
+    if (on || near) for (const h of [2, 4]) if (a[h] !== a[0] || a[h + 1] !== a[1]) { const [hx, hy] = toScreen(a[h], a[h + 1]); out.push(svg("line", { x1: x, y1: y, x2: hx, y2: hy, class: "arm", style: `--k:${tint}` }), svg("circle", { cx: hx, cy: hy, r: 3.5, class: "handle", "data-handle": `${id}:${h}`, style: `--k:${tint}` })); }
+    if (total < 3000) out.push(svg("rect", { x: x - 3.5, y: y - 3.5, width: 7, height: 7, class: "point" + (on ? " on" : ""), "data-point": id, style: `--k:${tint}` }));
   }));
   return out;
 }
+
+/** Tools that show the points of a path. */
+const POINT_TOOLS = ["points", "pen", "addpoint", "delpoint", "convert", "scissors"];
 
 /* ---- moving around ---- */
 function zoomTo(z, x = $("canvas").clientWidth / 2, y = $("canvas").clientHeight / 2) {
