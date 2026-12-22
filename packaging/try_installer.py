@@ -168,7 +168,7 @@ class Portable:
     def remove(self):
         """Nothing may be left outside the folder. Finished videos are the exception."""
         left = [p for p in (LOCAL / "VideoEditor", LOCAL / "Programs" / "Video editor", Path.home() / ".local" / "bin" / "claude.exe", SHORTCUT) if p.exists()]
-        print("     left on the computer:", left)
+        print("     left on the computer:", left, [p.name for p in Path.home().glob(".claude*")])
         return not left
 
 
@@ -223,7 +223,7 @@ def own_versions(program):
     if "WindowsApps" not in program.parts:
         python = program / "Video editor.exe"
         run = subprocess.run([python if python.exists() else program / "python" / "pythonw.exe", program / "editor" / "tweak.py", program / "editor"],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", env=dict(os.environ, EDITOR_HOME=str(HOME)))
         check("can check a changed editor before it is used", run.stdout.strip().endswith("WORKS"), run.stdout[-500:] + run.stderr[-1500:])
     made, place = [], HOME / "data" / "versions"
     for name, file, text in (("good", "web/index.html", "<!-- changed -->"), ("bad", "server.py", "\nthis is not Python\n")):
