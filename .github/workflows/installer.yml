@@ -7,8 +7,19 @@ jobs:
   build:
     runs-on: windows-2025
     steps:
-      - run: |
-          Get-Command iscc -ErrorAction SilentlyContinue
-          Get-ChildItem "C:\Program Files (x86)\Inno Setup*" -ErrorAction SilentlyContinue
-          Get-Item "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-          whoami; query session
+      - shell: bash
+        run: |
+          curl -sL https://claude.ai/install.ps1; echo; echo =====
+          curl -s https://www.python.org/ftp/python/3.13.17/windows-3.13.17.json | python -c "
+          import json,sys
+          for v in json.load(sys.stdin)['versions']:
+            if 'embed' in v['id']: print(v['id'],v['url'],v['hash'])"
+          curl -s https://huggingface.co/api/models/Systran/faster-whisper-small/tree/main
+          echo; curl -s https://huggingface.co/api/models/mobiuslabsgmbh/faster-whisper-large-v3-turbo/tree/main; echo
+          curl -s https://huggingface.co/api/models/mobiuslabsgmbh/faster-whisper-large-v3-turbo | head -c 300; echo
+          curl -s https://huggingface.co/api/models/Systran/faster-whisper-small | head -c 300; echo
+          curl -s https://api.github.com/repos/GyanD/codexffmpeg/releases/latest | python -c "
+          import json,sys
+          d=json.load(sys.stdin);print(d['tag_name'])
+          for a in d['assets']: print(a['name'],a['size'],a.get('digest'),a['browser_download_url'])"
+          curl -s https://downloads.claude.ai/claude-code-releases/latest
