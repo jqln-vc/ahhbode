@@ -45,7 +45,7 @@ Cutting can start at once. The waveform and thumbnails appear while you work. If
 
 The size is that of the first recording, or smaller: 4K, 1440p, 1080p, or 720p. Shorts are always 1080 x 1920. The frame rate is that of the first recording, 60 at most. Sources: https://support.google.com/youtube/answer/1722171 and https://developers.tiktok.com/doc/content-posting-api-media-requirements
 
-Recordings with HDR (iPhones record it by default) are exported in ordinary BT.709 color, with white at 203 cd/m2 as in ITU-R BT.2408. If the browser plays the original, it does its own conversion, so bright parts can look a little different from the export. Interlaced recordings, uneven frame rates, and pixels that are not square are corrected too.
+Recordings with HDR, such as those from recent iPhones, are exported in ordinary BT.709 color, with white at 203 cd/m2 as in ITU-R BT.2408. If the browser plays the original, it does its own conversion, so bright parts can look a little different from the export. Interlaced recordings, uneven frame rates, and pixels that are not square are corrected too.
 
 ## Graphics card
 
