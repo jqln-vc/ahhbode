@@ -1,0 +1,25 @@
+# Where things are
+
+| Wish | Files |
+| --- | --- |
+| Sizes, fonts, colors of the panels | `web/style.css` |
+| Theme choices: background, patterns, button colors, icons or words | `web/themes.js`, and `looks` in `web/app.js` |
+| A tool: name, key, settings, what it does | `web/tools.js`, list `TOOLS` at the top |
+| Keys, header, copy and paste, size and colors window | `web/app.js` |
+| Adjustment panels, effects, text panel, layer list, layer menu | `web/panels.js` |
+| What an adjustment or a filter does to the pixels | `web/adjust.js`, with `ADJUST` in `web/panels.js` for its sliders |
+| Drawing: blend modes, masks, shadow, glow, outline | `web/render.js` |
+| Layers in memory, undo, selection, moving, cropping | `web/model.js` |
+| Drawing text and shapes, list of fonts | `web/letters.js` |
+| Zoom, what is seen, the moving line of a selection | `web/view.js` |
+| Opening, projects, export window | `web/files.js` |
+| Writing PDF | `web/pdf.js` |
+| Buttons, sliders, windows, menus, icons | `web/ui.js` |
+| Saved work, finished files | `server.py` |
+| Reading and writing PSD, reading PDF and AI, print colors | `../shared/files/`, its README |
+
+- A layer: what the top of `../shared/files/psd.js` describes, plus `id` and `free` (see `web/model.js`). `doc.layers` goes from the bottom to the top.
+- Numbers of adjustments and effects have the names of ag-psd, so Photoshop finds them again.
+- Everything is sRGB on the screen. `doc.mode` says what is written: `rgb`, `cmyk`, `grey`. With `cmyk` the screen shows a preview of the print.
+- `picture(doc, {...})` draws any part at any size. The screen, thumbnails, and exports all use it.
+- While painting, only the touched box is drawn again: `draw([left, top, right, bottom])`.
