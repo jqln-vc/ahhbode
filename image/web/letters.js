@@ -1,53 +1,79 @@
 /* Text and shapes, drawn from their description. */
 import { newCanvas, rgb } from "/shared/files/psd.js";
 import { area } from "./render.js";
+import { runs, paragraphs, leadingOf } from "./type.js";
 
-/** Family name, what Photoshop calls it, and whether it comes with the app. */
-export const FONTS = [["Comfortaa", "Comfortaa-Regular", true], ["Nunito", "Nunito-Regular", true], ["Arial", "ArialMT"], ["Segoe UI", "SegoeUI"], ["Calibri", "Calibri"], ["Verdana", "Verdana"], ["Trebuchet MS", "TrebuchetMS"],
-  ["Georgia", "Georgia"], ["Times New Roman", "TimesNewRomanPSMT"], ["Garamond", "Garamond"], ["Impact", "Impact"], ["Courier New", "CourierNewPSMT"], ["Comic Sans MS", "ComicSansMS"]].map(([family, name, ours]) => ({ family, name, ours: !!ours }));
-const known = new Map(FONTS.filter(f => f.ours).map(f => [f.name, f.family]));
+const WEIGHTS = { Thin: 100, ExtraLight: 200, Light: 300, Regular: 400, Medium: 500, SemiBold: 600, Bold: 700, ExtraBold: 800, Black: 900 }, four = (family, a, b, c, d) => [[family, a, "Regular"], [family, c, "Italic"], [family, b, "Bold"], [family, d, "Bold Italic"]].filter(f => f[1]);
+/** Family, what Photoshop calls the font, its style, and whether it comes with the app. */
+export const FONTS = [...["Light", "Regular", "Medium", "SemiBold", "Bold"].map(w => ["Comfortaa", `Comfortaa-${w}`, w, true]), ...Object.keys(WEIGHTS).slice(1).map(w => ["Nunito", `Nunito-${w}`, w, true]), ...four("Arial", "ArialMT", "Arial-BoldMT", "Arial-ItalicMT", "Arial-BoldItalicMT"), ["Segoe UI", "SegoeUI-Light", "Light"], ...four("Segoe UI", "SegoeUI", "SegoeUI-Bold", "SegoeUI-Italic", "SegoeUI-BoldItalic"), ...four("Calibri", "Calibri", "Calibri-Bold", "Calibri-Italic", "Calibri-BoldItalic"), ...four("Verdana", "Verdana", "Verdana-Bold", "Verdana-Italic", "Verdana-BoldItalic"), ...four("Trebuchet MS", "TrebuchetMS", "TrebuchetMS-Bold", "TrebuchetMS-Italic", "Trebuchet-BoldItalic"),
+  ...four("Georgia", "Georgia", "Georgia-Bold", "Georgia-Italic", "Georgia-BoldItalic"), ...four("Times New Roman", "TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT", "TimesNewRomanPS-ItalicMT", "TimesNewRomanPS-BoldItalicMT"), ...four("Garamond", "Garamond", "Garamond-Bold", "Garamond-Italic"), ["Impact", "Impact", "Regular"], ...four("Courier New", "CourierNewPSMT", "CourierNewPS-BoldMT", "CourierNewPS-ItalicMT", "CourierNewPS-BoldItalicMT"), ...four("Comic Sans MS", "ComicSansMS", "ComicSansMS-Bold")].map(([family, name, style, ours]) => ({ family, name, style, ours: !!ours }));
+const known = new Map(FONTS.filter(f => f.ours).map(f => [f.name, { family: f.family, weight: WEIGHTS[f.style] }]));
 
 /** Makes a font ready under the name a Photoshop file uses. False when this computer does not have it. */
 export async function ready(name) {
-  if (known.has(name)) { await document.fonts.load(`20px "${known.get(name)}"`, "aЯ"); return true; }
-  const alias = "font " + name.replace(/["\\]/g, "");
-  for (const source of new Set([name, FONTS.find(f => f.name === name)?.family, name.replace(/-(Regular|Roman)$/, "")].filter(Boolean))) {
-    try { document.fonts.add(await new FontFace(alias, `local("${source.replace(/["\\]/g, "")}")`).load()); known.set(name, alias); return true; } catch { /* the next name */ }
+  const have = known.get(name); if (have) { if (have.weight) await document.fonts.load(`${have.weight} 20px "${have.family}"`, "aЯ"); return true; }
+  const alias = "font " + name.replace(/["\\]/g, ""), listed = FONTS.find(f => f.name === name);
+  for (const source of new Set([name, listed && `${listed.family}${listed.style === "Regular" ? "" : " " + listed.style}`, name.replace(/-(Regular|Roman)$/, "")].filter(Boolean))) {
+    try { document.fonts.add(await new FontFace(alias, `local("${source.replace(/["\\]/g, "")}")`).load()); known.set(name, { family: alias }); measured.clear(); return true; } catch { /* the next name */ }
   }
   return false;
 }
-/** The name the browser knows a font by. */
-export const familyOf = name => `"${known.get(name) || name}", Nunito, sans-serif`;
+/** All fonts of a text. The names of those that are missing. */
+export async function readyFor(text) { const names = [...new Set(runs(text).map(r => r.style.font?.name).filter(Boolean))], good = await Promise.all(names.map(ready)); return names.filter((_, i) => !good[i]); }
 /** Every font on this computer, after the person allowed it. */
 export async function allFonts() {
   if (!window.queryLocalFonts) return [];
-  return (await queryLocalFonts()).map(f => ({ family: f.fullName, name: f.postscriptName }));
+  return (await queryLocalFonts()).map(f => ({ family: f.family, name: f.postscriptName, style: f.style }));
 }
 
-function lines(c, text) {
-  const rows = text.text.split("\n");
-  if (!text.box) return rows;
-  const width = text.box[2] - text.box[0], out = []; // [left, top, right, bottom]
-  for (const row of rows) {
-    let line = "";
-    for (const word of row.split(/(?<= )/)) { if (line && c.measureText((line + word).trimEnd()).width > width) { out.push(line.trimEnd()); line = ""; } line += word; }
-    out.push(line);
+/* ---------- text: where every letter stands ---------- */
+const SMALL = .583, UP = .333, pen = newCanvas(1, 1).getContext("2d"), measured = new Map();
+const css = (s, size) => { const f = known.get(s.font?.name), w = f?.weight || 400; return `${s.fauxItalic ? "italic " : ""}${s.fauxBold ? Math.min(900, w + 300) : w} ${size}px "${f?.family || s.font?.name || "Nunito"}", Nunito, sans-serif`; };
+const sizeOf = s => s.fontSize * (s.fontBaseline ? SMALL : 1), riseOf = s => s.baselineShift + (s.fontBaseline === 1 ? UP * s.fontSize : s.fontBaseline === 2 ? -UP * s.fontSize : 0);
+function wear(c, s) { const size = sizeOf(s); c.font = css(s, size); c.fontKerning = s.autoKerning ? "normal" : "none"; c.fontVariantCaps = s.fontCaps === 1 ? "small-caps" : "normal"; c.letterSpacing = (s.tracking / 1000 * size || (s.ligatures ? 0 : .001)) + "px"; c.textAlign = "left"; } // any spacing keeps letters from melting together
+const seen = (words, s) => s.fontCaps === 2 ? [...words].map(c => { const u = c.toUpperCase(); return u.length === c.length ? u : c; }).join("") : words;
+function measure(words, s) { const key = JSON.stringify([words, s.font?.name, s.fontSize, s.autoKerning, s.fontCaps, s.fontBaseline, s.tracking, s.ligatures, s.fauxBold, s.fauxItalic]); let m = measured.get(key); if (!m) { if (measured.size > 8000) measured.clear(); wear(pen, s); m = pen.measureText(seen(words, s)); measured.set(key, m); } return m; }
+
+/** Lines with their pieces and with the place of the cursor before every letter: { lines: [{ from, to, y, up, down, xs, pieces }], style }. */
+export function layout(t) {
+  const list = runs(t), paras = paragraphs(t), { text, box } = t, styles = [], lines = []; for (const r of list) for (let i = 0; i < r.length; i++) styles.push(r.style); const last = list.at(-1).style; let y = null;
+  for (let start = 0, k = 0, q = 0; start <= text.length;) {
+    let end = text.indexOf("\n", start); if (end < 0) end = text.length; while (start >= q + paras[k].length && k < paras.length - 1) q += paras[k++].length; const p = paras[k].style;
+    const L = (box ? box[0] : 0) + p.startIndent, R = (box ? box[2] : 0) - p.endIndent, parts = []; // pieces of one style, cut at every kerned letter and after every space
+    for (let i = start; i < end;) { const s = styles[i]; let j = i; do j++; while (j < end && styles[j] === s && !(!s.autoKerning && s.kerning) && !(box && text[j - 1] === " " && text[j] !== " ")); parts.push({ from: i, to: j, style: s, text: text.slice(i, j), width: (measure(text.slice(i, j), s).width + (s.autoKerning ? 0 : s.kerning / 1000 * sizeOf(s))) * s.horizontalScale }); i = j; }
+    const rows = [[]]; let wide = 0, first = true;
+    if (box) { // break between words, and inside a word only when it is longer than the line
+      const words = []; for (const a of parts) { const prev = words.at(-1); if (prev && !prev.at(-1).text.endsWith(" ")) prev.push(a); else words.push([a]); }
+      for (const word of words) { const room = () => R - L - (first ? p.firstLineIndent : 0), bare = word.reduce((w, a) => w + a.width, 0) - spaces(word); if (rows.at(-1).length && wide + bare > room() + .01) { rows.push([]); wide = 0; first = false; }
+        for (const a of word) { if (a.width > room() && bare > room()) for (let i = a.from; i < a.to; i++) { const w = widthOf(a, a.from, i + 1) - widthOf(a, a.from, i); if (wide + w > room() && rows.at(-1).length) { rows.push([]); wide = 0; first = false; } const row = rows.at(-1), b = row.at(-1); if (b && b.word === a) { b.to = i + 1; b.text = text.slice(b.from, b.to); b.width += w; } else row.push({ ...a, from: i, to: i + 1, text: text.slice(i, i + 1), width: w, word: a }); wide += w; } else { rows.at(-1).push(a); wide += a.width; } } }
+    } else rows[0] = parts;
+    rows.forEach((row, n) => {
+      const from = row[0]?.from ?? start, to = row.at(-1)?.to ?? start, used = row.length ? row.map(a => a.style) : [styles[start] || styles[start - 1] || last], lead = Math.max(...used.map(s => leadingOf(s, p))), rise = Math.max(...used.map(s => { const m = measure("Hg", s); return m.fontBoundingBoxAscent * s.verticalScale; })), fall = Math.max(...used.map(s => measure("Hg", s).fontBoundingBoxDescent * s.verticalScale));
+      y = y === null ? box ? box[1] + rise * .92 + p.spaceBefore : 0 : y + lead + (n ? 0 : p.spaceBefore + (lines.after || 0)); lines.after = 0;
+      const inset = n ? 0 : p.firstLineIndent, total = row.reduce((w, a) => w + a.width, 0) - spaces(row), kind = p.justification, end = n === rows.length - 1, full = box && /^justify/.test(kind) && (!end || kind === "justify-all"), align = /^justify/.test(kind) ? kind === "justify-center" ? "center" : kind === "justify-right" ? "right" : "left" : kind, gaps = full ? row.reduce((g, a, i) => g + (i < row.length - 1 || !a.text.endsWith(" ") ? count(a.text) : 0), 0) : 0, room = R - L - inset, extra = gaps && total < room ? (room - total) / gaps : 0;
+      let x = full ? L + inset : align === "center" ? (L + inset + R) / 2 - total / 2 : align === "right" ? R - total : L + inset; const xs = [], pieces = [];
+      for (const a of row) { const wideSpace = extra && !(a === row.at(-1) && a.text.endsWith(" ")) ? count(a.text) * extra : 0; let sofar = 0; for (let i = a.from; i < a.to; i++) { xs.push(x + widthOf(a, a.from, i) + sofar); if (wideSpace && text[i] === " ") sofar += extra; } pieces.push({ ...a, x, y: y - riseOf(a.style), spread: wideSpace ? extra : 0, width: a.width + wideSpace }); x += a.width + wideSpace; } xs.push(x);
+      lines.push({ from, to, y, up: rise, down: fall, xs, pieces, soft: !end });
+    });
+    lines.after = p.spaceAfter; start = end + 1;
   }
-  return out;
+  return { lines, style: last };
 }
+const count = words => words.split(" ").length - 1, widthOf = (a, from, to) => to <= from ? 0 : to >= a.to && !a.word ? a.width : measure(a.text.slice(from - a.from, to - a.from), a.style).width * a.style.horizontalScale;
+/** Spaces at the end of a line need no room. */
+const spaces = row => { let w = 0; for (const a of [...row].reverse()) { const bare = a.text.trimEnd(); if (bare.length === a.text.length) break; w += a.width - (bare ? measure(bare, a.style).width * a.style.horizontalScale : 0); if (bare) break; } return w; };
+
+/** The picture of a text. Lines below its box are not seen, as in Photoshop. */
 export function drawText(text) {
   if (!text.text.trim()) return null;
-  const c = newCanvas(1, 1).getContext("2d"), family = known.get(text.font);
-  const font = `${text.italic ? "italic " : ""}${text.bold ? "700 " : ""}${text.size}px "${family || text.font}", Nunito, sans-serif`, set = d => { d.font = font; d.letterSpacing = text.tracking / 1000 * text.size + "px"; d.textAlign = text.align === "center" || text.align === "right" ? text.align : "left"; d.fillStyle = `rgb(${text.color})`; };
-  set(c);
-  const rows = lines(c, text), left = text.box ? text.box[0] : 0, right = text.box ? text.box[2] : 0, x = text.align === "center" ? (left + right) / 2 : text.align === "right" ? right : left;
-  const first = text.box ? text.box[1] + c.measureText("Hg").fontBoundingBoxAscent * .92 : 0;
-  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
-  rows.forEach((row, i) => { const m = c.measureText(row), y = first + i * text.leading; l = Math.min(l, x - m.actualBoundingBoxLeft); r = Math.max(r, x + m.actualBoundingBoxRight); t = Math.min(t, y - m.actualBoundingBoxAscent); b = Math.max(b, y + m.actualBoundingBoxDescent); });
-  const [A, B, C, D, E, F] = text.matrix, corners = [[l, t], [r, t], [l, b], [r, b]].map(([p, q]) => [A * p + C * q + E, B * p + D * q + F]), ox = Math.floor(Math.min(...corners.map(p => p[0]))) - 2, oy = Math.floor(Math.min(...corners.map(p => p[1]))) - 2;
+  const { lines } = layout(text), pieces = lines.filter(l => !text.box || l.y <= text.box[3] + .5).flatMap(l => l.pieces).filter(p => p.text.trim() || p.style.underline || p.style.strikethrough); let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const p of pieces) { const m = measure(p.text, p.style), X = p.style.horizontalScale, Y = p.style.verticalScale, line = p.style.underline ? sizeOf(p.style) * .2 : 0; l = Math.min(l, p.x - m.actualBoundingBoxLeft * X); r = Math.max(r, p.x + Math.max(p.width, m.actualBoundingBoxRight * X)); t = Math.min(t, p.y - m.actualBoundingBoxAscent * Y); b = Math.max(b, p.y + Math.max(line, m.actualBoundingBoxDescent) * Y); }
+  if (!(r > l)) return null; const [A, B, C, D, E, F] = text.matrix, corners = [[l, t], [r, t], [l, b], [r, b]].map(([p, q]) => [A * p + C * q + E, B * p + D * q + F]), ox = Math.floor(Math.min(...corners.map(p => p[0]))) - 2, oy = Math.floor(Math.min(...corners.map(p => p[1]))) - 2;
   const canvas = newCanvas(Math.max(...corners.map(p => p[0])) - ox + 3, Math.max(...corners.map(p => p[1])) - oy + 3), d = canvas.getContext("2d");
-  d.setTransform(A, B, C, D, E - ox, F - oy); set(d);
-  rows.forEach((row, i) => d.fillText(row, x, first + i * text.leading));
+  for (const p of pieces) {
+    const s = p.style, size = sizeOf(s); d.setTransform(A, B, C, D, E - ox, F - oy); d.translate(p.x, p.y); d.scale(s.horizontalScale, s.verticalScale); wear(d, s); d.wordSpacing = p.spread / s.horizontalScale + "px"; d.fillStyle = `rgb(${rgb(s.fillColor)})`; d.fillText(seen(p.text, s), 0, 0);
+    const width = p.width / s.horizontalScale; if (s.underline) d.fillRect(0, size * .1, width, size * .055); if (s.strikethrough) d.fillRect(0, -size * .28, width, size * .055);
+  }
   return { canvas, x: ox, y: oy };
 }
 

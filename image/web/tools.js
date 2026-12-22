@@ -23,7 +23,7 @@ export const TOOLS = {
   fill: { name: "Gradient Tool", hint: "Gradient: drag. Paint bucket: click. Uses the foreground and background colors.", fields: { kind: { linear: "Linear", radial: "Radial" }, tolerance: TOLERANCE, near: NEAR, all: ALL, fade: [false, "Foreground to Transparent"] } },
   blur: { name: "Blur Tool", hint: "Paint over what should become softer.", fields: { size: [...SIZE.slice(0, 3), 80, 1, " px"], soft: [...SOFT.slice(0, 3), 60, 1, "%"], strength: ["Strength", 1, 100, 40, 1, "%"] }, start: { kind: "blur" }, paint: "blur" },
   tone: { name: "Dodge Tool", hint: "Dodge makes lighter, burn makes darker. Alt switches between them.", fields: { size: [...SIZE.slice(0, 3), 90, 1, " px"], soft: [...SOFT.slice(0, 3), 80, 1, "%"], range: { shadows: "Shadows", midtones: "Midtones", highlights: "Highlights" }, strength: ["Exposure", 1, 100, 30, 1, "%"] }, start: { range: "midtones", kind: "dodge" }, paint: "tone" },
-  text: { name: "Horizontal Type Tool", hint: "Click to write. Click a text to change it. Ctrl and Enter ends.", fields: {}, start: { font: "Nunito-Regular", size: 0, align: "left", bold: false, italic: false } },
+  text: { name: "Horizontal Type Tool", hint: "Click to write, or drag a box. Click a text to change it. Ctrl and Enter ends.", fields: {}, start: { font: "Nunito-Regular", size: 0, align: "left", bold: false, italic: false } },
   shape: { name: "Shape Tool", hint: "Drag. Shift makes it even.", fields: { thick: ["Weight", 1, 200, 8, 1, " px"] }, start: { shape: "box" } },
   hand: { name: "Hand Tool", hint: "Drag. The space bar does the same with every tool.", fields: {} },
   zoom: { name: "Zoom Tool", hint: "Click to zoom in, with Alt to zoom out. Drag right or left to zoom freely.", fields: {} },
@@ -51,6 +51,8 @@ for (const [id, tool] of Object.entries(TOOLS)) {
   Object.assign(settings[id], tool.start);
 }
 export const tool = { id: "move" };
+/** What other files draw over the picture. */
+export const overs = [];
 const $over = () => document.getElementById("over");
 const run = {}; // what is going on between down and up
 let mouse = null, source = null; // source: where the clone stamp copies from
@@ -299,9 +301,10 @@ export function endCrop(yes) {
 }
 
 /* ---------- text ---------- */
-export async function newText(x, y) {
-  const s = settings.text, size = s.size || Math.max(12, Math.round(state.doc.height / 14)), [r, g, b] = [1, 3, 5].map(i => parseInt(state.color.slice(i, i + 2), 16));
-  const node = layer({ name: `Layer ${[...walk()].length + 1}`, kind: "text", text: { text: "", font: s.font, size, color: [r, g, b], align: s.align, bold: s.bold, italic: s.italic, leading: Math.round(size * 1.2), tracking: 0, matrix: [1, 0, 0, 1, Math.round(x), Math.round(y)], box: null } });
+/** A new text: at a point, or in a box, where the lines break by themselves. */
+export async function newText(x, y, w, h) {
+  const { newAt } = await import("./write.js"), text = newAt(x, y, w && [0, 0, w, h]);
+  const node = layer({ name: `Layer ${[...walk()].length + 1}`, kind: "text", text });
   await ready(node.text.font); insert(node); changed("layers"); document.dispatchEvent(new CustomEvent("write", { detail: { fresh: true } }));
 }
 const textAt = (x, y) => [...walk()].reverse().map(([n]) => n).find(n => n.kind === "text" && n.visible && (b => b && x > b.x - 6 && y > b.y - 6 && x < b.x + b.w + 6 && y < b.y + b.h + 6)(bounds(n)));
@@ -334,7 +337,7 @@ export async function down(e) {
   if (id === "wand" && inPicture(x, y)) { select(toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), s.feather), how(e, s)); commit("Magic Wand", "sel"); }
   if (id === "picker") pickColor(x, y, e.altKey);
   if (id === "crop") { const r = $over().getBoundingClientRect(); run.b = { ...frame }; run.spot = grab(frame, e.clientX - r.left, e.clientY - r.top); run.inside = x > frame.x && y > frame.y && x < frame.x + frame.w && y < frame.y + frame.h; }
-  if (id === "text") { run.on = false; const hit = textAt(x, y); if (hit) { pick(hit.id); document.dispatchEvent(new CustomEvent("write", { detail: { x: e.clientX, y: e.clientY } })); } else await newText(x, y); }
+  if (id === "text") { const hit = textAt(x, y); if (hit) { run.on = false; pick(hit.id); document.dispatchEvent(new CustomEvent("write", { detail: { x: e.clientX, y: e.clientY } })); } }
   if (id === "fill" && s.kind === "bucket" && inPicture(x, y)) {
     const goal = await target(); if (!goal) return;
     const area = toSelection(similar(pixelsOf(s.all), Math.floor(x), Math.floor(y), s.tolerance, s.near), 0); area.getContext("2d").globalCompositeOperation = "source-in"; const c = area.getContext("2d"); c.fillStyle = state.color; c.fillRect(0, 0, area.width, area.height);
@@ -384,6 +387,7 @@ export function move(e) {
     if (r && (run.spot || !run.inside)) { const side = run.spot && run.spot.u === .5; if (side) { const w = f.h * r; f.x += (f.w - w) / 2; f.w = w; } else { const h = f.w / r; if (run.spot ? run.spot.v === 0 : y < run.y0) f.y += f.h - h; f.h = h; } }
     frame = f; refresh();
   }
+  if (id === "text") { run.end = [x, y]; refresh(); }
   if (id === "fill" || id === "shape") { run.end = [x, y]; if (e.shiftKey) { let dx = x - run.x0, dy = y - run.y0; if (id === "fill" || settings.shape.shape === "line") { const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI / 4, l = Math.hypot(dx, dy); dx = Math.cos(a) * l; dy = Math.sin(a) * l; } else { const l = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx) * l; dy = Math.sign(dy) * l; } run.end = [run.x0 + dx, run.y0 + dy]; } refresh(); }
 }
 function matrixOf(b, spot, dx, dy) { let l = b.x, t = b.y, r = b.x + b.w, d = b.y + b.h; if (spot.u === 0) l += dx; if (spot.u === 1) r += dx; if (spot.v === 0) t += dy; if (spot.v === 1) d += dy; return { x: Math.min(l, r), y: Math.min(t, d), w: Math.max(1, Math.abs(r - l)), h: Math.max(1, Math.abs(d - t)) }; }
@@ -393,6 +397,7 @@ export async function up(e) {
   const { id, x0, y0 } = run, s = settings[id], [x, y] = toDoc(e);
   if (run.stroke) { const { node, mask, how: kind } = run.stroke; run.stroke = null; if (!mask) tight(node); commit(faceNow()?.[1] || TOOLS[id].name); return; }
   if (id === "free") return;
+  if (id === "text") { const far = run.end; run.end = null; const w = Math.abs(x - x0), h = Math.abs(y - y0); await (far && run.moved && Math.min(w, h) * view.zoom > 8 ? newText(Math.min(x, x0), Math.min(y, y0), w, h) : newText(x0, y0)); return; }
   if (id === "zoom" && !run.moved) return zoomStep(e.altKey ? -1 : 1, ...run.at);
   if (id === "move" && run.moved && run.float) { landed(active(), run.float); run.float = null; commit("Move"); }
   if (id === "move" && run.moved && run.kept?.length) { run.kept = null; commit("Move"); }
@@ -442,10 +447,11 @@ function hover(e) {
   const name = spot => spot.u === .5 ? "ns-resize" : spot.v === .5 ? "ew-resize" : spot.u === spot.v ? "nwse-resize" : "nesw-resize";
   if (run.hand) c = "grab"; else if (free) { const spot = grabFree(e); c = spot.turn ? "alias" : spot.inside ? "move" : name(spot); }
   else if (tool.id === "crop" || tool.id === "move" && settings.move.box) { const r = canvas.getBoundingClientRect(), spot = grab(tool.id === "crop" ? frame : box(), e.clientX - r.left, e.clientY - r.top); if (spot) c = name(spot); }
-  else if (tool.id === "zoom") c = e.altKey ? "zoom-out" : "zoom-in"; else if (tool.id === "marquee" && settings.marquee.how === "new" && settings.marquee.shape !== "poly" && picked(...toDoc(e))) c = "move";
+  else if (tool.id === "text") c = textCursor?.(e) || "text"; else if (tool.id === "zoom") c = e.altKey ? "zoom-out" : "zoom-in"; else if (tool.id === "marquee" && settings.marquee.how === "new" && settings.marquee.shape !== "poly" && picked(...toDoc(e))) c = "move";
   if (corners) refresh();
   canvas.style.cursor = c; if (TOOLS[tool.id].paint) refresh();
 }
+let textCursor = null; export const setTextCursor = work => { textCursor = work; };
 export function leave() { mouse = null; refresh(); }
 
 /* ---------- marks over the picture ---------- */
@@ -453,7 +459,7 @@ view.overlay = c => {
   const twice = work => { c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.45)"; work(); c.stroke(); c.lineWidth = 1.3; c.strokeStyle = "#fff"; work(); c.stroke(); };
   const dot = (x, y) => { c.fillStyle = "#fff"; c.fillRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7); c.lineWidth = 1; c.strokeStyle = "#176f74"; c.strokeRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7); };
   const knobs = (b, m = SAME) => { const go = ([u, v]) => toScreen(...at(m, b.x + b.w * u, b.y + b.h * v)); c.lineWidth = 1; c.strokeStyle = "#2ba7ab"; c.beginPath(); [[0, 0], [1, 0], [1, 1], [0, 1]].forEach((p, i) => c[i ? "lineTo" : "moveTo"](...go(p))); c.closePath(); c.stroke(); for (const s of SPOTS) dot(...go(s)); };
-  if (free) { knobs(free.b, free.M); return; }
+  for (const more of overs) more(c); if (free) { knobs(free.b, free.M); return; }
   if (tool.id === "move" && settings.move.box) { const b = box(); if (b) knobs(b); }
   if (corners) twice(() => { c.beginPath(); corners.forEach((p, i) => c[i ? "lineTo" : "moveTo"](...toScreen(...p))); if (mouse) { const r = $over().getBoundingClientRect(); c.lineTo(mouse[0] - r.left, mouse[1] - r.top); } });
   if (tool.id === "crop" && frame) {
@@ -465,6 +471,7 @@ view.overlay = c => {
   }
   if (run.points && run.moved && !run.outline) twice(() => { c.beginPath(); trace(c, run.points, toScreen); });
   if (run.end && run.id === "fill") twice(() => { c.beginPath(); c.moveTo(...toScreen(run.x0, run.y0)); c.lineTo(...toScreen(...run.end)); });
+  if (run.end && run.id === "text") twice(() => { const [x, y] = toScreen(run.x0, run.y0), [ex, ey] = toScreen(...run.end); c.beginPath(); c.rect(x, y, ex - x, ey - y); });
   if (run.end && run.id === "shape") {
     const [x, y] = toScreen(run.x0, run.y0), [ex, ey] = toScreen(...run.end); c.fillStyle = state.color + "aa";
     c.beginPath(); if (settings.shape.shape === "ellipse") c.ellipse((x + ex) / 2, (y + ey) / 2, Math.abs(ex - x) / 2, Math.abs(ey - y) / 2, 0, 0, 7); else if (settings.shape.shape === "line") { c.moveTo(x, y); c.lineTo(ex, ey); c.lineWidth = Math.max(1, settings.shape.thick * view.zoom); c.strokeStyle = state.color + "aa"; c.stroke(); } else c.rect(Math.min(x, ex), Math.min(y, ey), Math.abs(ex - x), Math.abs(ey - y));
