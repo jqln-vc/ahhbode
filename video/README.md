@@ -80,10 +80,23 @@ The four buttons at the top arrange the same tools and panels in different ways.
 | --- | --- |
 | Classic | Clips at the left, preview in the middle, adjustments at the right, as in CapCut |
 | Script | Editing by reading: the transcript is a large page, with a smaller preview beside it |
-| Studio | As in Photoshop and Illustrator: tools in a strip at the left, options for what is selected on top, panels at the right |
+| Studio | For people who know Photoshop and Illustrator: menus, options on top, a strip of tools at the left, tabbed panels at the right, all in grey |
 | Focus | A large preview with one panel |
 
-The button with two panes, or Ctrl+\, hides the panels and shows them again. The button next to it changes how buttons look: icons and words, small icons, or words only. The themes have the same choice. In Studio, the strip always shows icons. A tooltip names each one.
+The button with two panes, or Ctrl+\, hides the panels and shows them again. The button next to it changes how buttons look: icons and words, small icons, or words only. The themes have the same choice.
+
+In Studio, everything can be reached through the menus. A click on the open tab folds its panel, the eye in "Layers" hides a layer, and the razor splits a clip where it is clicked. Studio has some keys of its own, and "Help", "Keyboard shortcuts" lists them all:
+
+| Key in Studio | Action |
+| --- | --- |
+| V, C | Selection tool, razor tool |
+| Ctrl+K, Ctrl+M | Split at the playhead, export |
+| J, K, L | Back 5 seconds, pause, play |
+| T | Add text |
+| Shift+E | Hide or show the selected layer |
+| =, -, \ | Zoom the timeline in, out, and to fit |
+| Tab, Shift+Tab | Hide or show tools and panels, or only the panels |
+| F10 | Go to the menus with the keyboard |
 
 ## Themes
 
