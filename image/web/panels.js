@@ -4,6 +4,7 @@ import { bounds } from "./render.js";
 import * as P from "./paths.js";
 import { plainStyle } from "./write.js";
 import { character, paragraph, drawPanel, follow } from "./typepanel.js";
+import { tipsPanel, brushesPanel, brushMenu } from "./brushes.js";
 import { ADJUST, adjusting, addAdjustment } from "./adjusting.js";
 import { FX, layerStyle, effectsOf, switchEffect, blendList } from "./styles.js";
 import { colorPanel, swatchPanel, swatch } from "./color.js";
@@ -42,25 +43,28 @@ const adjustments = () => { const box = $("adjustments"); if (!box.children.leng
 function history() { const box = $("history"), { list, at } = steps(); if (!state.doc) return box.replaceChildren(); box.replaceChildren(el("ol", {}, list.map((name, i) => el("li", {}, el("button", { type: "button", class: i > at ? "off" : "", "aria-current": String(i === at), onclick: () => goTo(i) }, name))))); box.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" }); }
 
 /* ---------- the groups of tabs ---------- */
-const GROUPS = { color: { color: "Color", swatches: "Swatches" }, change: { properties: "Properties", adjustments: "Adjustments", history: "History" }, letters: { character: "Character", paragraph: "Paragraph" }, layers: { layers: "Layers", paths: "Paths" } }, DRAW = { paths: () => P.panel(), color: () => $("color").replaceChildren(...colorPanel()), swatches: () => $("swatches").replaceChildren(...swatchPanel()), properties, adjustments, history, layers: () => layers(), character: () => drawPanel("character", character), paragraph: () => drawPanel("paragraph", paragraph) };
-const place0 = { on: { color: "color", change: "properties", letters: "character", layers: "layers" }, folded: {}, off: { character: true, paragraph: true } }, desk = structuredClone(place0);
+const GROUPS = { color: { color: "Color", swatches: "Swatches" }, change: { properties: "Properties", adjustments: "Adjustments", history: "History" }, brush: { tips: "Brush Settings", brushes: "Brushes" }, letters: { character: "Character", paragraph: "Paragraph" }, layers: { layers: "Layers", paths: "Paths" } }, DRAW = { paths: () => P.panel(), tips: () => tipsPanel(), brushes: () => brushesPanel(), color: () => $("color").replaceChildren(...colorPanel()), swatches: () => $("swatches").replaceChildren(...swatchPanel()), properties, adjustments, history, layers: () => layers(), character: () => drawPanel("character", character), paragraph: () => drawPanel("paragraph", paragraph) };
+const place0 = { on: { color: "color", change: "properties", brush: "tips", letters: "character", layers: "layers" }, folded: {}, off: { tips: true, brushes: true, character: true, paragraph: true } }, desk = structuredClone(place0);
 try { const kept = JSON.parse(localStorage.imagePanels || "{}"); for (const [g, tabs] of Object.entries(GROUPS)) { if (Object.hasOwn(tabs, kept.on?.[g])) desk.on[g] = kept.on[g]; desk.folded[g] = !!kept.folded?.[g]; } for (const g of Object.values(GROUPS)) for (const t of Object.keys(g)) desk.off[t] = !!(kept.off?.[t] ?? place0.off[t]); } catch { /* as at the start */ }
 export const PANELS = Object.assign({}, ...Object.values(GROUPS));
 const groupOf = name => Object.keys(GROUPS).find(g => name in GROUPS[g]);
 export const panelOn = name => !desk.off[name] && desk.on[groupOf(name)] === name && !desk.folded[groupOf(name)];
-export function showPanel(name) { const g = groupOf(name); desk.off[name] = false; desk.on[g] = name; desk.folded[g] = false; document.body.classList.remove("nopanels", "bare"); arrangePanels(); }
-export function switchPanel(name) { if (panelOn(name)) { desk.off[name] = true; const g = groupOf(name), next = Object.keys(GROUPS[g]).find(t => !desk.off[t]); if (next) desk.on[g] = next; arrangePanels(); } else showPanel(name); }
+const together = g => g === "brush" ? Object.keys(GROUPS[g]) : null; // Brush Settings and Brushes come and go as one
+export function showPanel(name) { const g = groupOf(name); for (const t of together(g) || [name]) desk.off[t] = false; desk.on[g] = name; desk.folded[g] = false; document.body.classList.remove("nopanels", "bare"); arrangePanels(); }
+export function switchPanel(name) { if (panelOn(name)) { const g = groupOf(name); for (const t of together(g) || [name]) desk.off[t] = true; const next = Object.keys(GROUPS[g]).find(t => !desk.off[t]); if (next) desk.on[g] = next; arrangePanels(); } else showPanel(name); }
 export const resetPanels = () => { Object.assign(desk, structuredClone(place0)); document.body.classList.remove("nopanels", "bare"); arrangePanels(); };
 export function arrangePanels() {
   localStorage.imagePanels = JSON.stringify(desk); let any = false;
   for (const [g, tabs] of Object.entries(GROUPS)) {
     const box = $("group-" + g), seen = Object.keys(tabs).filter(t => !desk.off[t]); box.hidden = !seen.length; if (!seen.length) continue; any = true; if (!seen.includes(desk.on[g])) desk.on[g] = seen[0]; box.classList.toggle("folded", !!desk.folded[g]);
-    box.querySelector(".heads").replaceChildren(...seen.map(t => el("button", { type: "button", role: "tab", "aria-selected": String(desk.on[g] === t), onclick: () => { if (desk.on[g] === t) desk.folded[g] = !desk.folded[g]; else { desk.on[g] = t; desk.folded[g] = false; } arrangePanels(); } }, tabs[t])), el("span", { class: "gap" }), button("more", "Panel options", e => menu(e.currentTarget, [...(desk.on[g] === "paths" ? [...P.pathMenu(), null] : g === "layers" ? [["Blending Options...", () => layerStyle(), "", !!active()], null] : g === "letters" ? [["Reset Character", plainStyle], null] : []), ["Close", () => switchPanel(desk.on[g])], ["Reset panels", resetPanels]]), { class: "icon small" }));
+    box.querySelector(".heads").replaceChildren(...seen.map(t => el("button", { type: "button", role: "tab", "aria-selected": String(desk.on[g] === t), onclick: () => { if (desk.on[g] === t) desk.folded[g] = !desk.folded[g]; else { desk.on[g] = t; desk.folded[g] = false; } arrangePanels(); } }, tabs[t])), el("span", { class: "gap" }), button("more", "Panel options", e => menu(e.currentTarget, [...(desk.on[g] === "paths" ? [...P.pathMenu(), null] : g === "layers" ? [["Blending Options...", () => layerStyle(), "", !!active()], null] : g === "brush" ? brushMenu() : g === "letters" ? [["Reset Character", plainStyle], null] : []), ["Close", () => switchPanel(desk.on[g])], ["Reset panels", resetPanels]]), { class: "icon small" }));
     for (const t of Object.keys(tabs)) $(t).hidden = desk.on[g] !== t || desk.folded[g]; if (!desk.folded[g]) DRAW[desk.on[g]]();
   }
   document.querySelector("aside").hidden = !any;
 }
 document.addEventListener("character", () => showPanel("character"));
+document.addEventListener("panel", e => showPanel(e.detail));
+for (const what of ["tool", "sized", "brush"]) document.addEventListener(what, () => { if (panelOn("tips") && !$("tips").contains(document.activeElement)) tipsPanel(); });
 document.addEventListener("adjusting", () => showPanel("properties"));
 document.addEventListener("color", () => { if (panelOn("swatches") && !document.querySelector(".picking")) DRAW.swatches(); });
 

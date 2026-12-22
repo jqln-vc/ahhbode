@@ -100,7 +100,7 @@ export function choose(add = false) { const input = el("input", { type: "file", 
 /** Files from the file window, from the clipboard, or dropped on the page. */
 export async function take(files, add = false) {
   for (const file of files) {
-    try { const doc = await read(file); if (!doc) continue; if (add && state.doc) join(doc, plain(file.name)); else { begin(doc, plain(file.name) || "Picture"); if (doc.notes.length) dialog("About this file", close => [...doc.notes.map(n => el("p", {}, n)), el("p", {}, "The file itself stays as it is. You work on a copy."), el("div", { class: "row end" }, el("button", { type: "button", class: "primary", autofocus: true, onclick: () => close() }, "OK"))]); } }
+    try { if (/\.abr$/i.test(file.name)) { await (await import("./brushes.js")).importBrushes(file); continue; } const doc = await read(file); if (!doc) continue; if (add && state.doc) join(doc, plain(file.name)); else { begin(doc, plain(file.name) || "Picture"); if (doc.notes.length) dialog("About this file", close => [...doc.notes.map(n => el("p", {}, n)), el("p", {}, "The file itself stays as it is. You work on a copy."), el("div", { class: "row end" }, el("button", { type: "button", class: "primary", autofocus: true, onclick: () => close() }, "OK"))]); } }
     catch (error) { console.warn(error); say(error.message); }
   }
 }

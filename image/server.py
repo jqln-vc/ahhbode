@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 WEB, SHARED = ROOT / "web", ROOT.parent / "shared" / "files"
-PROJECTS, FINISHED = ROOT / "data" / "projects", ROOT / "Finished images"
+PROJECTS, BRUSHES, FINISHED = ROOT / "data" / "projects", ROOT / "data" / "brushes", ROOT / "Finished images"
 PORT = 8430
 MOST = 4 << 30  # no picture is larger than this
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -106,7 +106,14 @@ def show_folder(_body):
     return {"ok": True}
 
 
-ACTIONS = {"/api/note": note, "/api/delete": delete, "/api/folder": show_folder}
+def drop_brushes(body):
+    if not re.fullmatch(r"[0-9a-f]{12}", str(body.get("id"))):
+        raise ValueError("Unknown brushes.")
+    (BRUSHES / f"{body['id']}.json").unlink(missing_ok=True)
+    return {"ok": True}
+
+
+ACTIONS = {"/api/brushes/delete": drop_brushes, "/api/note": note, "/api/delete": delete, "/api/folder": show_folder}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -155,6 +162,11 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         if path == "/api/projects":
             return self.reply(list_projects())
+        if path == "/api/brushes":
+            return self.reply(sorted(p.stem for p in BRUSHES.glob("*.json")))
+        match = re.fullmatch(r"/api/brushes/([0-9a-f]{12}\.json)", path)
+        if match:
+            return self.send_file(BRUSHES, match[1])
         match = re.fullmatch(r"/api/projects/([0-9a-f]{12})/([a-z.]+)", path)
         if match and match[2] in KEPT:
             return self.send_file(PROJECTS / match[1], match[2])
@@ -178,16 +190,17 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"error": str(error)}, 400)
 
     def do_PUT(self):
-        """A picture from the page: a project's own file, or a finished one."""
+        """A file from the page: a part of a project, a group of brushes, or a finished picture."""
         global writing
         if not self.allowed():
             return
         path, size = unquote(urlparse(self.path).path), int(self.headers.get("Content-Length") or -1)
         match, finished = re.fullmatch(r"/api/projects/([0-9a-f]{12})/([a-z.]+)", path), path.startswith("/api/finished/")
-        if not 0 <= size <= MOST or not (finished or match and match[2] in KEPT):
+        brushes = re.fullmatch(r"/api/brushes/([0-9a-f]{12}\.json)", path)
+        if not 0 <= size <= MOST or not (finished or brushes or match and match[2] in KEPT):
             self.close_connection = True
             return self.reply({"error": "Not found"}, 404)
-        folder = FINISHED if finished else folder_of(match[1])
+        folder = FINISHED if finished else BRUSHES if brushes else folder_of(match[1])
         part = folder / f"{uuid.uuid4().hex}.part"
         with LOCK:
             writing += 1
@@ -202,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                     handle.write(chunk)
                     left -= len(chunk)
             with LOCK:
-                target = free_name(path[len("/api/finished/"):]) if finished else folder / match[2]
+                target = free_name(path[len("/api/finished/"):]) if finished else folder / (brushes[1] if brushes else match[2])
                 self.put(part, target)
             self.reply({"name": target.name, "folder": str(folder)})
         except OSError as error:

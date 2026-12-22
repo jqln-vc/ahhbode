@@ -11,8 +11,9 @@ import { writing, end, pressText } from "./write.js";
 import { barFields, follow } from "./typepanel.js";
 import { pair, swatch, swap, usual } from "./color.js";
 import { printer } from "/shared/files/color.js";
-import { $, el, icon, button, choice, check, pull, mini, slider, dialog, menu, menubar, shutMenu, say, hex, unhex } from "./ui.js";
+import { $, el, icon, button, choice, check, pull, mini, dialog, menu, menubar, shutMenu, say, hex, unhex } from "./ui.js";
 import { erase, fillAll, MORE } from "./tools.js";
+import { pickBrush, brushButton } from "./brushes.js";
 import { operate, arrangePath, lineOf, isSvg, pasteSvg, heldAs } from "./paths.js";
 
 /* ---------- top ---------- */
@@ -72,8 +73,9 @@ function shapeBar() {
   const bare = box => { box.firstChild.remove(); return box; };
   return [bar(), check("Fill:", now.filled, v => { set({ filled: v }); done(); }), now.fill && bare(swatch("Fill color", now.fill, c => { if (node) { node.paint = { type: "color", color: unhex(c) }; redraw(node); changed("live"); } else { state.color = c; document.dispatchEvent(new Event("color")); } }, done)), check("Stroke:", now.lined, v => { set({ lined: v }); done(); }), bare(swatch("Stroke color", now.line, c => set({ line: c }), done)), mini("Width:", [.1, 500, 3, .1, " px"], now.width, v => set({ width: v }), done), pull([["inside", "Inside"], ["center", "Center"], ["outside", "Outside"]], now.place, v => { set({ place: v }); done(); }, "Stroke position"), bar()].filter(Boolean);
 }
+const penButton = (key, sign, name) => { const s = settings[tool.id], b = button(sign, name, () => { s[key] = !s[key]; b.setAttribute("aria-pressed", String(s[key])); document.dispatchEvent(new Event("sized")); }, { "aria-pressed": String(!!s[key]) }); return b; };
 function options() {
-  const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip();
+  const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip(); if (t.paint) out.push(brushButton(), button("panels", "Toggle the Brush Settings panel (F5)", () => switchPanel("tips")), bar());
   $("hint").textContent = transforming() ? "Drag to move, the corners to resize, outside to turn. Enter applies, Esc cancels." : t.hint; if (!state.doc) return $("options").replaceChildren();
   if (transforming()) return $("options").replaceChildren(...transformBar());
   for (const [key, field] of Object.entries(t.fields)) {
@@ -82,7 +84,8 @@ function options() {
     else if (key === "how") out.push(choice(field, s[key], v => { s[key] = v; }, "Selection"), bar());
     else if (!Array.isArray(field)) out.push(key === "kind" ? choice(field, s[key], v => { s[key] = v; strip(); }, "Kind") : pull(Object.entries(field), s[key], v => { s[key] = v; if (tool.id === "crop") frameRatio(); if (key === "mode") options(); }, { range: "Range", mode: TOOLS[tool.id].paint ? "Mode" : "Pick tool mode" }[key] || "Ratio"));
     else if (typeof field[0] === "boolean") out.push(check(field[1], s[key], v => { s[key] = v; refresh(); }));
-    else { const turned = key === "soft", box = mini(field[0] + ":", [field[1], field[2], turned ? 100 - field[3] : field[3], field[4], field[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; refresh(); }); if (key === "size") sizeBox = box; if (turned) hardBox = box; if (["opacity", "strength"].includes(key)) opacityBox = [box, key]; out.push(box); }
+    else { const turned = key === "soft", box = mini(field[0] + ":", [field[1], field[2], turned ? 100 - field[3] : field[3], field[4], field[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; refresh(); if (["size", "soft"].includes(key)) document.dispatchEvent(new Event("sized")); }); if (key === "size") sizeBox = box; if (turned) hardBox = box; if (["opacity", "strength"].includes(key)) opacityBox = [box, key]; out.push(box); }
+    if (t.paint && ["opacity", "strength"].includes(key)) out.push(penButton("byOpacity", "penOpacity", "Pen pressure controls opacity")); if (t.paint && key === "soft") out.push(penButton("bySize", "penSize", "Pen pressure controls size"));
   }
   if (tool.id === "move") out.push(bar(), aligns());
   if (tool.id === "crop") out.push(...yesNo(() => endCrop(false), () => endCrop(true), "crop"));
@@ -93,7 +96,7 @@ function options() {
   if (["hand", "zoom"].includes(tool.id)) out.push(el("button", { type: "button", class: "plain", onclick: () => zoomTo(1 / view.dpr) }, "100%"), el("button", { type: "button", class: "plain", onclick: () => fit(true) }, "Fit Screen"));
   $("options").replaceChildren(el("span", { class: "face", title: face?.[1] }, icon(face?.[2] || "move")), bar(), ...out); if (tool.id === "text") follow();
 }
-document.addEventListener("tool", () => { options(); selection(); }); document.addEventListener("writing", () => { if (tool.id === "text" && barFor !== !!writing()) options(); }); document.addEventListener("color", () => { if (["shape", "fill"].includes(tool.id) && !document.querySelector(".picking") && !$("color").contains(document.activeElement)) options(); });
+document.addEventListener("tool", () => { options(); selection(); }); document.addEventListener("brush", options); document.addEventListener("sized", () => document.querySelector(".tipnow")?.replaceWith(brushButton())); document.addEventListener("writing", () => { if (tool.id === "text" && barFor !== !!writing()) options(); }); document.addEventListener("color", () => { if (["shape", "fill"].includes(tool.id) && !document.querySelector(".picking") && !$("color").contains(document.activeElement)) options(); });
 
 /** The bar that follows a selection. */
 function selection() {
@@ -119,7 +122,7 @@ over.addEventListener("dblclick", () => { if (transforming()) endFree(true); els
 over.addEventListener("contextmenu", e => {
   e.preventDefault(); if (!state.doc || writing()) return; const at = { x: e.clientX, y: e.clientY }, t = TOOLS[tool.id];
   if (transforming()) return menu(at, [...MENUS.Edit().find(i => i?.[0] === "Transform")[1]]);
-  if (t.paint) { const s = settings[tool.id], line = (label, key, turned) => { const f = t.fields[key]; return slider(label, [f[1], f[2], turned ? 100 - f[3] : f[3], f[4], f[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; (turned ? hardBox : sizeBox)?.show(v); }); }; shutMenu(); menu(at, []); return document.querySelector(".menu").append(el("div", { class: "brush" }, line("Size", "size"), line("Hardness", "soft", true))); }
+  if (t.paint) return pickBrush(at);
   if (["marquee", "wand"].includes(tool.id) && state.sel) return menu(at, selectionMenu());
   if (tool.id === "zoom" || tool.id === "hand") return menu(at, MENUS.View().slice(4, 7));
   const r = over.getBoundingClientRect(), x = (e.clientX - r.left - view.x) / view.zoom, y = (e.clientY - r.top - view.y) / view.zoom, hit = under(x, y); menu(at, [...(hit && !state.picked.includes(hit.id) ? [[`Select ${hit.name}`, () => pick(hit.id)], null] : []), ...layerMenu()]);
@@ -158,7 +161,7 @@ addEventListener("keydown", e => {
   if (/^[0-9]$/.test(key) && !e.shiftKey) return run(() => opacity(key));
   if (key === "x") return run(swap); if (key === "d") return run(usual);
   const smaller = e.code === "BracketLeft" || key === "[", larger = e.code === "BracketRight" || key === "]";
-  if ((smaller || larger) && sizeBox) return run(() => { const s = settings[tool.id], f = TOOLS[tool.id].fields.size; if (e.shiftKey) { s.soft = Math.max(0, Math.min(100, s.soft + (larger ? -25 : 25))); hardBox.show(100 - s.soft); } else { s.size = Math.max(f[1], Math.min(f[2], Math.round(larger ? s.size * 1.15 + 1 : s.size / 1.15 - 1))); sizeBox.show(s.size); } refresh(); });
+  if ((smaller || larger) && sizeBox) return run(() => { const s = settings[tool.id], f = TOOLS[tool.id].fields.size; if (e.shiftKey) { s.soft = Math.max(0, Math.min(100, s.soft + (larger ? -25 : 25))); hardBox.show(100 - s.soft); } else { s.size = Math.max(f[1], Math.min(f[2], Math.round(larger ? s.size * 1.15 + 1 : s.size / 1.15 - 1))); sizeBox.show(s.size); } refresh(); document.dispatchEvent(new Event("sized")); });
   const letter = /^[a-z]$/.test(key) ? key : e.code.startsWith("Key") ? e.code.slice(3).toLowerCase() : "", p = letter && STRIP.find(q => q?.key === letter); if (p) run(() => e.shiftKey ? cycle(p) : wear(lastFace.get(p)));
 });
 addEventListener("keyup", e => { if (e.key === " ") space(false); }); addEventListener("blur", () => space(false));

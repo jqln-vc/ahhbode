@@ -111,7 +111,7 @@ class Stroke {
       const angle = tip.angle * Math.PI / 180 + (d ? (turn() - .5) * 2 * Math.PI * (d.angle.jitter || 0) + (d.angle.control === "direction" ? -way : d.angle.control === "initial direction" ? -(this.first ?? way) : d.angle.control === "fade" ? 2 * Math.PI * by(d.angle) : d.angle.control === "pen pressure" ? 2 * Math.PI * (1 - pressure) : 0) : 0);
       let px = x - this.x, py = y - this.y; if (spin?.on) { const far = (turn() - .5) * 2 * spin.amount * size, along = spin.both ? (turn() - .5) * 2 * spin.amount * size : 0; px += -Math.sin(way) * far + Math.cos(way) * along; py += Math.cos(way) * far + Math.sin(way) * along; }
       const t = tip.transfer, flow = o.flow * (t?.on ? part(t.flow) * part(t.opacity) : 1) * (o.byOpacity ? pressure : 1), sheet = tipOf(tip, size, o.soft, this.how === "paint" ? o.color : "#000000"), k = size / sheet.size, { s } = this;
-      if (flow <= .002) continue; s.globalAlpha = flow; const flipX = tip.flipX !== (d?.flipX && turn() < .5), flipY = tip.flipY !== (d?.flipY && turn() < .5);
+      if (flow <= .002) continue; s.globalAlpha = flow; const flipX = tip.flipX !== (!!d?.flipX && turn() < .5), flipY = tip.flipY !== (!!d?.flipY && turn() < .5);
       if (round > .995 && !angle && !flipX && !flipY || round > .995 && !tip.sample) s.drawImage(sheet.canvas, px - sheet.canvas.width * k / 2, py - sheet.canvas.height * k / 2, sheet.canvas.width * k, sheet.canvas.height * k);
       else { s.save(); s.translate(px, py); s.rotate(-angle); s.scale(k * (flipX ? -1 : 1), k * round * (flipY ? -1 : 1)); s.drawImage(sheet.canvas, -sheet.canvas.width / 2, -sheet.canvas.height / 2); s.restore(); }
       s.globalAlpha = 1; this.dirty(px, py, Math.hypot(sheet.canvas.width, sheet.canvas.height) * k / 2 + 1);
@@ -154,6 +154,11 @@ class Stroke {
     c.drawImage(this.spare, 0, 0, w, h, x, y, w, h); c.restore();
     draw(this.far ? undefined : this.shown);
   }
+}
+/** A line painted with this brush on an empty canvas, to show how it looks. line: [x, y, pressure]. */
+export function sampleStroke(options, line, w, h) {
+  const canvas = newCanvas(w, h), s = Object.assign(Object.create(Stroke.prototype), { options: { opacity: 1, ...options }, how: "paint", x: 0, y: 0, count: 0, s: canvas.getContext("2d") });
+  for (const p of line) s.line(...p); if (s.waits) s.stamp(...s.last, s.press); return canvas;
 }
 function sharper(base) {
   const soft = blurred(base, 1.6).getContext("2d").getImageData(0, 0, base.width, base.height).data, p = base.getContext("2d").getImageData(0, 0, base.width, base.height), d = p.data;
