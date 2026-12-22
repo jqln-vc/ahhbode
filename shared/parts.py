@@ -16,6 +16,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
+STILL = 180  # seconds without any sign of progress. A slow connection still brings some bytes in that time
+WORKING = []  # the program that gets packages now
+
+
 def python(folder):
     """The app's own Python, or the common one when it needs no packages."""
     return folder / ".venv" / "Scripts" / "pythonw.exe" if (folder / "requirements.txt").is_file() else Path(sys.base_prefix) / "pythonw.exe"
@@ -40,25 +44,88 @@ def ready(folder):
     return True
 
 
+def size(place):
+    """All bytes below this folder. They grow while something is downloaded or unpacked."""
+    total = 0
+    for folder, _, names in os.walk(place):
+        for name in names:
+            try:
+                total += os.path.getsize(os.path.join(folder, name))
+            except OSError:  # it was moved in this moment
+                pass
+    return total
+
+
+def stop(run):
+    """End a program together with the programs it started."""
+    if run.poll() is None and sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True)
+    if run.poll() is None:
+        run.kill()
+    run.wait()
+
+
+def finish(run, place, each, limit=STILL, look=10):
+    """Read what a program writes until it ends. True when it did its work, None when it stood still for `limit` seconds:
+    not a line, and not one byte more in `place`."""
+    heard = [time.time()]
+
+    def read():
+        for line in run.stdout:
+            heard[0] = time.time()
+            each(line)
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    before = size(place)
+    while True:
+        try:
+            code = run.wait(look)
+            reader.join(10)
+            return code == 0
+        except subprocess.TimeoutExpired:
+            now = size(place)
+            if now != before:
+                before, heard[0] = now, time.time()
+            elif time.time() - heard[0] > limit:
+                stop(run)
+                return None
+
+
 def get_packages(folder, report):
-    plain = dict(os.environ, PYTHONUTF8="1")  # folder names may hold any letters
     place = folder / ".venv"
-    program, mark = place / "Scripts" / "python.exe", place / "ready.txt"
+    spare = place / "temp"  # pip downloads into it, so the growing folder shows the progress
+    plain = dict(os.environ, PYTHONUTF8="1")  # folder names may hold any letters
+    program, mark, half = place / "Scripts" / "python.exe", place / "ready.txt", place / "unfinished.txt"
     mark.unlink(missing_ok=True)
-    if not (program.is_file() and f"home = {Path(sys.base_prefix)}" in (place / "pyvenv.cfg").read_text(encoding="utf-8")):
-        subprocess.run([str(Path(sys.base_prefix) / "pythonw.exe"), "-m", "venv", "--clear", str(place)], check=True, capture_output=True, env=plain)
-    run = subprocess.Popen([str(program), "-m", "pip", "--isolated", "install", "--no-cache-dir", "--only-binary=:all:", "--disable-pip-version-check",
-                            "--progress-bar", "off", "-r", str(folder / "requirements.txt")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, encoding="utf-8", errors="replace", env=plain)
     steps = 0
-    for line in run.stdout:
+
+    def each(line):
+        nonlocal steps
         print(line, end="")
         if line.lstrip().startswith(("Collecting", "Downloading", "Installing")):
             steps += 1
             report(1 - 0.975 ** steps)  # how many there are is not known, so the bar slows down
-    if run.wait():
-        raise RuntimeError("Some parts could not be downloaded. Check the internet connection and try again.")
-    mark.write_text(wanted(folder))
+    for _ in range(2):
+        # Whatever a stopped attempt left could look complete to pip, so that one starts from an empty environment.
+        facts = place / "pyvenv.cfg"
+        if half.exists() or not (program.is_file() and facts.is_file() and f"home = {Path(sys.base_prefix)}" in facts.read_text(encoding="utf-8")):
+            subprocess.run([str(Path(sys.base_prefix) / "pythonw.exe"), "-m", "venv", "--clear", str(place)], check=True, capture_output=True, env=plain)
+        half.touch()
+        spare.mkdir(exist_ok=True)
+        run = subprocess.Popen([str(program), "-m", "pip", "--isolated", "install", "--no-cache-dir", "--only-binary=:all:", "--disable-pip-version-check",
+                                "--progress-bar", "off", "-r", str(folder / "requirements.txt")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, encoding="utf-8", errors="replace", env=dict(plain, TEMP=str(spare), TMP=str(spare)))
+        WORKING.append(run)
+        done = finish(run, place, each)
+        WORKING.remove(run)
+        if done:
+            shutil.rmtree(spare, ignore_errors=True)
+            half.unlink()
+            return mark.write_text(wanted(folder))
+        if done is False:
+            raise RuntimeError("Some parts could not be downloaded. Check the internet connection and try again.")
+        print("Stood still, and was stopped.")
+    raise RuntimeError("Getting the parts stood still twice. Check the internet connection and try again.")
 
 
 PAGE = """<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Getting NAME ready</title><style>
@@ -127,6 +194,9 @@ def show(program, folder, name, more=None):
     while window.poll() is None and not state["done"]:
         time.sleep(0.3)
     address.unlink(missing_ok=True)
+    if not state["done"]:  # the window was closed, so nothing may go on unseen
+        for run in list(WORKING):
+            stop(run)
     if state["done"]:
         try:
             window.wait(8)

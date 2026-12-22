@@ -35,7 +35,7 @@ def get_ffmpeg(report):
     TOOLS.mkdir(exist_ok=True)
     part = TOOLS / "ffmpeg.zip"
     # Windows' own curl uses the certificates of the computer. Short names, because it cannot write to every folder name.
-    run = subprocess.Popen([r"C:\Windows\System32\curl.exe", "-fsSL", "--retry", "3", "-C", "-", "-o", part.name, url], cwd=TOOLS)
+    run = subprocess.Popen([r"C:\Windows\System32\curl.exe", "-fsSL", "--retry", "3", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "120", "-C", "-", "-o", part.name, url], cwd=TOOLS)
     while run.poll() is None:
         time.sleep(0.3)
         report(part.stat().st_size / size if part.exists() else 0)
