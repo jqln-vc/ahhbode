@@ -18,3 +18,5 @@ __pycache__/
 /gpu/
 /models/
 /build/
+# The shortcut holds the path of this copy
+*.lnk

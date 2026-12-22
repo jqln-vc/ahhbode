@@ -21,6 +21,7 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parent.parent
 CLONE = Path.home() / "Desktop" / "Моя папка" / "apps"  # the whole repository
 FOLDER = CLONE / "video"
+LINK = CLONE / "Ahhbode Video.lnk"
 DATA, PICTURES = FOLDER / "data", SOURCE / "build" / "pictures"
 URL = "http://127.0.0.1:8420/api/"
 GIT = r"C:\Program Files\Git\cmd"
@@ -128,6 +129,54 @@ def extras_on_film(film, clip):
     check("looks for a person to cut out", "No person was found" in (job.get("error") or ""), f"{took} s {job['state']} {job.get('error', '')}")
 
 
+def shortcut_facts():
+    """What Windows itself reads from the shortcut."""
+    script = (f"$p='{LINK}';$l=(New-Object -ComObject WScript.Shell).CreateShortcut($p);"
+              "$i=(New-Object -ComObject Shell.Application).Namespace((Split-Path $p)).ParseName((Split-Path $p -Leaf));"
+              "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+              "@{target=$l.TargetPath;words=$l.Arguments;icon=$l.IconLocation;id=$i.ExtendedProperty('System.AppUserModel.ID');"
+              "verbs=@($i.Verbs()|ForEach-Object{$_.Name})}|ConvertTo-Json")
+    run = subprocess.run([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", script],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return json.loads(run.stdout) if run.stdout.strip() else {"error": run.stderr}
+
+
+def taskbar_facts():
+    """ID, command, name, and icon that Windows holds for each window of the editor."""
+    sys.path.insert(0, str(SOURCE))
+    import shortcut
+    ctypes.windll.ole32.CoInitialize(None)
+    found = []
+    for handle, *_ in editor_windows():
+        store = shortcut.store_of(handle)
+        found.append({name: shortcut.read(store, number) for name, number in
+                      (("id", shortcut.IDENTITY), ("command", shortcut.COMMAND), ("name", shortcut.TITLE), ("icon", shortcut.ICON_PLACE))})
+        shortcut.let_go(store)
+    return found
+
+
+def through_shortcut():
+    """The shortcut updates first, and still opens the editor when GitHub does not answer or wants a sign-in."""
+    def opens(what, limit=60):
+        close_editor()
+        until(lambda: not still_open(), 30)
+        time.sleep(1)
+        began = time.time()
+        os.startfile(LINK)
+        check(f"the shortcut opens the editor {what}", until(editor_windows, limit), f"{time.time() - began:.0f} s")
+        until(lambda: api("state"), 30)
+    git("-C", SOURCE, "commit", "-q", "--allow-empty", "-m", "The newest version")
+    opens("after an update")
+    check("the shortcut gets the newest version", "The newest version" in git("-C", FOLDER, "log", "-1"))
+    before = {w[0] for w in windows()}
+    for what, address in (("when GitHub does not answer", "https://10.255.255.1/none"), ("without a connection", "https://127.0.0.1:9/none"),
+                          ("without a GitHub sign-in", git("-C", SOURCE, "remote", "get-url", "origin").strip())):
+        git("-C", CLONE, "remote", "set-url", "origin", address)
+        opens(what, 40)
+    others = [w for w in windows() if w[0] not in before and w not in editor_windows()]
+    check("asks for no sign-in and shows no other window", not others, str(others))
+
+
 def own_versions():
     """Changed copies of the editor: one that works, and one that does not start."""
     run = subprocess.run([FOLDER / ".venv/Scripts/pythonw.exe", FOLDER / "tweak.py", FOLDER], capture_output=True, text=True,
@@ -172,9 +221,16 @@ def use():
     check("finds the speech program", state["whisper"])
     time.sleep(4)
     picture("1-first-start")
-    open_editor()
+    facts = shortcut_facts()
+    print("     shortcut:", facts)
+    check("makes a shortcut with the editor's icon", facts.get("target") == str(FOLDER / "tools/python/pythonw.exe") and "--update" in facts["words"]
+          and facts["icon"].startswith(str(FOLDER / "web/icon.ico")))
+    os.startfile(LINK)
     time.sleep(6)
     check("a second start uses the same editor", len(editor_windows()) == 2, str(len(editor_windows())))
+    marks = taskbar_facts()
+    check("its windows belong to the shortcut in the taskbar", all(m["id"] == facts["id"] and m["id"].startswith("Ahhbode.Video.") and m["name"] == "Ahhbode Video"
+          and str(FOLDER) in m["command"] and str(FOLDER) in m["icon"] for m in marks), str(marks))
 
     ffmpeg = FOLDER / "tools/ffmpeg/ffmpeg.exe"
     filters = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True, text=True).stdout
@@ -271,7 +327,14 @@ def main():
                               "Get-CimInstance Win32_Process | Sort-Object CreationDate | Select-Object -Last 25 | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }"],
                              capture_output=True, text=True, errors="replace").stdout)
     check("lets go of its folder", free)
-    moved.rename(CLONE)
+    os.startfile(moved / "start.bat")
+    check("opens after the folder was moved", until(editor_windows, 60))
+    script = f"(New-Object -ComObject WScript.Shell).CreateShortcut('{moved / LINK.name}').TargetPath"
+    check("repairs the shortcut after the folder was moved", until(lambda: "apps 2" in subprocess.run(
+        [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", script], capture_output=True, text=True, errors="replace").stdout, 20))
+    close_editor()
+    until(lambda: not still_open(), 30)
+    check("can be moved back", until(lambda: moved.rename(CLONE), 30))
     # As in a clone from before the video editor had its own folder. The update must bring everything along.
     old = [name for name in ("data", "Finished videos", "tools", ".venv") if (FOLDER / name).is_dir()]
     for name in old:
@@ -282,6 +345,7 @@ def main():
           and api("speech", {"language": "en"})["need"] == 0)
     check("moves projects and films from the old place", len(old) == 4 and not any((CLONE / name).exists() for name in old)
           and (FOLDER / "Finished videos" / "Folder test.mp4").is_file())
+    through_shortcut()
     changed = git("-C", FOLDER, "status", "--porcelain")
     check("leaves the files from GitHub as they are", not changed.strip(), changed)
     close_editor()
