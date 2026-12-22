@@ -70,26 +70,35 @@ def open_file(raw, name):
     ready()
     key = new_folder()
     try:
-        start = raw[:1024]
-        if b"%PDF-" not in start:
-            if start.startswith(b"%!PS") or start.startswith(b"\xc5\xd0\xd3\xc6"):
-                raise ValueError("This is an older kind of Illustrator or EPS file, which cannot be opened yet. Saved again from Illustrator with \"Create PDF Compatible File\", it opens here.")
+        if b"%PDF-" in raw[:1024]:
+            import pdf_read
+            drawing, notes = pdf_read.read(raw, folder(key))
+            shown = " ".join(n.get("text", "") for l in drawing["layers"] for n in walk(l["children"]))
+            if "saved without PDF Content" in shown:  # the page only says so, and the drawing is in Illustrator's own data
+                import ai_native
+                import pikepdf
+                with pikepdf.open(io.BytesIO(raw)) as pdf:
+                    own = ai_native.private_data(pdf)
+                if not own:
+                    raise ValueError("This Illustrator file holds no drawing that can be read here. Save it again from Illustrator with \"Create PDF Compatible File\".")
+                drawing, notes = ai_native.read(own, folder(key))
+        elif raw.startswith((b"%!PS", b"\xc5\xd0\xd3\xc6")):
+            if b"Adobe Illustrator" not in raw[:200_000]:
+                raise ValueError("This EPS file was not made by Illustrator and cannot be opened. Save it as PDF or SVG in the program that made it.")
+            import ai_native
+            drawing, notes = ai_native.read(raw, folder(key))
+        else:
             raise ValueError("This is not a PDF or Illustrator file.")
-        import pdf_read
-        drawing, notes = pdf_read.read(raw, folder(key))
-        words = " ".join(n.get("text", "") for l in drawing["layers"] for n in walk(l["children"]))
-        if "saved without PDF Content" in words:
-            raise ValueError("This Illustrator file was saved without \"Create PDF Compatible File\", so only Illustrator can read it for now. Saved again with that box ticked, it opens here.")
         for layer in drawing["layers"]:
             for node in walk(layer["children"]):
                 if node.pop("redo", None):
                     node.update({k: v for k, v in draw_text(node).items() if k in ("d", "box")})
-        drawing["mode"] = guess_mode(drawing)
+        drawing["mode"] = drawing.get("mode") or guess_mode(drawing)
     except Exception:
         import shutil
         shutil.rmtree(DRAWINGS / key, ignore_errors=True)
         raise
-    drawing["name"] = re.sub(r"\.(pdf|ai)$", "", name, flags=re.I) or drawing["name"] or "Untitled"
+    drawing["name"] = re.sub(r"\.(pdf|ai|eps)$", "", name, flags=re.I) or drawing["name"] or "Untitled"
     save_drawing(key, drawing)
     return {"key": key, "drawing": drawing, "notes": notes}
 

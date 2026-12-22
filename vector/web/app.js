@@ -2,7 +2,7 @@
 /* Start, buttons, and keys. */
 
 function theme(name) { document.documentElement.dataset.theme = name; localStorage.theme = name; if (doc) draw(); }
-theme(localStorage.theme || "dark");
+theme(localStorage.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));
 
 for (const b of document.querySelectorAll("button[data-tool]")) b.onclick = () => setTool(b.dataset.tool);
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => { tab = b.dataset.tab; draw(); };

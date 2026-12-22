@@ -14,6 +14,10 @@ Downloaded into the app's folder at the first start, from https://pypi.org:
   Pillow, MIT-CMU License, with Little CMS, MIT License
   vtracer, MIT License (also offered under Apache License 2.0)
   lxml, BSD 3-Clause
+  zstandard, BSD 3-Clause, with Zstandard, BSD 3-Clause
+
+What newer versions of Illustrator write into their files is described in the notes of the npm package "ai-file" by Lucas
+  Goncalves, MIT License. ai_native.py follows these notes. No code was taken from it.
 
 The smoothing of freehand lines follows Philip J. Schneider, "An Algorithm for Automatically Fitting Digitized
   Curves", Graphics Gems, 1990.
