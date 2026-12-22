@@ -15,7 +15,7 @@ All paths here are inside `video`. Rules for the whole repository are in `../CLA
 - Long work runs in the background with progress. Opening an hour-long recording must stay almost immediate.
 - Graphics card code always needs a processor fallback.
 - Recordings are used where they are. Never copy, move, or change them, and never commit media.
-- Look: burgundy, moss green, terracotta, and deep blue lead; glass, leather, and curves; dark and light themes; neutral grey around the preview. Themes set `--c` in `web/themes.js`, and "themes" in `web/style.css` mixes panels and text from it; use those variables, so that text stays readable (4.5 to 1) in every theme.
+- Look: burgundy, moss green, terracotta, and deep blue lead, with the turquoise of the logo beside the blue; glass, leather, and curves; dark and light themes; neutral grey around the preview. Themes set `--c` in `web/themes.js`, and "themes" in `web/style.css` mixes panels and text from it; use those variables, so that text stays readable (4.5 to 1) in every theme.
 - Interface text: short, plain sentences, no emoji, no em dashes.
 - New Python packages go in `requirements.txt`, which `start.bat` installs after an update.
 - Everything stays inside this folder, and deleting it must leave nothing behind: Python and FFmpeg in `tools`, packages in `.venv`, the rest in `data`, films in `Finished videos`. Nothing is installed, and nothing goes to the registry or the person's other folders. `desktop.py` sets this up. `tests/try_folder.py` checks it on Windows. The one exception is `start.bat`, which brings projects from the top of the repository, where the editor was until December 2026.
