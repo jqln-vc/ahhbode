@@ -296,6 +296,7 @@ def render(segments, media, work, out, progress, codec, layers=(), captions=None
 
     Short pieces let several run at once, also in an uncut hour. Sound is not split, so no clicks appear.
     """
+    import looks
     import overlays
     first = media[segments[0]["m"]]
     width, height = first["width"] // 2 * 2, first["height"] // 2 * 2
@@ -318,6 +319,10 @@ def render(segments, media, work, out, progress, codec, layers=(), captions=None
         look = f"format=gbrp,lut3d={cube}," if cube else ""  # untouched color skips two conversions
         # Start on a real frame of the recording, a tenth early, so no frame is skipped or repeated where pieces meet.
         start = max(0, round(seg["in"] * item["fps"]) / item["fps"] + at / fps - 0.1 / item["fps"])
+        cover = looks.of(layers, (seg["begin"] + at) / fps)
+        if cover:  # these frames are redrawn around the speaker first, then treated like the recording
+            item, zero = looks.full(item, item["source"], start, frames / fps + 0.5, cover, work / f"look-{name}")
+            start = max(0, start - zero)
         base = (f"fps={rate},scale={width}:{height}:force_original_aspect_ratio=decrease:"
                 f"in_color_matrix={item['matrix']}:out_color_matrix=bt709:out_range=tv,"
                 f"pad={width}:{height}:-1:-1,setsar=1,{look}tpad=stop_mode=clone:stop=5")
@@ -326,6 +331,8 @@ def render(segments, media, work, out, progress, codec, layers=(), captions=None
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.5f}", "-t", f"{frames / fps + 0.5:.4f}", "-i", item["source"], *inputs, "-an",
              "-filter_complex", graph, "-map", "[out]", "-frames:v", frames, "-c:v", codec, *ENCODERS[codec][1], "-video_track_timescale", "90000",
              "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", name], cwd=work)
+        if cover:
+            Path(item["source"]).unlink()  # large, and no longer needed
 
     def sound(name, seg, at, frames):
         item, length = media[seg["m"]], frames / fps

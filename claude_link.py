@@ -27,6 +27,7 @@ ops, applied in order, may contain:
 {"op":"remove_range","from":12.0,"to":15.5}  cut timeline seconds
 {"op":"adjust","brightness":0,"contrast":0,"saturation":0,"temperature":0,"tint":0,"volume":100}  absolute slider values, -100 to 100 (volume 0 to 200); include only the ones to change
 {"op":"text","at":"L3","style":"title"|"name"|"quote"|"chapter","text":"...","seconds":4}  words on screen from that line on; for name put the role on a second line
+{"op":"look","at":"L3","style":"natural"|"island"|"paper"|"outline","text":"","seconds":5}  an effect around the speaker: island leaves color only on them, paper cuts them out, outline draws around them; text, if any, stands behind them (natural = only the text)
 {"op":"captions","style":"fill"|"word"|"build"|"quiet"}  or {"op":"captions","on":false}
 {"op":"auto","kind":"silence"|"balance"|"level"}  run a free local tool
 Use ranges whenever ids are consecutive. Use only ids and times you were given. If no edit is needed or the data is missing, return an empty ops list and say so in reply."""

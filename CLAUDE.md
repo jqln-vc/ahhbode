@@ -5,6 +5,7 @@
 - Main goal: spend as few Claude tokens as possible. Do work locally first, send transcript text instead of video, and accept only the listed edit operations back. All Claude code stays in `claude_link.py`.
 - The preview (`colorMatrix` in `web/app.js`) and the export (`color_matrix` in `engine.py`) must give the same colors. Change both together.
 - What lies over the video is drawn twice: `web/layers.js` for the preview and `overlays.py` for the export. Change both together. Places are fractions of the frame, so any output size works.
+- Looks around the speaker are drawn only in `looks.py`. The preview plays a small clip from it, so there is no second version to keep equal. What moves in a look depends only on the frame number.
 - Files a feature downloads go through `models.py`, which asks the person first.
 - Long work runs in the background with progress. Opening an hour-long recording must stay almost immediate.
 - Graphics card code always needs a processor fallback.

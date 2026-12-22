@@ -63,6 +63,10 @@ Captions are in the "Looks" tab and use the transcript. A second language is tra
 
 Pexels asks for a personal key once: https://www.pexels.com/api/. It is kept in `data/settings.json`.
 
+## Looks around the speaker
+
+The "Looks" tab can put a title behind the speaker, leave color only on them, cut them out of paper, or draw around them. Click one to put it at the playhead, then change its color and words under "Adjust". A small clip is prepared for the preview; the export draws the same look in full size. The first use downloads about 16 MB (Google's selfie multiclass model, Apache 2.0, https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter). Everything runs on this computer.
+
 ## Transcription
 
 The first transcription downloads a Whisper model. English and Portuguese use `small`. Ukrainian and "Detect" use `turbo`, because `small` makes about 19 percent word errors in Ukrainian, against about 6 in English and 7 in Portuguese (https://arxiv.org/pdf/2212.04356, Table 13). `turbo` is slower without a graphics card. To choose another model, set `EDITOR_WHISPER_MODEL`.
@@ -74,6 +78,7 @@ The first transcription downloads a Whisper model. English and Portuguese use `s
 | `server.py` | Serves the page and saves the project, on this computer only |
 | `engine.py` | FFmpeg and Whisper work |
 | `overlays.py` | Draws captions, text, pictures, and a second video into an export |
+| `looks.py` | Finds the speaker and draws the looks around them |
 | `stock.py`, `translate.py` | Pexels search, translation on this computer |
 | `models.py` | Extra downloads. The editor always asks first |
 | `claude_link.py` | The only file that talks to Claude, so the connection can be replaced |

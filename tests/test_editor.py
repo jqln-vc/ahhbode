@@ -1,4 +1,5 @@
 """Checks for the engine and the local server. Run: python -m unittest discover tests"""
+import importlib.util
 import json
 import os
 import subprocess
@@ -15,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("EDITOR_ENCODER", "libx264")
 import engine
+import looks
 import overlays
 import server
 
@@ -91,6 +93,21 @@ class Editor(unittest.TestCase):
         self.assertLess(loud[0], 50)
         self.assertGreater(loud[1], 1000)
         self.assertLess(loud[2], 50)
+
+    @unittest.skipUnless(importlib.util.find_spec("cv2"), "OpenCV is not installed")
+    def test_look_keeps_every_frame(self):
+        import numpy
+        item, before = dict(self.info, id="a"), (looks._see, looks.CACHE)
+        looks._see, looks.CACHE = lambda picture: numpy.ones((256, 256), "float32"), self.folder / "cache"  # the speaker fills the frame
+        try:
+            look = {"kind": "look", "style": "outline", "color": "#b5573a", "m": "a", "s": 10.0, "from": .6, "to": 1.6}
+            with tempfile.TemporaryDirectory(dir=self.folder) as work:
+                engine.export([{"m": "a", "in": a, "out": b, "color": {}, "volume": 100} for a, b in ((2, 3), (10, 11))], {"a": item}, Path(work), Path(work) / "out.mp4", lambda p: None, [look])
+                self.assertEqual(frame_numbers(Path(work) / "out.mp4"), [*range(50, 75), *range(250, 275)])
+            name, first = looks.preview(item, self.video, 4, 6, look, lambda p: None)
+            self.assertEqual(looks.preview(item, self.video, 4.5, 5, look, lambda p: self.fail("made again")), (name, first))
+        finally:
+            looks._see, looks.CACHE = before
 
     def test_speech_cannot_act_as_a_caption_command(self):
         self.assertEqual(overlays.plain("{\\an8} one\\N two\n"), "(/an8) one/N two")

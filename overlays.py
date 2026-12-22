@@ -120,7 +120,7 @@ def draw(work, name, base, layers, captions, start, frames, rate, width, height)
     fps, end = float(rate), start + frames / float(rate)
     clocked = f"setpts=N/({rate})/TB+{start:.6f}/TB"
     inputs, graph, last = [], [f"[0:v]{base},{clocked}[v0]"], "v0"
-    active = [x for x in layers if x["from"] < end - 0.5 / fps and x["to"] > start + 0.5 / fps]
+    active = [x for x in layers if x["kind"] != "look" and x["from"] < end - 0.5 / fps and x["to"] > start + 0.5 / fps]
     count = 1
 
     def box(b):

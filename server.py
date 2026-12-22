@@ -1,4 +1,5 @@
 """Local web server for the editor. Run: python server.py"""
+import hashlib
 import importlib.util
 import json
 import os
@@ -18,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import claude_link
 import engine
+import looks
 import models
 import stock
 import translate
@@ -26,6 +28,7 @@ ROOT = Path(__file__).resolve().parent
 WEB, DATA = ROOT / "web", ROOT / "data"
 PORT = 8420
 models.FOLDER = DATA / "models"
+looks.CACHE = DATA / "cache"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".woff2": "font/woff2", ".jpg": "image/jpeg", ".json": "application/json", ".mp4": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm",
          ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp"}
@@ -254,7 +257,8 @@ def asset_path(name):
 def add_asset(name, part):
     """Check a new picture and keep it under a name of its own."""
     size = engine.picture_size(part)
-    kept = part.with_name(uuid.uuid4().hex[:12] + Path(name).suffix.lower())
+    # Words painted by the page are made again when needed, so the same ones share a file and old ones are cleared at the start.
+    kept = part.with_name(("t" + hashlib.sha256(part.read_bytes()).hexdigest()[:16] if name == "text.png" else uuid.uuid4().hex[:12]) + Path(name).suffix.lower())
     part.replace(kept)
     return {"asset": kept.name, "name": Path(name).stem[:80], **size}
 
@@ -277,10 +281,22 @@ def clean_box(raw):
     return [x, y, w, h, number(raw[4], 0, 0.5)]
 
 
+def clean_look(x):
+    if x["style"] not in looks.STYLES or not re.fullmatch(r"#[0-9a-f]{6}", x["color"]):
+        raise ValueError("Unknown look.")
+    look = {"kind": "look", "style": x["style"], "color": x["color"], "m": str(x["m"]), "s": number(x["s"], 0, 1e6)}
+    if x.get("asset"):
+        look.update(words=asset_path(x["asset"]), x=number(x["x"], -2, 3), y=number(x["y"], -2, 3), wide=number(x["wide"], 0, 20), high=number(x["high"], 0, 20))
+    return look
+
+
 def clean_layers(raw):
     """Accept only known files and sane numbers from the page."""
     result = []
     for x in raw:
+        if x["kind"] == "look":
+            result.append(dict(clean_look(x), **{k: number(x[k], 0, 1e6) for k in ("from", "to")}))
+            continue
         layer = {"kind": x["kind"], "from": number(x["from"], 0, 1e6), "to": number(x["to"], 0, 1e6), "box": clean_box(x["box"]),
                  "move": x["move"] if x["move"] in ("fade", "rise", "slide") else "none"}
         if x["kind"] == "video":
@@ -365,9 +381,23 @@ def translate_job(body):
     return start_job(work)
 
 
+def look_job(body):
+    """A small clip of a look for the preview."""
+    item, look = MEDIA[body["media"]], clean_look(body["look"])
+    start, end = number(body["from"], 0, 1e6), number(body["to"], 0, 1e6)
+    looks.ready()
+
+    def work(progress):
+        name, first = looks.preview(item, source_of(item), start, end, look, progress)
+        return {"url": f"/looks/{name}", "from": first}
+    return start_job(work)
+
+
 def export_job(body):
     segments = clean_segments(body["segments"])
     layers, captions = clean_layers(body.get("layers") or []), clean_captions(body.get("captions"))
+    if any(x["kind"] == "look" for x in layers):
+        looks.ready()
     name = (re.sub(r"[^\w\- ]", "", body.get("name", "")).strip() or "video") + ".mp4"
 
     def work(progress):
@@ -519,6 +549,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(DATA / "media", path[7:])
         if path.startswith("/assets/"):
             return self.send_file(DATA / "assets", path[8:])
+        if path.startswith("/looks/"):
+            return self.send_file(DATA / "cache" / "looks", path[7:])
         if path == "/api/stock":
             return self.reply({"key": bool(settings().get("pexels"))})
         if path.startswith("/exports/"):
@@ -577,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
-                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job}
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job}
             if self.path == "/api/project":
                 DATA.mkdir(exist_ok=True)
                 with LOCK:
@@ -604,6 +636,8 @@ def main():
     threading.Thread(target=look, daemon=True).start()
     for item in list(MEDIA.values()):
         start_steps(item)
+    for old in (DATA / "assets").glob("t*.png"):
+        old.unlink(missing_ok=True)
     url = f"http://127.0.0.1:{PORT}/"
     print(f"Editor ready at {url}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv:

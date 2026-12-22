@@ -8,7 +8,7 @@ const CAPTIONS = { fill: "Follow the voice", word: "Light up each word", build: 
 const TEXTS = { title: "Title", name: "Name", quote: "Quote", chapter: "Chapter card" };
 const MOVES = { fade: "Fade", rise: "Rise", slide: "Slide", none: "None" };
 const PLACES = { corner: "Small, on top", side: "Side by side", full: "Speaker in the corner", cover: "Cover the speaker" };
-const KINDS = { text: "Text", picture: "Picture", video: "Video on top" };
+const KINDS = { text: "Text", look: "Speaker look", picture: "Picture", video: "Video on top" };
 const SUBS = { on: true, style: "fill", color: "caramel", size: .062, y: .93, second: "" };
 const FRESH = {
   title: { size: .13, x: .5, y: .5, move: "rise" }, name: { size: .055, x: .22, y: .7, move: "slide" },
@@ -148,6 +148,7 @@ function paintCaption(g, c, time, W, H) {
 }
 
 /* ---------- on the preview ---------- */
+const worded = l => l.kind === "text" || l.kind === "look"; // drawn by paintText
 const nodes = new Map();
 const ratioOf = l => l.kind === "video" ? media[l.media].height / media[l.media].width : l.high / l.wide;
 /** Place of a picture or video: left, top, width, height as fractions, and the corner radius as a fraction of the shorter side. */
@@ -189,20 +190,20 @@ function drawLayers() {
     if (!KINDS[l.kind]) return;
     const on = segs.length && head >= from - 1e-3 && (head < to || head === total() && to === total()), n = nodeFor(l); n.hidden = !on;
     if (l.kind === "video") playAlong(n.querySelector("video"), l, on, head - from);
-    if (!on) return;
-    n.classList.toggle("on", l.id === picked); const { x, y, ...own } = l, key = [shown.w, frameSize().w, JSON.stringify(l.kind === "text" ? own : l)].join();
+    if (l.kind === "look" && !l.text) n.hidden = true; if (n.hidden) return;
+    n.classList.toggle("on", l.id === picked); const { x, y, ...own } = l, key = [shown.w, frameSize().w, JSON.stringify(worded(l) ? own : l)].join();
     if (n.look !== key) {
       n.look = key; n.style.zIndex = l.place === "full" ? 0 : 2 + order;
-      if (l.kind === "text") { const r = Math.min(2, devicePixelRatio || 1), cv = paintText(l, Math.round(shown.w * r), Math.round(shown.h * r)); cv.style.cssText = `width:${cv.width / r}px;height:${cv.height / r}px`; n.querySelector("canvas")?.remove(); n.prepend(cv); }
+      if (worded(l)) { const r = Math.min(2, devicePixelRatio || 1), cv = paintText(l, Math.round(shown.w * r), Math.round(shown.h * r)); cv.style.cssText = `width:${cv.width / r}px;height:${cv.height / r}px`; n.querySelector("canvas")?.remove(); n.prepend(cv); }
       else setBox(n, boxOf(l));
     }
     const [seen, dx, dy] = playing || l.id !== picked ? motion(l, from, to, head) : [1, 0, 0]; n.style.opacity = seen;
-    if (l.kind === "text") { const card = l.style === "chapter"; n.style.left = (card ? 50 : l.x * 100) + "%"; n.style.top = (card ? 50 : l.y * 100) + "%"; }
-    n.style.transform = `${l.kind === "text" ? "translate(-50%,-50%) " : ""}translate(${dx * shown.w}px,${dy * shown.h}px)`;
+    if (worded(l)) { const card = l.style === "chapter"; n.style.left = (card ? 50 : l.x * 100) + "%"; n.style.top = (card ? 50 : l.y * 100) + "%"; }
+    n.style.transform = `${worded(l) ? "translate(-50%,-50%) " : ""}translate(${dx * shown.w}px,${dy * shown.h}px)`;
     if (l.kind === "video") split = speakerBox(l.place) || split;
   });
   setBox($("base"), split || [0, 0, 1, 1, 0]); $("base").classList.toggle("cover", !!split);
-  drawCaptions();
+  drawLook(); drawCaptions();
 }
 let captionKey = "";
 function drawCaptions() {
@@ -229,14 +230,14 @@ $("layers").onpointerdown = e => {
     const dx = (ev.clientX - x0) / shown.w, dy = (ev.clientY - y0) / shown.h;
     if (!grip) return touch(l, { x: snap(clamp(was.x + dx, 0, 1)), y: snap(clamp(was.y + dy, 0, 1)) });
     const box = n.getBoundingClientRect(), far = Math.hypot(ev.clientX - box.left - box.width / 2, ev.clientY - box.top - box.height / 2) / Math.hypot(x0 - box.left - box.width / 2, y0 - box.top - box.height / 2);
-    touch(l, l.kind === "text" ? { size: clamp(was.size * far, .02, .5) } : { w: clamp(was.w * far, .05, 1) });
+    touch(l, worded(l) ? { size: clamp(was.size * far, .02, .5) } : { w: clamp(was.w * far, .05, 1) });
   }, settle);
 };
 const snap = v => Math.abs(v - .5) < .012 ? .5 : v;
 
 /* ---------- on the timeline ---------- */
 const ROW = 25;
-function laneName(l) { return l.kind === "text" ? l.text.split("\n")[0] || "Text" : l.kind === "video" ? media[l.media].name : l.name || KINDS[l.kind]; }
+function laneName(l) { return l.kind === "look" ? LOOKS[l.look] + (l.text ? ": " + l.text.split("\n")[0] : "") : l.kind === "text" ? l.text.split("\n")[0] || "Text" : l.kind === "video" ? media[l.media].name : l.name || KINDS[l.kind]; }
 function drawLane() {
   const rows = [], list = placed().slice().sort((a, b) => a.from - b.from);
   const chips = list.map(({ l, from, to }) => {
@@ -282,11 +283,12 @@ function drawLayerPanel() {
     const box = el("textarea", { value: l.text, rows: 3, maxLength: 400, ariaLabel: "Text" }); box.oninput = () => touch(l, { text: box.value }); box.onchange = box.onblur = settle;
     parts.push(box, choices(TEXTS, l.style, k => set({ style: k, ...FRESH[k] })), field("Color", hues(l.color, k => set({ color: k }))), gauge("Size", Math.round(l.size * 1000) / 10, 2, 40, v => touch(l, { size: v / 100 }), .5));
   }
+  if (l.kind === "look") parts.push(...lookParts(l, set));
   if (l.kind === "video") parts.push(field("Arrange", choices(PLACES, l.place, k => set({ place: k }))));
   if (l.kind === "picture") parts.push(field("Arrange", choices({ corner: "Place freely", cover: "Fill the frame" }, l.place, k => set({ place: k }))));
-  if (l.kind !== "text" && l.place === "corner") parts.push(field("Shape", choices({ none: "Square", soft: "Soft corners", round: "Round" }, l.shape, k => set({ shape: k }))), gauge("Size", Math.round(l.w * 100), 5, 100, v => touch(l, { w: v / 100 })));
+  if (!worded(l) && l.place === "corner") parts.push(field("Shape", choices({ none: "Square", soft: "Soft corners", round: "Round" }, l.shape, k => set({ shape: k }))), gauge("Size", Math.round(l.w * 100), 5, 100, v => touch(l, { w: v / 100 })));
   if (l.kind === "video") parts.push(gauge("Its volume", l.volume, 0, 200, v => touch(l, { volume: v })), gauge("Starts at second", Math.round(l.src * 10) / 10, 0, Math.floor(media[l.media].duration), v => touch(l, { src: v }), .1));
-  if (KINDS[l.kind]) parts.push(field("Entrance", choices(MOVES, l.move, k => set({ move: k }))));
+  if (l.kind !== "look") parts.push(field("Entrance", choices(MOVES, l.move, k => set({ move: k }))));
   parts.push(gauge("Seconds", Math.round(l.dur * 10) / 10, .5, Math.max(10, Math.ceil(l.dur * 1.5)), v => touch(l, { dur: v }), .1));
   if (l.credit) parts.push(el("p", { className: "scope" }, "Photo: ", el("a", { href: l.link, target: "_blank", rel: "noreferrer", textContent: l.credit })));
   $("layerPane").replaceChildren(el("p", { className: "scope", textContent: KINDS[l.kind] }), ...parts, el("div", { className: "row" }, el("button", { className: "text", textContent: "Remove", onclick: () => dropLayer(l.id) }), el("button", { className: "text", textContent: "Done", onclick: () => { settle(); picked = null; draw(); } })));
@@ -303,7 +305,7 @@ function drawLooks() {
     if (subs.on) parts.push(field("Color", hues(subs.color, k => set({ color: k }), ["caramel", "terracotta", "moss", "white"])),
       gauge("Size", Math.round(subs.size * 1000) / 10, 3, 14, v => touch(subs, { size: v / 100 }), .1), gauge("Height", Math.round((1 - subs.y) * 100), 1, 90, v => touch(subs, { y: 1 - v / 100 })), secondLanguage(set));
   }
-  $("looks").replaceChildren(...parts);
+  $("looks").replaceChildren(...parts, ...speakerLooks());
 }
 const LANGUAGES = { "": "None", uk: "Ukrainian", en: "English", pt: "Portuguese" };
 function secondLanguage(set) {
@@ -323,7 +325,7 @@ const MENU = [
   ["Picture", "From this computer", () => chooseAsset("image/png,image/jpeg,image/webp")],
   ["Stock picture or video", "Free from Pexels", () => stock()],
   ["Video on top", "In a corner, side by side, or full", () => videoOnTop()],
-  ["Captions", "From the transcript", () => { openTab("looks"); }],
+  ["Captions and speaker looks", "Words in time, title behind you, paper cutout", () => { openTab("looks"); }],
 ];
 function closeMenu() { $("menu").hidden = true; $("more").setAttribute("aria-expanded", "false"); }
 $("more").onclick = e => {
@@ -387,6 +389,7 @@ const picture = cv => new Promise(yes => cv.toBlob(yes, "image/png"));
 async function layersForExport({ w, h } = frameSize()) {
   const out = [];
   for (const { l, from, to } of placed()) {
+    if (l.kind === "look") { out.push({ from, to, ...await lookFor(l, w, h) }); continue; }
     const base = { from, to, move: l.move };
     if (l.kind === "text") {
       const cv = paintText(l, w, h), card = l.style === "chapter", a = await sendAsset(await picture(cv), "text.png");
@@ -405,6 +408,10 @@ function readLayerOp(o, byId) {
   if (o.op === "text" && line && typeof o.text === "string" && o.text.trim() && o.style in TEXTS) {
     const text = o.text.trim().slice(0, 200), l = { id: uid(), kind: "text", style: o.style, text, color: "white", dur: clamp(+o.seconds || 4, 1, 20), ...FRESH[o.style], m: line.seg.m, s: Math.max(line.from, line.seg.in) };
     return [`${TEXTS[o.style]} at ${clock(line.start)}: ${text}`, () => ({ layers: [...layers, l] })];
+  }
+  if (o.op === "look" && line && o.style in LOOKS && (o.style !== "natural" || o.text)) {
+    const l = newLook(o.style, { text: String(o.text || "").trim().slice(0, 60), dur: clamp(+o.seconds || 5, 1, 60), m: line.seg.m, s: Math.max(line.from, line.seg.in) });
+    return [`${LOOKS[o.style]} at ${clock(line.start)}${l.text ? ": " + l.text : ""}`, () => ({ layers: [...layers, l] })];
   }
   return null;
 }

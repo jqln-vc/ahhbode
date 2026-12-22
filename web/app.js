@@ -167,6 +167,7 @@ function draw() {
   $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length;
   for (const id of ["split", "cutLeft", "cutRight", "hush", "export", "play", "start", "compare", "balance", "level", "reset", "more"]) $(id).disabled = !segs.length;
   drawRuler(); drawRange(); drawMarks(); drawPanel(); if (!$("looks").hidden && !gesture) drawLooks(); drawWords(); drawHead(); drawContext();
+  prepareLooks();
 }
 /** Only the visible part is drawn, so an hour with hundreds of cuts stays smooth. */
 function drawStrip() {
