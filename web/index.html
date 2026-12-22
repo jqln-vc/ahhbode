@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video editor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-layout="classic">
+<svg id="room" viewBox="0 0 1440 860" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="hide" x1="0" y1="0" x2="1" y2="1"><stop class="w1" offset="0"/><stop class="w2" offset="1"/></linearGradient>
+    <filter id="grain" x="0" y="0" width="1" height="1"><feTurbulence type="turbulence" baseFrequency=".11" numOctaves="3" seed="4" result="t"/><feDiffuseLighting in="t" surfaceScale="1.1" lighting-color="#fff" result="d"><feDistantLight azimuth="235" elevation="58"/></feDiffuseLighting><feComposite in="d" in2="SourceGraphic" operator="in"/></filter>
+  </defs>
+  <path d="M930 0C860 170 1130 250 1010 430S470 560 380 690S300 820 250 860H1440V0Z" fill="url(#hide)"/>
+  <path class="grain" d="M930 0C860 170 1130 250 1010 430S470 560 380 690S300 820 250 860H1440V0Z" filter="url(#grain)"/>
+  <path class="edge2" d="M930 0C860 170 1130 250 1010 430S470 560 380 690S300 820 250 860"/>
+  <path class="edge" d="M930 0C860 170 1130 250 1010 430S470 560 380 690S300 820 250 860"/>
+  <path class="seam" d="M930 0C860 170 1130 250 1010 430S470 560 380 690S300 820 250 860" transform="translate(13 5)"/>
+</svg>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <filter id="lookA" color-interpolation-filters="sRGB" x="0" y="0" width="1" height="1"><feColorMatrix type="matrix"/></filter>
+  <filter id="lookB" color-interpolation-filters="sRGB" x="0" y="0" width="1" height="1"><feColorMatrix type="matrix"/></filter>
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.500z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M6 5v14M19 6.500v11L10 12z"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 3v18M8 8l-4 4 4 4M16 8l4 4-4 4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.500h8L17 7"/></symbol>
+    <symbol id="i-hush" viewBox="0 0 24 24"><path d="M3 12h2M8 7v10M12 4v16M16 12h1M20 12h1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <div class="brand"><span class="seal"></span><input id="name" value="Untitled film" aria-label="Project name" spellcheck="false" maxlength="60"></div>
+  <div class="row">
+    <div class="layouts" role="group" aria-label="Layout">
+      <button data-layout="classic" title="Clips, preview, and adjustments around a timeline"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM9 5v9M15 5v9M4 14h16"/></svg>Classic</button>
+      <button data-layout="script" title="Edit the video by editing its words"><svg viewBox="0 0 24 24"><path d="M4 6h8M4 10h8M4 14h8M4 18h5M15 6h5v7h-5z"/></svg>Script</button>
+      <button data-layout="focus" title="A large preview and one panel"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM16 5v14"/></svg>Focus</button>
+    </div>
+    <button class="icon" id="theme" title="Light or dark" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
+    <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
+    <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
+    <button class="primary" id="export" title="Export (Ctrl+E)">Export</button>
+  </div>
+</header>
+
+<main>
+  <section class="glass side" id="left" aria-label="Clips and transcript">
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-tab="clips">Clips</button>
+      <button role="tab" aria-selected="false" data-tab="words">Transcript</button>
+    </div>
+    <div class="pane" id="clips">
+      <div id="bin"></div>
+      <div id="opening" role="status" hidden></div>
+      <button class="add" id="add" title="Add a video (Ctrl+I)"><svg><use href="#i-plus"/></svg><span>Add video</span></button>
+      <input type="file" id="file" accept="video/*,.mov,.mkv" multiple hidden>
+    </div>
+    <div class="pane" id="words" hidden></div>
+  </section>
+
+  <section class="stage" aria-label="Preview">
+    <div class="screen" id="screen">
+      <video id="videoA" playsinline preload="auto"></video>
+      <video id="videoB" playsinline preload="auto"></video>
+      <img id="still" alt="" hidden>
+      <div id="wait" role="status" hidden></div>
+      <button class="welcome" id="welcome"><span class="ring play"><svg><use href="#i-plus"/></svg></span><b id="wTitle">Drop a recording here</b><span id="wText">or click to choose a video</span><span id="wBar"></span></button>
+    </div>
+    <div class="transport">
+      <span class="time"><b id="now">0:00.0</b> / <span id="total">0:00.0</span></span>
+      <div class="row">
+        <button class="icon" id="start" title="Back to start" aria-label="Back to start"><svg><use href="#i-back"/></svg></button>
+        <button class="play" id="play" title="Play (Space)" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+      </div>
+      <button class="text" id="compare" title="Hold to see the original color">Hold for original</button>
+    </div>
+  </section>
+
+  <section class="glass side" id="right" aria-label="Adjustments and assistant">
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-tab="adjust">Adjust</button>
+      <button role="tab" aria-selected="false" data-tab="ask">Ask Claude</button>
+    </div>
+    <div class="pane" id="adjust">
+      <p class="scope" id="scope">All clips</p>
+      <h3>Color <button class="text" id="balance">Auto balance</button></h3>
+      <div id="colorSliders"></div>
+      <h3>Sound <button class="text" id="level">Auto level</button></h3>
+      <div id="soundSliders"></div>
+      <label class="switch"><input type="checkbox" id="denoise"><i></i><span>Reduce background noise<small>Applied when you export</small></span></label>
+      <button class="text reset" id="reset">Reset adjustments</button>
+    </div>
+    <div class="pane chat" id="ask" hidden>
+      <div id="log" aria-live="polite"></div>
+      <div class="chips" id="chips"></div>
+      <div id="context"></div>
+      <form id="form">
+        <textarea id="prompt" rows="2" placeholder="Describe the edit you want" aria-label="Message"></textarea>
+        <button class="play small" aria-label="Send"><svg><use href="#i-send"/></svg></button>
+      </form>
+      <p class="meter" id="meter"></p>
+    </div>
+  </section>
+</main>
+
+<section class="glass timeline" aria-label="Timeline">
+  <div class="tools">
+    <button class="tool" id="add2" title="Add a video"><svg><use href="#i-plus"/></svg>Add</button>
+    <button class="tool" id="split" title="Split at the playhead (Ctrl+B)"><svg><use href="#i-split"/></svg>Split</button>
+    <button class="tool" id="cutLeft" title="Delete left of the playhead (Q)" aria-label="Delete left"><svg viewBox="0 0 24 24"><path d="M12 3v18M16 7h4v10h-4"/><path d="M8 7H4v10h4" stroke-dasharray="2 2.6"/></svg></button>
+    <button class="tool" id="cutRight" title="Delete right of the playhead (W)" aria-label="Delete right"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7H4v10h4"/><path d="M16 7h4v10h-4" stroke-dasharray="2 2.6"/></svg></button>
+    <button class="tool" id="cut" title="Delete the selection (Delete)"><svg><use href="#i-trash"/></svg>Delete</button>
+    <button class="tool" id="hush" title="Cut the silent parts"><svg><use href="#i-hush"/></svg>Remove silence</button>
+    <span class="hint" id="hint"></span>
+    <label class="zoom">Zoom <input type="range" id="zoom" min="0" max="100" value="0"></label>
+  </div>
+  <div class="scroll" id="scroll">
+    <div class="track" id="track">
+      <canvas id="ruler" height="26"></canvas>
+      <div id="strip"></div>
+      <div id="marks"></div>
+      <div id="range" hidden></div>
+      <div id="head"><i></i></div>
+    </div>
+  </div>
+</section>
+
+<div id="toast" role="status"></div>
+<dialog id="dialog"><h2 id="dTitle"></h2><p id="dText"></p><div class="bar"><i id="dBar"></i></div><div class="row" id="dRow"></div></dialog>
+<script src="app.js"></script>
+</body>
+</html>

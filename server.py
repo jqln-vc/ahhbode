@@ -1,0 +1,464 @@
+"""Local web server for the editor. Run: python server.py"""
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+import claude_link
+import engine
+
+ROOT = Path(__file__).resolve().parent
+WEB, DATA = ROOT / "web", ROOT / "data"
+PORT = 8420
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".woff2": "font/woff2", ".jpg": "image/jpeg", ".json": "application/json", ".mp4": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm",
+         ".m4v": "video/mp4", ".svg": "image/svg+xml", ".txt": "text/plain"}
+LOCK, PREVIEWS, DIALOG = threading.Lock(), threading.Semaphore(1), threading.Lock()
+JOBS, WORK = {}, {}  # WORK: background steps per recording, {id: {step: {"progress", "left"}}}
+VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts")
+SOUND_OK = {None, "aac", "mp3", "opus", "vorbis", "flac"}  # what browsers can play
+
+
+def load_media():
+    found = {}
+    for meta in DATA.glob("media/*/meta.json"):
+        item = json.loads(meta.read_text(encoding="utf-8"))
+        found[item["id"]] = item
+    return found
+
+
+MEDIA = load_media()
+
+
+def folder_of(item):
+    return DATA / "media" / item["id"]
+
+
+def source_of(item):
+    """Recordings stay where they are. Only a file sent through the browser is a copy."""
+    return Path(item["path"]) if item.get("path") else folder_of(item) / item["file"]
+
+
+def save_meta(item):
+    with LOCK:
+        (folder_of(item) / "meta.json").write_text(json.dumps(dict(item)), encoding="utf-8")
+
+
+def public(item, words=True):
+    """What the page may know. The transcript is long, so progress checks leave it out."""
+    shown = {k: v for k, v in dict(item).items() if k != "path" and (words or k != "transcript")}
+    return dict(shown, work=dict(WORK.get(item["id"], {})), missing=not source_of(item).is_file())
+
+
+def start_job(work):
+    job = {"id": uuid.uuid4().hex[:10], "state": "running", "progress": 0}
+    JOBS[job["id"]] = job
+
+    def go():
+        try:
+            job["result"] = work(lambda p: job.update(progress=p))
+            job["state"] = "done"
+        except Exception as error:
+            traceback.print_exc()
+            job.update(state="failed", error=str(error))
+    threading.Thread(target=go, daemon=True).start()
+    return job
+
+
+def step(item, name, task, gate=None):
+    """Run one background step, with progress and an estimate of the time left."""
+    state = {"progress": 0, "left": None}
+    WORK.setdefault(item["id"], {})[name] = state
+
+    def report(part):
+        spent = time.monotonic() - state["began"]
+        state.update(progress=part, left=round(spent * (1 - part) / part) if part > 0.02 and spent > 2 else None)
+
+    def go():
+        try:
+            if gate:
+                gate.acquire()
+            state["began"] = time.monotonic()
+            task(report)
+            save_meta(item)
+            WORK[item["id"]].pop(name, None)
+        except Exception as error:
+            traceback.print_exc()
+            state.update(error=str(error))
+        finally:
+            if gate:
+                gate.release()
+    threading.Thread(target=go, daemon=True).start()
+
+
+def start_steps(item):
+    """Everything the page can do without at first. Also picks up what an earlier run left unfinished."""
+    folder, source = folder_of(item), source_of(item)
+
+    def pictures(report):
+        full = max(4, min(120, round(item["duration"] / 2)))
+        for count in sorted({min(12, full), full}):  # a quick rough strip, then the full one
+            engine.thumbnails(source, item["duration"], folder / f"thumbs{count}.jpg", count)
+            item["thumbs"], item["strip"] = count, f"thumbs{count}.jpg"
+
+    def sound(report):
+        peaks = engine.waveform(source, item["duration"], report) if item["audio"] else []
+        (folder / "peaks.json").write_text(json.dumps(peaks))
+        item["peaks"] = True
+    if not source.is_file():
+        return
+    if item.get("thumbs", 0) < max(4, min(120, round(item["duration"] / 2))) or not item.get("strip"):
+        step(item, "pictures", pictures)
+    if not item.get("peaks"):
+        step(item, "sound", sound)
+    if item.get("light") and not item.get("preview"):
+        start_preview(item)
+
+
+def start_preview(item):
+    if "preview" in WORK.get(item["id"], {}):
+        return
+
+    def work(report):
+        engine.make_preview(source_of(item), item, folder_of(item) / "preview.mp4", report)
+        item["preview"] = "preview.mp4"
+    item["light"] = True
+    step(item, "preview", work, PREVIEWS)
+
+
+def add_recording(name, path=None, copied=None):
+    """Read the length and size, then let the page start. This takes well under a second."""
+    if path:
+        known = next((m for m in MEDIA.values() if m.get("path") == str(path)), None)
+        if known:
+            return known
+    item = copied or {"id": uuid.uuid4().hex[:10], "name": name, "path": str(path)}
+    item.update(engine.probe(source_of(item)), added=time.time(), preview=None, thumbs=0)
+    folder_of(item).mkdir(parents=True, exist_ok=True)
+    save_meta(item)
+    MEDIA[item["id"]] = item
+    if item["sound_codec"] not in SOUND_OK:
+        start_preview(item)
+    start_steps(item)
+    return item
+
+
+PICKER = """
+import json, sys, tkinter
+from tkinter import filedialog
+try:
+    import ctypes; ctypes.windll.shcore.SetProcessDpiAwareness(1)
+except Exception:
+    pass
+root = tkinter.Tk(); root.withdraw(); root.attributes("-topmost", True)
+kinds = [("Videos", " ".join("*" + k for k in sys.argv[1:])), ("All files", "*.*")]
+print(json.dumps(filedialog.askopenfilenames(parent=root, title="Choose recordings", filetypes=kinds) or []))
+"""
+
+
+def pick(body):
+    """Open the system's own file window. The page never sends a path, so it cannot open other files."""
+    if not DIALOG.acquire(blocking=False):
+        raise RuntimeError("The file window is already open. It may be behind this one.")
+    try:
+        done = subprocess.run([sys.executable, "-c", PICKER, *VIDEOS], capture_output=True, text=True)
+    finally:
+        DIALOG.release()
+    if done.returncode:
+        return {"fallback": True}  # no system window here, so the browser's own is used
+    paths = [Path(p) for p in json.loads(done.stdout.strip().splitlines()[-1])]
+    if body.get("relink"):
+        item = MEDIA[body["relink"]]
+        if paths and abs(engine.probe(paths[0])["duration"] - item["duration"]) > 0.5:
+            raise ValueError("That is a different recording: its length does not match.")
+        if paths:
+            item["path"] = str(paths[0])
+            save_meta(item)
+            start_steps(item)
+        return {"media": [public(item)]}
+    return {"media": [public(add_recording(p.name, p)) for p in paths if p.suffix.lower() in VIDEOS]}
+
+
+def find(body):
+    """A dropped file arrives without its folder. Look for the same name, size, and date in the usual places."""
+    name, size, modified = str(body["name"]), int(body["size"]), float(body["modified"]) / 1000
+    home, stop = Path.home(), time.monotonic() + 2
+    places = [source_of(m).parent for m in MEDIA.values() if m.get("path")]
+    places += [base / d for base in (home, home / "OneDrive") for d in ("Videos", "Movies", "Downloads", "Desktop", "Documents")]
+    for place in dict.fromkeys(places):
+        for folder, inner, files in os.walk(place):
+            if time.monotonic() > stop:
+                return {"media": []}
+            if len(Path(folder).parts) - len(place.parts) >= 3:
+                inner.clear()
+            if name in files:
+                path = Path(folder) / name
+                facts = path.stat()
+                if facts.st_size == size and abs(facts.st_mtime - modified) < 2 and path.suffix.lower() in VIDEOS:
+                    return {"media": [public(add_recording(name, path))]}
+    return {"media": []}
+
+
+def playable(body):
+    """The page tried to play the original. If that failed, make a light copy."""
+    item = MEDIA[body["media"]]
+    if body["ok"]:
+        item["preview"] = "original"
+        save_meta(item)
+    elif not item.get("preview"):
+        start_preview(item)
+    return public(item, words=False)
+
+
+def clean_segments(raw):
+    """Accept only known media and sane numbers from the page."""
+    result = []
+    for seg in raw:
+        item = MEDIA[seg["m"]]
+        start, end = max(0.0, float(seg["in"])), min(item["duration"], float(seg["out"]))
+        if end - start >= 0.02:
+            color = {k: max(-100, min(100, float(seg["color"].get(k, 0))))
+                     for k in ("brightness", "contrast", "saturation", "temperature", "tint")}
+            result.append({"m": seg["m"], "in": start, "out": end, "color": color,
+                           "volume": max(0, min(200, float(seg["volume"]))), "denoise": bool(seg.get("denoise"))})
+    if not result:
+        raise ValueError("The timeline is empty.")
+    return result
+
+
+def export_job(body):
+    segments = clean_segments(body["segments"])
+    name = (re.sub(r"[^\w\- ]", "", body.get("name", "")).strip() or "video") + ".mp4"
+
+    def work(progress):
+        (DATA / "exports").mkdir(parents=True, exist_ok=True)
+        media = {k: dict(v, source=source_of(v)) for k, v in MEDIA.items()}
+        with tempfile.TemporaryDirectory(dir=DATA) as folder:
+            engine.export(segments, media, Path(folder), DATA / "exports" / name, progress)
+        return {"name": name, "path": str(DATA / "exports" / name)}
+    return dict(start_job(work), device=engine.CARDS[engine.encoder()])
+
+
+def analyze(body):
+    item = MEDIA[body["media"]]
+    source, kind = source_of(item), body["kind"]
+    if kind == "balance":
+        return engine.white_balance(source, item["duration"])
+    if not item["audio"]:
+        return {"silence": []} if kind == "silence" else {"volume": 100}
+    if kind == "silence":
+        return {"silence": engine.find_silence(source)}
+    if kind == "level":
+        return {"volume": engine.loudness_gain(source)}
+    raise ValueError("Unknown tool.")
+
+
+def transcribe_job(body):
+    item, language = MEDIA[body["media"]], body.get("language")
+    if language not in ("uk", "en", "pt"):
+        language = None
+
+    def work(progress):
+        if importlib.util.find_spec("faster_whisper") is None:
+            raise RuntimeError("Transcription is not installed. Run: pip install faster-whisper")
+        item["transcript"] = engine.transcribe(source_of(item), item["duration"], language, progress) if item["audio"] else []
+        save_meta(item)
+        return {"transcript": item["transcript"]}
+    return start_job(work)
+
+
+def chat(body):
+    image = None
+    if body.get("shots"):
+        shots = [(source_of(MEDIA[s["m"]]), float(s["at"])) for s in body["shots"][:9]]
+        with tempfile.TemporaryDirectory() as folder:
+            image = engine.contact_sheet(shots, Path(folder) / "sheet.jpg")
+    try:
+        return claude_link.ask(str(body["text"]), image)
+    except claude_link.ClaudeError as error:
+        return {"error": str(error), "kind": error.kind}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def allowed(self):
+        # Only this computer's own page may use the server.
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        if self.headers.get("Host") in hosts and (not origin or urlparse(origin).netloc in hosts):
+            return True
+        self.close_connection = True
+        self.reply({"error": "Not allowed"}, 403)
+        return False
+
+    def reply(self, data, status=200):
+        self.send_bytes(json.dumps(data).encode(), "application/json", status)
+
+    def send_bytes(self, raw, kind, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def send_file(self, base, relative, download=False):
+        path = (base / relative).resolve()
+        if not path.is_relative_to(base.resolve()) or not path.is_file():
+            return self.reply({"error": "Not found"}, 404)
+        size = path.stat().st_size
+        start, end, status = 0, size - 1, 200
+        match = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if match and any(match.groups()):
+            if match[1]:
+                start, end = int(match[1]), min(end, int(match[2] or end))
+            else:
+                start = max(0, size - int(match[2]))
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            status = 206
+        self.send_response(status)
+        self.send_header("Content-Type", TYPES.get(path.suffix.lower(), "application/octet-stream"))
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-cache")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        if download:
+            self.send_header("Content-Disposition", "attachment")
+        self.end_headers()
+        try:
+            with path.open("rb") as handle:
+                handle.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = handle.read(min(262144, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (ConnectionError, TimeoutError):  # the browser stopped reading, normal while seeking
+            self.close_connection = True
+
+    def do_GET(self):
+        if not self.allowed():
+            return
+        path = unquote(urlparse(self.path).path)
+        query = parse_qs(urlparse(self.path).query)
+        if path == "/api/state":
+            project = DATA / "project.json"
+            return self.reply({
+                "media": [public(m) for m in sorted(MEDIA.values(), key=lambda m: m["added"])],
+                "project": json.loads(project.read_text(encoding="utf-8")) if project.exists() else None,
+                "claude": claude_link.available(), "whisper": importlib.util.find_spec("faster_whisper") is not None})
+        if path.startswith("/api/job/"):
+            job = JOBS.get(path.rsplit("/", 1)[1])
+            return self.reply(job or {"error": "Not found"}, 200 if job else 404)
+        if path.startswith("/api/media/"):
+            item = MEDIA.get(path.rsplit("/", 1)[1])
+            return self.reply(public(item, words=False) if item else {"error": "Not found"}, 200 if item else 404)
+        if path == "/api/frame":
+            item = MEDIA.get(query.get("m", [""])[0])
+            try:
+                return self.send_bytes(engine.frame(source_of(item), max(0.0, float(query["at"][0]))), "image/jpeg")
+            except Exception:
+                return self.reply({"error": "Not found"}, 404)
+        match = re.fullmatch(r"/media/(\w+)/original", path)
+        if match and match[1] in MEDIA:
+            source = source_of(MEDIA[match[1]])
+            return self.send_file(source.parent, source.name)
+        if path.startswith("/media/"):
+            return self.send_file(DATA / "media", path[7:])
+        if path.startswith("/exports/"):
+            return self.send_file(DATA / "exports", path[9:], download=True)
+        self.send_file(WEB, path.lstrip("/") or "index.html")
+
+    def do_PUT(self):
+        if not self.allowed():
+            return
+        query = parse_qs(urlparse(self.path).query)
+        name = Path(query.get("name", ["clip.mp4"])[0].replace("\\", "/")).name
+        suffix = Path(name).suffix.lower()
+        if suffix not in VIDEOS:
+            self.close_connection = True
+            return self.reply({"error": "Please choose a video file."}, 400)
+        item = {"id": uuid.uuid4().hex[:10], "name": name, "file": "source" + suffix}
+        folder_of(item).mkdir(parents=True)
+        left = int(self.headers.get("Content-Length", 0))
+        try:
+            with source_of(item).open("wb") as handle:
+                while left > 0:
+                    chunk = self.rfile.read(min(4194304, left))
+                    if not chunk:
+                        raise RuntimeError("The copy was interrupted.")
+                    handle.write(chunk)
+                    left -= len(chunk)
+            self.reply(public(add_recording(name, copied=item)))
+        except Exception as error:
+            traceback.print_exc()
+            shutil.rmtree(folder_of(item), ignore_errors=True)
+            self.close_connection = True
+            self.reply({"error": str(error)}, 400)
+
+    def do_POST(self):
+        if not self.allowed():
+            return
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
+                      "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat}
+            if self.path == "/api/project":
+                DATA.mkdir(exist_ok=True)
+                with LOCK:
+                    (DATA / "project.json").write_text(json.dumps(body), encoding="utf-8")
+                return self.reply({"ok": True})
+            if self.path not in routes:
+                return self.reply({"error": "Not found"}, 404)
+            self.reply(routes[self.path](body))
+        except Exception as error:
+            traceback.print_exc()
+            self.reply({"error": str(error)}, 400)
+
+
+def main():
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        sys.exit("FFmpeg is needed. Windows: winget install Gyan.FFmpeg   Mac: brew install ffmpeg")
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+
+    def look():  # before it is needed, and visible in this window
+        print(f"Previews and exports use the {engine.CARDS[engine.encoder()]}. "
+              f"Transcription uses the {'NVIDIA graphics card' if engine.whisper_card() else 'processor'}.", flush=True)
+    threading.Thread(target=look, daemon=True).start()
+    for item in list(MEDIA.values()):
+        start_steps(item)
+    url = f"http://127.0.0.1:{PORT}/"
+    print(f"Editor ready at {url}  (Ctrl+C to stop)")
+    if "--no-browser" not in sys.argv:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
