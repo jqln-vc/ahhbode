@@ -171,7 +171,7 @@ def main():
             subprocess.Popen([sys.executable, str(ROOT / "desktop.py")], cwd=ROOT)
         elif first_run.ready() or first_run.show(program, HOME):
             editor = subprocess.Popen([str(first_run.python()), str(ROOT / "desktop.py")], cwd=ROOT)
-            while editor.poll() is None and not running():
+            while editor.poll() is None and not (HOME / "address.txt").exists():
                 time.sleep(0.3)
         return
     shutil.rmtree(HOME / "temp", ignore_errors=True)
