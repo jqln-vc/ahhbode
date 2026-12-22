@@ -255,7 +255,7 @@ header .icon{color:inherit}header .icon:not(:disabled):hover{background:var(--so
 [data-panels=blocks]{& header{--c:#6d6a72}& #left{--c:#66733f}& #right{--c:#8c2540}& .timeline{--c:#1d3557}& header{--accent:#ffd0ba}& .glass{--accent:#ffd0ba;--body:color-mix(in srgb,var(--c) 62%,#0d0f14);--quiet:color-mix(in srgb,var(--c) 12%,#e3e4e8)}& header{--body:#232326}}
 [data-theme=light][data-panels=blocks] .glass{--body:color-mix(in srgb,var(--c) 27%,#fff);--quiet:color-mix(in srgb,var(--c) 25%,#30333b);--accent:#6f2a10}
 [data-theme=light][data-panels=blocks]{& header{--accent:#8c3819;--body:#fdfcfa}& #left{--c:#75893a}& .timeline{--c:#2f5f9e}}
-[data-panels=blocks] .tools .tool{color:#fff;background:var(--k);border:1px solid rgba(255,255,255,.2)}[data-panels=blocks] .tools .tool:not(:disabled):hover{filter:brightness(1.15)}
+[data-panels=blocks] .tools .tool.tool{color:#fff;background:var(--k);border:1px solid rgba(255,255,255,.2)}[data-panels=blocks] .tools .tool:not(:disabled):hover{filter:brightness(1.15)}
 [data-panels=blocks] .tools{--k:#1d3557;& #more,& #add2{--k:#66733f}& #split,& #cutLeft,& #cutRight,& #playRange{--k:#2f4f7a}& #cut,& #cutOut,& #unpick{--k:#8c2540}& #hush,& #keepOnly{--k:#4a2f23}& #short{--k:#b5573a}& #poster{--k:#8a5a2b}}
 /* the picker */
 #themes{position:fixed;z-index:20;top:66px;right:20px;width:330px;max-height:calc(100vh - 84px);overflow:auto;padding:6px 18px 18px;border-radius:22px;background:var(--dialog);border:1px solid var(--line);box-shadow:0 18px 46px var(--shade)}
