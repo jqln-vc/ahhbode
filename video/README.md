@@ -77,7 +77,7 @@ Transcription on an NVIDIA card also needs two NVIDIA libraries. On Windows, the
 
 ## Themes
 
-The half-filled circle at the top opens the themes. Choose light or dark, one tone or a color for each panel and tool, one of twelve background colors, and one of eight patterns, "Plain" included. The choice is kept on this computer. The area around the preview stays neutral grey in every theme, so it does not change how the colors of a video look.
+The half-filled circle at the top opens the themes. Choose light or dark, one tone or a color for each panel and tool, one of twelve background colors or any other, and one of eight patterns, "Plain" included. The main buttons, and the tabs and switches, can have any color too. The letters on them turn dark or light by themselves, and panels tone down a very bright background color, so that text stays readable. The choice is kept on this computer. The area around the preview stays neutral grey in every theme, so it does not change how the colors of a video look.
 
 ## Shortcuts, the same as in CapCut where both exist
 
