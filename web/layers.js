@@ -406,7 +406,7 @@ const picture = cv => new Promise(yes => cv.toBlob(yes, "image/png"));
 async function layersForExport({ w, h } = frameSize()) {
   const out = [];
   for (const { l, from, to } of placed()) {
-    if (l.kind === "look") { out.push({ from, to, ...await lookFor(l, w, h) }); continue; }
+    if (l.kind === "look") { out.push({ from, to, ...await lookFor(l, media[l.m].width) }); continue; }
     if (l.kind === "zoom") { out.push(...zoomMoves(l, from, to).map(z => ({ ...z, kind: "zoom", x: l.x, y: l.y }))); continue; }
     if (l.kind === "music") { out.push({ kind: "music", from, to, asset: l.asset, src: l.src, volume: l.volume, gain: musicGain(l, from, to) }); continue; }
     const base = { from, to, move: l.move };
