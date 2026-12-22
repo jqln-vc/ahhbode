@@ -134,9 +134,11 @@ LOGIN = []
 def login():
     """Start Claude Code's own sign-in. It opens Anthropic's page in the browser and keeps the result to itself."""
     cancel_login()
-    LOGIN.append(subprocess.Popen([program(), "auth", "login", "--claudeai"], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=surroundings(),
-                                  cwd=Path.home()))  # the browser it opens would otherwise hold on to the editor's folder
+    # The person's own browser opens from here. It must not keep files or a place in the editor's folder.
+    outer = os.environ.get("EDITOR_OUTER_TEMP")
+    around = dict(surroundings() or os.environ, **({"TEMP": outer, "TMP": outer} if outer else {}))
+    LOGIN.append(subprocess.Popen([program(), "auth", "login", "--claudeai"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, env=around, cwd=Path.home()))
 
 
 def cancel_login():

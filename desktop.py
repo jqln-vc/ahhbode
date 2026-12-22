@@ -26,6 +26,7 @@ def prepare():
     """Every place where the editor or its helpers write is inside the folder, so deleting it leaves nothing behind."""
     spare = HOME / "temp"
     spare.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("EDITOR_OUTER_TEMP", os.environ["TEMP"])
     os.environ.update(TEMP=str(spare), TMP=str(spare), MPLCONFIGDIR=str(spare / "matplotlib"), HF_HOME=str(HOME / "models" / "hub"))
     os.environ.setdefault("EDITOR_DATA", str(HOME))
     os.environ.setdefault("EDITOR_EXPORTS", str(ROOT / "Finished videos"))
