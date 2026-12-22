@@ -87,6 +87,16 @@ def close_editor():
         ctypes.windll.user32.PostMessageW(ctypes.c_void_p(handle), 0x10, 0, 0)
 
 
+def still_open():
+    """Whether the editor's process exists. The handle is given back, or the name would live on in this program."""
+    kernel = ctypes.windll.kernel32
+    kernel.OpenMutexW.restype = ctypes.c_void_p
+    handle = kernel.OpenMutexW(0x100000, False, "VideoEditorIsOpen")
+    if handle:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+    return bool(handle)
+
+
 def install(setup, *more):
     began = time.time()
     code = subprocess.run([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", *more]).returncode
@@ -151,15 +161,14 @@ def main(setup):
 
     api("project", {"name": "Kept", "segs": []})
     close_editor()
-    mutex = lambda: ctypes.windll.kernel32.OpenMutexW(0x100000, False, "VideoEditorIsOpen")
-    check("ends when its window is closed", until(lambda: not mutex(), 30))
+    check("ends when its window is closed", until(lambda: not still_open(), 30))
     code, took = install(setup)
     check("updates over the old version", code == 0, f"{took} s")
     os.startfile(SHORTCUT)
     check("keeps projects and speech after an update", until(editor_windows, 60) and api("state")["project"]["name"] == "Kept"
           and api("speech", {"language": "en"})["need"] == 0)
     close_editor()
-    until(lambda: not mutex(), 30)
+    until(lambda: not still_open(), 30)
     subprocess.run([APP / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES"])
     check("uninstalls and keeps projects", until(lambda: not (APP / "editor").exists() and not SHORTCUT.exists(), 60)
           and (HOME / "data" / "project.json").exists() and film.exists())
