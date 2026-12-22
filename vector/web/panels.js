@@ -26,16 +26,18 @@ const line = (...kids) => el("div", { className: "line" }, ...kids);
 const head = text => el("h3", { textContent: text });
 const common = (nodes, get) => nodes.length && nodes.every(n => JSON.stringify(get(n)) === JSON.stringify(get(nodes[0]))) ? get(nodes[0]) : undefined;
 
-let panelsShown = "";
+let panelsShown = "", panelCost = 0;
 function drawPanels() {
   if ($("right").contains(document.activeElement) && document.activeElement.type === "range" && fingersDown) return;
+  if (fingers?.moved && !fingers.pan && panelCost > 8) return; // in large drawings the panels wait for the end of a drag
   $("undo").disabled = !past.length; $("redo").disabled = !future.length;
   if (document.activeElement !== $("name")) $("name").value = doc.name || "Untitled";
   $("modes").value = doc.mode || "rgb";
   for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", b.dataset.tab === tab);
   const now = tab + JSON.stringify([[...sel], [...points].length, tool, boardId, unit.name, style, shapeSet, textStyle, colorOf]) + version();
-  if (now === panelsShown) return; panelsShown = now;
+  if (now === panelsShown) return; panelsShown = now; const began = performance.now();
   for (const [id, make] of [["pane", { look: lookPanel, page: pagePanel }[tab]], ["bar", barRow], ["layers", layerPanel]]) { const at0 = id === "layers" ? $("layers").querySelector(".rows")?.scrollTop : $(id).scrollTop; $(id).replaceChildren(...make()); if (at0) (id === "layers" ? $("layers").querySelector(".rows") || $(id) : $(id)).scrollTop = at0; }
+  panelCost = performance.now() - began;
 }
 let counted = new WeakMap(), count = 0, fingersDown = false;
 const version = () => { if (!counted.has(doc)) counted.set(doc, ++count); return counted.get(doc); };

@@ -6,7 +6,7 @@ Apps that run on one's own computer and keep everything there. Each app has its 
 | --- | --- | --- |
 | `home` | The start page, where one chooses an app | In use |
 | [`video`](video/README.md) | Ahhbode Video, the video editor | In use |
-| [`vector`](vector/README.md) | Vector drawing, in the manner of Illustrator | Planned |
+| [`vector`](vector/README.md) | Vector drawing and page layout, in the manner of Illustrator | In use |
 | [`image`](image/README.md) | Image editor, in the manner of Photoshop | Planned |
 
 ## Start, on Windows

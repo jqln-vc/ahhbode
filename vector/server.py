@@ -218,22 +218,31 @@ def make_file(data):
 
 
 def booklet(raw):
-    """Two pages side by side in the order for folded sheets: printed on both sides, flipped on the short edge."""
+    """Two pages side by side in the order for folded sheets: printed on both sides, flipped on the short edge.
+    The pages touch at the fold. Bleed and crop marks stay only at the outer edges."""
     import pikepdf
     source, out = pikepdf.open(io.BytesIO(raw)), pikepdf.new()
     count = len(source.pages)
     total = -(-count // 4) * 4
     forms = [out.copy_foreign(p.as_form_xobject()) for p in source.pages]
-    sizes = [[float(v) for v in p.mediabox] for p in source.pages]
-    w, h = max(s[2] for s in sizes), max(s[3] for s in sizes)
+    trims = [[float(v) for v in p.TrimBox] for p in source.pages]
+    whole = [[float(v) for v in p.mediabox] for p in source.pages]
+    edge, w, h = trims[0][0], max(t[2] - t[0] for t in trims), max(t[3] - t[1] for t in trims)
     for i in range(total // 2):
         pair = (total - 1 - i, i) if i % 2 == 0 else (i, total - 1 - i)
-        page = out.add_blank_page(page_size=(2 * w, h))
+        page, words = out.add_blank_page(page_size=(2 * (w + edge), h + 2 * edge)), []
+        for side, n in enumerate(pair):
+            if n < count:
+                # The left page ends at the fold, the right one begins there.
+                x = edge + w - trims[n][2] if side == 0 else edge + w - trims[n][0]
+                left = 0 if side == 0 else edge + w
+                words.append(f"q {left:.3f} 0 {w + edge:.3f} {h + 2 * edge:.3f} re W n 1 0 0 1 {x:.3f} {edge - trims[n][1]:.3f} cm {whole[n][0]:.3f} {whole[n][1]:.3f} {whole[n][2]:.3f} {whole[n][3]:.3f} re W n /P{n} Do Q")
         page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary({f"/P{n}": forms[n] for n in pair if n < count}))
-        page.Contents = out.make_stream(" ".join(f"q 1 0 0 1 {side * w:.3f} 0 cm /P{n} Do Q" for side, n in enumerate(pair) if n < count).encode())
-    layers = source.Root.get("/OCProperties")
-    if layers is not None:
-        out.Root.OCProperties = out.copy_foreign(source.make_indirect(layers))
+        page.Contents = out.make_stream(" ".join(words).encode())
+        page.TrimBox = pikepdf.Array([round(v, 3) for v in (edge, edge, edge + 2 * w, edge + h)])
+    for part in ("/OCProperties", "/OutputIntents"):
+        if part in source.Root:
+            out.Root[part] = out.copy_foreign(source.make_indirect(source.Root[part]))
     done = io.BytesIO()
     out.save(done)
     return done.getvalue()
