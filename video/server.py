@@ -25,6 +25,7 @@ import living
 import looks
 import models
 import music
+import projects
 import shorts
 import stock
 import thumbs
@@ -37,6 +38,7 @@ EXPORTS = Path(os.environ.get("EDITOR_EXPORTS") or DATA / "exports")
 PORT = 8420
 models.FOLDER = DATA / "models"
 looks.CACHE = DATA / "cache"
+projects.FOLDER = DATA
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".woff2": "font/woff2", ".jpg": "image/jpeg", ".json": "application/json", ".mp4": "video/mp4", ".mov": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm",
          ".m4v": "video/mp4", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".txt": "text/plain", ".ttf": "font/ttf", ".png": "image/png", ".jpeg": "image/jpeg", ".webp": "image/webp",
@@ -215,6 +217,9 @@ def pick(body):
 def find(body):
     """A dropped file arrives without its folder. Look for the same name, size, and date in the usual places."""
     name, size, modified = str(body["name"]), int(body["size"]), float(body["modified"]) / 1000
+    for item in list(MEDIA.values()):  # copied before, so do not copy it again
+        if not item.get("path") and item["name"] == name and source_of(item).is_file() and source_of(item).stat().st_size == size:
+            return {"media": [public(item)]}
     home, stop = Path.home(), time.monotonic() + 2
     places = [source_of(m).parent for m in MEDIA.values() if m.get("path")]
     places += [base / d for base in (home, home / "OneDrive") for d in ("Videos", "Movies", "Downloads", "Desktop", "Documents")]
@@ -562,12 +567,29 @@ def still_job(body):
     color = {k: number(body.get("color", {}).get(k) or 0, -100, 100) for k in ("brightness", "contrast", "saturation", "temperature", "tint")}
     name = hashlib.sha256(json.dumps([at, color]).encode()).hexdigest()[:16]
     folder = folder_of(item) / "stills"
-    links = {"whole": f"/media/{item['id']}/stills/{name}.jpg", "person": f"/media/{item['id']}/stills/{name}.png" if cut else None}
+    links = {"whole": f"/media/{item['id']}/stills/{name}.jpg", "mask": f"/media/{item['id']}/stills/{name}-mask.png" if cut else None}
 
     def work(progress):
-        if not (folder / (name + (".png" if cut else ".jpg"))).is_file():
+        if not all((folder / (name + end)).is_file() for end in ((".json", "-mask.png") if cut else (".json",))):
             thumbs.still(source_of(item), item, at, color, cut, folder, name)
-        return links
+        return {**links, **json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))}
+    return start_job(work)
+
+
+def thing_job(body):
+    """What the person clicked on in a picture, as a mask."""
+    item, at = MEDIA[body["media"]], number(body["at"], 0, 1e6)
+    x, y = round(number(body["x"], 0, 1), 3), round(number(body["y"], 0, 1), 3)
+    if not faces.available():
+        raise RuntimeError("Choosing things needs a part that is not installed. Open the editor with start.bat once, or use the brush.")
+    models.require("person", "object")
+    name = "thing-" + hashlib.sha256(json.dumps([at, x, y]).encode()).hexdigest()[:16] + ".png"
+    file = folder_of(item) / "stills" / name
+
+    def work(progress):
+        if not file.is_file():
+            thumbs.thing(source_of(item), item, at, x, y, file)
+        return {"mask": f"/media/{item['id']}/stills/{name}"}
     return start_job(work)
 
 
@@ -664,10 +686,9 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         query = parse_qs(urlparse(self.path).query)
         if path == "/api/state":
-            project = DATA / "project.json"
             return self.reply({
                 "media": [public(m) for m in sorted(MEDIA.values(), key=lambda m: m["added"])],
-                "project": json.loads(project.read_text(encoding="utf-8")) if project.exists() else None,
+                "project": projects.current(),
                 "inside": EXPORTS.name == "Finished videos", "claude": claude_link.available(), "whisper": importlib.util.find_spec("faster_whisper") is not None})
         if path.startswith("/api/job/"):
             job = JOBS.get(path.rsplit("/", 1)[1])
@@ -779,13 +800,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
             routes = {"/api/pick": pick, "/api/find": find, "/api/playable": playable, "/api/analyze": analyze,
                       "/api/transcribe": transcribe_job, "/api/export": export_job, "/api/chat": chat, "/api/stock": stock_job, "/api/translate": translate_job, "/api/models": fetch_job, "/api/look": look_job, "/api/face": face, "/api/living": living_job, "/api/music": music_job, "/api/draw": draw,
-                      "/api/follow": follow_job, "/api/shorts": find_shorts, "/api/moments": moments_job, "/api/still": still_job,
-                      "/api/speech": speech, "/api/claude": claude_setup, "/api/tweak": tweak.handle, "/api/show": lambda body: SHOW[-1]()}
-            if self.path == "/api/project":
-                DATA.mkdir(exist_ok=True)
-                with LOCK:
-                    (DATA / "project.json").write_text(json.dumps(body), encoding="utf-8")
-                return self.reply({"ok": True})
+                      "/api/follow": follow_job, "/api/shorts": find_shorts, "/api/moments": moments_job, "/api/still": still_job, "/api/thing": thing_job,
+                      "/api/speech": speech, "/api/claude": claude_setup, "/api/tweak": tweak.handle, "/api/project": projects.save, "/api/projects": projects.handle, "/api/show": lambda body: SHOW[-1]()}
             if self.path not in routes:
                 return self.reply({"error": "Not found"}, 404)
             self.reply(routes[self.path](body))

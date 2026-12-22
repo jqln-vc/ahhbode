@@ -76,7 +76,7 @@ function gainAt(l, from, to, time) {
 function musicGain(l, from, to) { return Array.from({ length: Math.ceil((to - from) * BEATS) + 1 }, (_, i) => Math.round(gainAt(l, from, to, from + i / BEATS) * 1000) / 1000); }
 function playMusic(a, l, on, into) {
   if (!on || !playing) { if (!a.paused) a.pause(); return; }
-  const p = placed().find(p => p.l === l), want = (l.src + Math.max(0, into)) % l.length; a.volume = clamp(l.volume / 100 * gainAt(l, p.from, p.to, head), 0, 1);
+  const p = placed().find(p => p.l === l), want = (l.src + Math.max(0, into)) % l.length; a.volume = clamp(l.volume / 100 * gainAt(l, p.from, p.to, head), 0, 1) * loud();
   if (Math.abs(a.currentTime - want) > .25) a.currentTime = want; if (a.paused) a.play().catch(() => {});
 }
 function musicParts(l, set) {
@@ -90,6 +90,6 @@ let sample = null;
 $("hear").onclick = () => {
   if (sample) { sample.pause(); sample = null; $("hear").textContent = "Hear 6 seconds of it"; return; }
   const spot = segs.length && at(clamp(head, 0, Math.max(0, total() - 1))); if (!spot || !media[spot.seg.m].audio) return toast("There is no sound here."); pause();
-  const a = sample = new Audio(`/api/voice?m=${spot.seg.m}&at=${spot.src.toFixed(2)}`); $("hear").textContent = "Stop";
+  const a = sample = new Audio(`/api/voice?m=${spot.seg.m}&at=${spot.src.toFixed(2)}`); a.volume = loud() || 1; $("hear").textContent = "Stop";
   a.onended = a.onerror = () => { if (sample === a) { sample = null; $("hear").textContent = "Hear 6 seconds of it"; } }; a.play().catch(() => {});
 };

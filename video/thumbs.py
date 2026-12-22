@@ -1,4 +1,5 @@
 """Pictures for thumbnails: good moments of the speaker, and the speaker cut out. No tokens used."""
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -97,6 +98,14 @@ def best(spans, media, progress):
     return [{k: f[k] if k == "m" else round(float(f[k]), 4) for k in ("m", "at", "x", "y", "h")} for f in chosen]
 
 
+def find_face(picture):
+    """The largest face in one picture, or None."""
+    from mediapipe.tasks.python import BaseOptions, vision
+    options = vision.FaceLandmarkerOptions(base_options=BaseOptions(model_asset_buffer=MODEL.read_bytes()), output_face_blendshapes=True, num_faces=2)
+    with vision.FaceLandmarker.create_from_options(options) as landmarker:
+        return judge(landmarker, picture)
+
+
 def recolor(picture, color):
     """The same colors as the preview and the export."""
     import numpy as np
@@ -104,32 +113,154 @@ def recolor(picture, color):
     return np.clip(picture.astype(np.float32) @ look[:, :3].T + look[:, 3] * 255, 0, 255).round().astype(np.uint8)
 
 
-def still(source, info, at, color, cut, folder, name):
-    """One moment in high quality: the whole picture, and with `cut` the person on a clear background."""
+def panel(picture, x, y):
+    """The part that holds the real picture, without dark or plain bars: (left, top, right, bottom) in pixels.
+
+    A phone call recorded on a wide screen is a narrow picture between two bars. x and y are a point inside it, usually the face.
+    """
     import cv2
     import numpy as np
+    high, wide = picture.shape[:2]
+    small = cv2.cvtColor(cv2.resize(picture, (max(2, round(wide * 360 / high)), 360), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    rows, columns = small.shape
+    cx, cy = min(columns - 1, max(0, round(x * columns))), min(rows - 1, max(0, round(y * rows)))
+
+    def reach(flat, start, step, end, need):
+        """Walk outwards until a bar begins: several plain lines in a row."""
+        run = 0
+        for i in range(start, end, step):
+            run = run + 1 if flat[i] else 0
+            if run == need:
+                return i - step * (need - 1)
+        return end
+
+    band = small[max(0, cy - rows // 8):cy + rows // 8]  # around the face, so a small second picture does not count
+    flat = (band.std(axis=0) < 4) & (np.abs(np.diff(band.mean(axis=0), prepend=band.mean(axis=0)[:1])) < 3)
+    left, right = reach(flat, cx, -1, -1, 9) + 1, reach(flat, cx, 1, columns, 9)
+    # A plain wall is no bar: a bar is as plain all the way to the side of the picture, or ends in a sharp straight line.
+    def edge(at):
+        return 1 < at < columns - 1 and np.abs(small[:, at + 1] - small[:, at - 2])[max(0, cy - rows // 4):cy + rows // 4].mean() > 12
+    left, right = left if edge(left) else 0, right if edge(right) else columns
+    if right - left < columns * 0.15:
+        left, right = 0, columns
+    middle = small[:, left:right]
+    flat = middle.std(axis=1) < 4
+    top, bottom = reach(flat, cy, -1, -1, 5) + 1, reach(flat, cy, 1, rows, 5)
+    if (left, right) == (0, columns) or bottom - top < rows * 0.3:
+        top, bottom = (0, rows) if bottom - top < rows * 0.3 else (top if top > rows * 0.03 else 0, bottom if bottom < rows * 0.97 else rows)
+    k = high / rows
+    inset = 2 if (left, right) != (0, columns) else 0  # a soft line between picture and bar stays outside
+    return (round((left + inset) * wide / columns), round((top + (top > 0)) * k), round((right - inset) * wide / columns), round((bottom - (bottom < rows)) * k))
+
+
+def soften(alpha, box):
+    """Round the shoulders where the side of a narrow picture cuts them off, so no hard corner is left."""
+    import cv2
+    import numpy as np
+    left, top, right, bottom = box
+    part = alpha[top:bottom, left:right]
+    k = 300 / part.shape[1]
+    small = (cv2.resize(part, (300, max(2, round(part.shape[0] * k))), interpolation=cv2.INTER_AREA) > 0.5).astype(np.uint8)
+    if not (small[:, :3].any() or small[:, -3:].any()):
+        return alpha
+    r = 45
+    room = cv2.copyMakeBorder(cv2.copyMakeBorder(small, 0, 2 * r, 0, 0, cv2.BORDER_REPLICATE), 2 * r, 0, 2 * r, 2 * r, cv2.BORDER_CONSTANT)
+    round_ = cv2.morphologyEx(room, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))[2 * r:-2 * r, 2 * r:-2 * r]
+    keep = np.ones(small.shape, np.float32)
+    for side, near in ((small[:, 0], np.s_[:, :r + 4]), (small[:, -1], np.s_[:, -r - 4:])):
+        rows = np.flatnonzero(side)
+        if len(rows):
+            zone = np.zeros(small.shape, bool)
+            zone[near] = True
+            zone[:max(0, rows[0] - r)] = False
+            keep[zone & (round_ == 0)] = 0
+    keep = cv2.GaussianBlur(keep, (0, 0), 1.6)
+    result = np.zeros_like(alpha)  # beside the narrow picture there is only bar
+    result[top:bottom, left:right] = np.minimum(part, np.clip(cv2.resize(keep, (part.shape[1], part.shape[0]), interpolation=cv2.INTER_LINEAR) * 2 - 1, 0, 1))
+    return result
+
+
+def save_picture(file, data, *how):
+    import cv2
+    done, packed = cv2.imencode(file.suffix, data, how)
+    if not done:
+        raise RuntimeError("This picture could not be saved.")
+    file.write_bytes(packed.tobytes())
+
+
+def save_mask(file, alpha):
+    """White where something is kept, clear elsewhere. The page draws with it."""
+    import cv2
+    import numpy as np
+    sheet = np.full((*alpha.shape, 4), 255, np.uint8)
+    sheet[:, :, 3] = (alpha * 255).astype(np.uint8)
+    save_picture(file, sheet, cv2.IMWRITE_PNG_COMPRESSION, 2)
+
+
+def island(alpha, x=None, y=None):
+    """One connected shape of a mask: the one at a point, or the largest. None if there is none."""
+    import cv2
+    import numpy as np
+    _, parts, facts, _ = cv2.connectedComponentsWithStats((alpha > 0.5).astype(np.uint8))
+    if len(facts) < 2:
+        return None
+    main = int(parts[y, x]) if x is not None else 1 + int(facts[1:, 4].argmax())
+    if not main or facts[main, 4] < alpha.size * 0.0003:
+        return None
+    return alpha * cv2.dilate((parts == main).astype(np.uint8), np.ones((9, 9), np.uint8))
+
+
+def still(source, info, at, color, cut, folder, name):
+    """One moment in high quality, and with `cut` a mask of the speaker."""
+    import cv2
     picture = rgb(source, info, at, 3840)
     if picture is None:
         raise RuntimeError("This picture could not be read.")
-    shown = recolor(picture, color)[:, :, ::-1]
     folder.mkdir(parents=True, exist_ok=True)
+    high, wide = picture.shape[:2]
+    if faces.available():
+        small = cv2.resize(picture, (max(2, round(wide * 540 / high)), 540), interpolation=cv2.INTER_AREA)
+        face = find_face(small)
+        box = panel(picture, face["x"], face["y"]) if face else (0, 0, wide, high)
+    else:
+        box = (0, 0, wide, high)
+    if cut:
+        import person
+        alpha = island(person.mask(picture))
+        save_mask(folder / f"{name}-mask.png", soften(alpha, box) if alpha is not None else picture[:, :, 0] * 0.0)
+    save_picture(folder / f"{name}.jpg", recolor(picture, color)[:, :, ::-1], cv2.IMWRITE_JPEG_QUALITY, 95)
+    facts = {"panel": [round(box[0] / wide, 5), round(box[1] / high, 5), round(box[2] / wide, 5), round(box[3] / high, 5)]}
+    (folder / f"{name}.json").write_text(json.dumps(facts), encoding="utf-8")
 
-    def write(file, data, *how):
-        done, packed = cv2.imencode(file.suffix, data, how)
-        if not done:
-            raise RuntimeError("This picture could not be saved.")
-        file.write_bytes(packed.tobytes())
-    write(folder / f"{name}.jpg", shown, cv2.IMWRITE_JPEG_QUALITY, 95)
-    if not cut:
-        return
+
+def thing(source, info, at, x, y, file):
+    """A mask of what is at one point: a person, or any object."""
+    import cv2
+    import numpy as np
+    import models
     import person
-    alpha = person.mask(picture)
-    # Keep the largest shape only, so nothing else floats beside the person.
-    _, parts, facts, _ = cv2.connectedComponentsWithStats((alpha > 0.5).astype(np.uint8))
-    if len(facts) < 2 or facts[1:, 4].max() < alpha.size * 0.01:
-        raise RuntimeError("No person was found in this picture. Choose another one.")
-    main = 1 + int(facts[1:, 4].argmax())
-    near = cv2.dilate((parts == main).astype(np.uint8), np.ones((9, 9), np.uint8))
-    x, y, wide, high = (int(v) for v in facts[main, :4])
-    box = np.s_[max(0, y - 4):y + high + 4, max(0, x - 4):x + wide + 4]
-    write(folder / f"{name}.png", np.dstack([shown, (alpha * near * 255).astype(np.uint8)])[box], cv2.IMWRITE_PNG_COMPRESSION, 2)
+    picture = rgb(source, info, at, 1920)
+    if picture is None:
+        raise RuntimeError("This picture could not be read.")
+    high, wide = picture.shape[:2]
+    px, py = min(wide - 1, int(x * wide)), min(high - 1, int(y * high))
+    found = island(person.mask(picture), px, py)
+    if found is None:
+        left, top, right, bottom = panel(picture, x, y)
+        if not (left <= px < right and top <= py < bottom):
+            left, top, right, bottom = 0, 0, wide, high
+        part = picture[top:bottom, left:right]
+        spot = np.zeros((512, 512), np.float32)
+        cv2.circle(spot, (int((px - left) * 512 / (right - left)), int((py - top) * 512 / (bottom - top))), 3, 1.0, -1)
+        seen = cv2.resize(part, (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+        finder = cv2.dnn.readNetFromTFLite(np.frombuffer(models.path("object").read_bytes(), np.uint8))  # OpenCV cannot open a path with other letters on Windows
+        finder.setInput(np.dstack([seen, spot]).transpose(2, 0, 1)[None])
+        rough = cv2.resize(finder.forward().reshape(512, 512), (right - left, bottom - top), interpolation=cv2.INTER_LINEAR)
+        fine = cv2.ximgproc.guidedFilter(guide=part, src=rough, radius=max(4, (bottom - top) // 180), eps=60.0)
+        found = np.zeros((high, wide), np.float32)
+        found[top:bottom, left:right] = np.clip((fine - 0.35) / 0.4, 0, 1)
+        found = island(found, px, py)
+        if found is None:
+            raise RuntimeError("Nothing clear was found there. Click its middle, or use the brush.")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    save_mask(file, found)

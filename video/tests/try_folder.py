@@ -125,8 +125,12 @@ def extras_on_film(film, clip):
     job, _, took = follow(api("moments", {"segments": [clip]}), 200)
     check("looks for thumbnail moments", job["state"] == "done", f"{took} s {job.get('error', '')}")
     job, _, took = follow(api("still", {"media": film, "at": 1, "cut": True}), 200)
-    # The film is a test picture, so finding nobody is the right answer. Any other error means that a part is broken.
-    check("looks for a person to cut out", "No person was found" in (job.get("error") or ""), f"{took} s {job['state']} {job.get('error', '')}")
+    check("looks for a person to cut out", job["state"] == "done" and "panel" in job["result"], f"{took} s {job['state']} {job.get('error', '')}")
+    job, _, took = follow(api("models", {"names": ["object"]}), 300)
+    check("gets the part that finds things", job["state"] == "done", f"{took} s {job.get('error', '')}")
+    job, _, took = follow(api("thing", {"media": film, "at": 1, "x": 0.5, "y": 0.5}), 200)
+    # The film is a test picture, so finding nothing is a right answer too. Any other error means that a part is broken.
+    check("looks for a thing at a click", job["state"] == "done" or "Nothing clear" in (job.get("error") or ""), f"{took} s {job['state']} {job.get('error', '')}")
 
 
 def shortcut_facts(link):

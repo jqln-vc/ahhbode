@@ -24,6 +24,7 @@ import faces
 import looks
 import overlays
 import picker
+import projects
 import server
 import shorts
 import thumbs
@@ -127,6 +128,15 @@ class Editor(unittest.TestCase):
             self.assertEqual(looks.preview(item, self.video, 4.5, 5, look, lambda p: self.fail("made again")), (name, first))
         finally:
             looks._see, looks.CACHE = before
+
+    @unittest.skipUnless(importlib.util.find_spec("cv2"), "OpenCV is not installed")
+    def test_words_of_a_look_open_from_any_folder(self):
+        folder = self.folder / "Відео é"  # on Windows, OpenCV cannot open such a path by itself
+        folder.mkdir()
+        words = folder / "words.png"
+        engine.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:s=64x32,format=rgba", "-frames:v", "1", words])
+        painter = looks.Painter({"style": "natural", "color": "#b5573a", "words": str(words), "wide": .5, "high": .25}, (128, 72), 25)
+        self.assertEqual(painter.words.shape, (18, 64, 4))
 
     def test_zoom_and_music_keep_every_frame(self):
         music = self.folder / "tune.wav"
@@ -295,6 +305,29 @@ class Thumbnails(unittest.TestCase):
         self.assertEqual(thumbs.pick([]), [])
 
     @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
+    def test_a_narrow_call_is_found_between_its_bars(self):
+        import numpy as np
+        noise = np.random.default_rng(1).integers(40, 220, (108, 192, 3), np.uint8).repeat(10, 0).repeat(10, 1)
+        self.assertEqual(thumbs.panel(noise, 0.5, 0.5), (0, 0, 1920, 1080))
+        call = np.full_like(noise, 14)
+        call[60:1000, 700:1240] = noise[60:1000, 700:1240]
+        call[780:1000, 1500:1880] = 230  # the small second picture
+        for got, wanted in zip(thumbs.panel(call, 0.5, 0.4), (700, 60, 1240, 1000)):
+            self.assertAlmostEqual(got, wanted, delta=16)
+
+    @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
+    def test_cut_off_shoulders_become_round(self):
+        import numpy as np
+        alpha = np.zeros((600, 1000), np.float32)
+        alpha[100:300, 440:560] = 1  # the head
+        alpha[300:600, 300:700] = 1  # shoulders, cut off at both sides of the narrow picture
+        round_ = thumbs.soften(alpha, (300, 0, 700, 600))
+        self.assertLess(round_[303, 303], 0.1)
+        self.assertGreater(round_[590, 303], 0.9)
+        self.assertGreater(round_[110, 445], 0.9)
+        self.assertTrue((thumbs.soften(alpha, (0, 0, 1000, 600)) == alpha).all())
+
+    @unittest.skipUnless(faces.available(), "MediaPipe is not installed")
     def test_face_files_load_and_an_empty_wall_has_no_face(self):
         with tempfile.TemporaryDirectory() as folder:
             wall = str(Path(folder) / "wall.mp4")
@@ -309,6 +342,55 @@ class Thumbnails(unittest.TestCase):
         got = thumbs.recolor(np.array([[[200, 100, 50]]], np.uint8), color)[0, 0]
         for value, row in zip(got, engine.color_matrix(color)):
             self.assertAlmostEqual(value / 255, min(1, max(0, row[0] * 200 / 255 + row[1] * 100 / 255 + row[2] * 50 / 255 + row[3])), delta=0.003)
+
+
+class Projects(unittest.TestCase):
+    CLIP = {"id": "c", "m": "a", "in": 0, "out": 12}
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        patch = mock.patch.object(projects, "FOLDER", self.folder)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_project_of_an_earlier_version_is_kept(self):
+        self.assertIsNone(projects.current())
+        (self.folder / "project.json").write_text(json.dumps({"name": "Kept", "segs": [self.CLIP]}), encoding="utf-8")
+        name = projects.current()["id"]
+        # The earlier version saves without an id, and knows only this one file.
+        projects.save({"name": "Kept", "segs": [self.CLIP, self.CLIP]})
+        self.assertEqual((projects.current()["id"], len(projects.current()["segs"])), (name, 2))
+        projects.handle({"do": "new"})
+        self.assertEqual(projects.current()["segs"], [])
+        projects.handle({"do": "open", "id": name})
+        self.assertEqual((projects.current()["name"], len(projects.current()["segs"])), ("Kept", 2))
+
+    def test_late_saves_stay_in_their_own_project(self):
+        first = projects.save({"name": "One", "segs": [self.CLIP]})["id"]
+        listed = projects.handle({"do": "new"})
+        self.assertNotEqual(listed["open"], first)
+        projects.save({"id": first, "name": "One, changed", "segs": [self.CLIP]})
+        self.assertEqual(projects.current()["name"], "Untitled film")
+        self.assertIn("One, changed", [p["name"] for p in projects.handle({"do": "list"})["projects"]])
+        projects.handle({"do": "remove", "id": first})
+        projects.save({"id": first, "name": "Back again", "segs": [self.CLIP]})
+        self.assertEqual([p["id"] for p in projects.handle({"do": "list"})["projects"]], [listed["open"]])
+
+    def test_copies_empty_projects_and_wrong_names(self):
+        first = projects.save({"name": "One", "segs": [self.CLIP]})["id"]
+        self.assertEqual({p["name"] for p in projects.handle({"do": "copy", "id": first})["projects"]}, {"One", "One copy"})
+        projects.handle({"do": "new"})
+        self.assertEqual(len(projects.handle({"do": "open", "id": first})["projects"]), 2)  # the empty one is gone
+        for wrong in ({"do": "remove", "id": first}, {"do": "open", "id": "../../project"}, {"do": "open"}):
+            with self.assertRaises(ValueError):
+                projects.handle(wrong)
+
+    def test_a_damaged_file_does_not_lose_the_project(self):
+        projects.save({"name": "One", "segs": [self.CLIP]})
+        (self.folder / "project.json").write_text('{"name": "On', encoding="utf-8")
+        self.assertEqual(projects.current()["name"], "One")
 
 
 class LocalServer(unittest.TestCase):
