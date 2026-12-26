@@ -93,6 +93,14 @@ await menu("Object", "Image Trace", "Make"); await page.waitForFunction(() => pi
     await file("a.psd", "image/vnd.adobe.photoshop", psd); await page.waitForFunction(() => /^Open\. /.test($("note").textContent), null, { timeout: 15000 }); await pause(200); let d = await get(() => doc);
     check("PSD", d.artboards[0].w === 100 && d.layers[0].children.length === 3 && d.layers[0].children[2].wrap === 120 && d.layers[0].children[2].fill.rgb === "#c80000" && d.layers[0].children[0].blend === "multiply" && d.layers[0].children[1].children?.length === 1 && Math.abs(d.layers[0].children[1].opacity - .5) < .01, d); await shot("psd");
 
+    // the circle at the pointer is as wide as what the tool does
+    for (const name of ["eraser", "blob"]) {
+      const mid = await get(name => { const b = board(), c = $("canvas").getBoundingClientRect(); zoomTo(2); setTool("select"); stopTyping(); commit(withLayers([{ ...doc.layers[0], children: name === "eraser" ? [{ id: "wall", type: "path", opacity: 1, fill: { rgb: "#6e1a2d" }, stroke: null, shape: boxShape([b.x - 300, -300, b.x + 600, 600], ONE) }] : [] }])); choose([]); tips[name] = 40; setTool(name); return toWorld({ clientX: c.left + c.width / 2, clientY: c.top + c.height / 2 }); }, name); await pause(80);
+      const ring = () => get(() => { const c = $("over").querySelector(".tip"); return c && ["cx", "cy", "r"].map(k => +c.getAttribute(k)); }), start = await spot(mid); await page.mouse.move(start[0] - 2, start[1]); await page.mouse.move(...start); const [rx, ry, rr] = await ring(); await page.mouse.down(); await page.mouse.move(start[0] + 30, start[1], { steps: 4 }); const during = await ring(); await page.mouse.up(); await page.waitForFunction(n => doc.layers[0].children[0]?.shape.length === n, name === "eraser" ? 2 : 1);
+      const made = await get(name => { const parts = doc.layers[0].children[0].shape, part = parts.reduce((a, s) => name === "eraser" && boxOf({ type: "path", shape: [s], opacity: 1 })[0] > boxOf({ type: "path", shape: [a], opacity: 1 })[0] ? s : a), b = boxOf({ type: "path", shape: [part], opacity: 1 }); return [...toScreen(b[0], b[1]), ...toScreen(b[2], b[3])]; }, name), want = [rx - rr, ry - rr, rx + 30 + rr, ry + rr];
+      check(`the ${name} reaches its circle`, made.every((v, i) => Math.abs(v - want[i]) < .5) && during && Math.abs(during[0] - rx - 30) < 1 && during[2] === rr, [made, want, during]); await get(n => { tips[n] = 10; }, name);
+    }
+
     // more from the image app: styles, a bend, text on a path, saved paths
     const more = await get(async () => {
       const { writePsd, newCanvas } = await import("/shared/files/psd.js"), knot = (x, y, a, b) => ({ linked: true, points: [x - a, y - b, x, y, x + a, y + b] }), look = o => ({ font: { name: "ArialMT" }, fontSize: 40, fillColor: { r: 0, g: 0, b: 0 }, underline: false, ...o });

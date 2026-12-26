@@ -42,7 +42,7 @@ TOOLS.free = handLine(lineStyle);
 TOOLS.brush = handLine(() => ({ ...lineStyle(), ...(brushNow ? { brush: brushNow } : { cap: "round", join: "round" }) }));
 TOOLS.blob = { hover: hoverTip, down(p) {
   const paint2 = style.stroke && !style.stroke.kind ? style.stroke : style.fill && !style.fill.kind ? style.fill : black(), width = tips.blob;
-  return trail(p, { show: pts => trailLine(pts, width, `stroke:${paint2.rgb}`), done: attempt(async pts => {
+  return trail(p, { show: pts => [...trailLine(pts, width, `stroke:${paint2.rgb}`), tipRing(pts[pts.length - 1], width)], done: attempt(async pts => {
     const area = swell(boxOfPoints(pts), width / 2), same = pathsNear(area).filter(n => n.fill && !n.stroke && JSON.stringify(n.fill) === JSON.stringify(paint2)), r = await api("blob", { points: pts.map(q => [q[0], q[1]]), width, shapes: same.map(asked) }), used = new Set(r.used.map(i => same[i].id)), top = [...used].pop();
     const node = { ...(top ? find(top).node : { type: "path", opacity: 1 }), id: newId(), fill: paint2, stroke: null, rule: undefined, name: undefined, shape: r.shape }; delete node.rect;
     commit(top ? withLayers(remap(doc.layers, n => n.id === top ? node : used.has(n.id) ? null : n)) : withNew([node])); if (sel.size) choose([node.id]); draw();
