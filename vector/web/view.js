@@ -8,6 +8,7 @@ const made = new Map(); // id -> { node, item }
 const points = new Set(); // selected anchors, "id:part:index"
 let extra = null; // what a tool shows while it works: () => [elements]
 let guides = [];
+let plain2 = false; // a tool wants no outlines of the selection while it works
 let frame = 0;
 
 function draw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; paint(); }); }
@@ -28,7 +29,7 @@ function arrange(parent, nodes, seen) {
   let spot = parent.firstChild; const inner = [];
   for (const node of nodes) {
     seen.add(node.id);
-    let m = made.get(node.id); if (m && node.type === "path" && !node.brush !== (m.item.tagName === "path")) { m.item.remove(); m = null; }
+    let m = made.get(node.id); if (m && node.type === "path" && !node.brush !== (m.item.tagName === "path")) { if (spot === m.item) spot = spot.nextSibling; m.item.remove(); m = null; }
     if (!m) { m = { node: null, item: svg({ path: node.brush ? "g" : "path", image: "image" }[node.type] || "g", { "data-id": node.id }) }; made.set(node.id, m); }
     if (m.node !== node) { dress(m.item, node); m.node = node; if (node.children) inner.push([m.item, node.children]); }
     else if (node.children) for (const n of walk(node.children)) seen.add(n.id);
@@ -104,7 +105,7 @@ function drawOver() {
   const out = [], nodes = picked();
   if (inside && find(inside)) { const b = boxOf(find(inside).node); if (b) out.push(outline(boxShape([b[0] - 6 / view.z, b[1] - 6 / view.z, b[2] + 6 / view.z, b[3] + 6 / view.z], ONE), "inside")); }
   if (guidesShown) (doc.guides || []).forEach(([way, v], i) => { const p = toScreen(v, v), at0 = way === "x" ? { x1: p[0], x2: p[0], y1: 0, y2: 9999 } : { x1: 0, x2: 9999, y1: p[1], y2: p[1] }; out.push(svg("line", { ...at0, class: "pulled" })); if (!guidesLocked && ["select", "points"].includes(tool)) out.push(svg("line", { ...at0, class: "pull " + way, "data-guide": i })); });
-  if (edges) for (const n of nodes) { const k = layerColor(n.id); for (const s of n.trace ? [] : shapesIn(n).slice(0, 300)) { const o = outline(s, "picked"); o.style.stroke = k; out.push(o); } }
+  if (edges && !plain2) for (const n of nodes) { const k = layerColor(n.id); for (const s of n.trace ? [] : shapesIn(n).slice(0, 300)) { const o = outline(s, "picked"); o.style.stroke = k; out.push(o); } }
   if (edges && (tool === "select" && nodes.length)) {
     const b = pickedBox();
     if (b && !boundingBox) {} else if (b) {

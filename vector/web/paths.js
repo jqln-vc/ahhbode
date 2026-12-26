@@ -1,5 +1,5 @@
 "use strict";
-/* Tools and commands that cut, join, and smooth paths: Paintbrush, Blob Brush, Pencil and its helpers, Eraser, Knife, Shape Builder, Curvature, and the menu Path.
+/* Tools and commands that cut, join, and smooth paths: Paintbrush, Blob Brush, Pencil and its helpers, Knife, Shape Builder, Curvature, and the menu Path.
    The cutting itself is done by regions.py. */
 
 const tips = { eraser: 10, blob: 10 }; // width of the round tips, in points
@@ -50,14 +50,6 @@ TOOLS.blob = { hover: hoverTip, down(p) {
 } };
 
 /* ---- taking away ---- */
-const wipe = attempt(async (nodes, order2) => {
-  if (!nodes.length) return note(sel.size ? "The eraser changes only the selected paths. Nothing of them was touched." : "There is no path here. Text and pictures cannot be erased: turn text into outlines first.");
-  const { left } = await api("erase", { shapes: nodes.map(asked), ...order2 }), map = new Map(); left.forEach((l, i) => { if (l) map.set(nodes[i].id, l); }); if (map.size) commit(piecesFor(map)); draw();
-});
-TOOLS.eraser = { hover: hoverTip, down(p, e) {
-  if (e.altKey) { const box2 = q => [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; return { move(q) { extra = () => [outline(boxShape(box2(q), ONE), "wipe")]; drawOver(); }, up(q, moved) { extra = null; draw(); if (moved) wipe(pathsNear(box2(q)), { area: boxShape(box2(q), ONE) }); } }; }
-  const width = tips.eraser; return trail(p, { show: pts => [...trailLine(pts, width, "stroke:var(--wipe);stroke-opacity:.55"), tipRing(pts[pts.length - 1], width)], done: pts => { draw(); wipe(pathsNear(swell(boxOfPoints(pts), width / 2)), { points: pts.map(q => [q[0], q[1]]), width }); } });
-} };
 TOOLS.knife = { down(p) { return trail(p, { show: pts => trailLine(pts, 1 / view.z, "stroke:#ff3bd0"), done: attempt(async pts => {
   draw(); if (pts.length < 2) return; const nodes = pathsNear(boxOfPoints(pts)).filter(n => n.fill || n.shape.every(s => s.closed)); if (!nodes.length) return note("Drag across a shape to cut it.");
   const line2 = pts.length === 2 ? [corner(...pts[0]), corner(...pts[1])] : fitCurve(pts, 1 / view.z), { left } = await api("knife", { shapes: nodes.map(asked), line: [{ closed: false, p: line2 }] }), map = new Map(); left.forEach((l, i) => { if (l) map.set(nodes[i].id, l); });

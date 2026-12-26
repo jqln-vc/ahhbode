@@ -7,7 +7,8 @@ Open it from the start page of Ahhbode (the shortcut, or `start.bat` at the top)
 ## What it does
 
 - **Draw:** pen with points and handles, freehand lines that become smooth, lines, rectangles, ellipses, polygons, and stars. Rotate, reflect, scale, cut paths open, and turn lines into shapes. A click with a shape tool asks for the exact size.
-- **Paint and cut:** Paintbrush with 14 brushes and your own, whose lines stay editable. Blob Brush, Eraser, Knife, Shape Builder, Smooth, Path Eraser, Curvature. The menu `Object > Path` joins, averages, offsets, simplifies, divides, and splits into a grid.
+- **Paint and cut:** Paintbrush with 14 brushes and your own, whose lines stay editable. Blob Brush, Knife, Shape Builder, Smooth, Path Eraser, Curvature. The menu `Object > Path` joins, averages, offsets, simplifies, divides, and splits into a grid.
+- **Erase:** drag, and what is under the circle goes, on shapes, lines, brush strokes, text, and pictures. Start on a selected object to erase only the selection. Locked objects stay. The edge of a cut is always sharp, because shapes have no soft edges.
 - **Letters:** text written on the page itself, with any font of the computer. Every letter can have its own font, size, color, kerning, tracking, baseline, width, and turn. OpenType features and variable fonts work where the font has them. Touch Type moves, turns, and scales one letter with the mouse.
 - **Paragraphs and pages of text:** seven alignments, justified lines weighed over the whole paragraph, words divided in Ukrainian, English, and Portuguese, indents, spacing, columns. Text runs on a path, stands in a shape, or flows through linked frames. Looks can be saved as Character and Paragraph Styles. There is a Glyphs panel and Find and Replace.
 - **Letters as shapes:** "Create Outlines" makes every letter a shape whose points can be moved. Fonts are never made or exported.

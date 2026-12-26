@@ -28,6 +28,7 @@ A small helper in Python opens and saves files. The page in `web` does the drawi
 | `view.js` | Shows the drawing, the selection, and the points |
 | `tools.js` | One entry in `TOOLS` for each tool: `down`, `hover`, `twice` |
 | `paths.js` | Tools and commands that cut, join, and smooth paths |
+| `eraser.js` | The Eraser: what is hidden during the drag, and what takes the place of each object. Its first lines list both |
 | `tracing.js` | Image Trace: the panel, and the group that remembers its picture and settings |
 | `brushes.js` | Brushes: how a path becomes a painted shape (`inkOf`), and the panel. `finished` gives the drawing for files |
 | `actions.js` | What happens to selected objects |

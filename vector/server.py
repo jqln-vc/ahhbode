@@ -420,7 +420,7 @@ def erase(data):
     import regions
     from shape_tools import to_path
     area = regions.swept(data["points"], data["width"]) if data.get("points") else to_path(data["area"], None)
-    return {"left": regions.erase(data["shapes"], area)}
+    return {"left": regions.erase(data["shapes"], area, data.get("width") or float("inf"))}
 
 
 def knife(data):
