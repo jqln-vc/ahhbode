@@ -3,7 +3,7 @@
    A group of brushes: { id, name, order, brushes }. The app keeps each one as a file in data/brushes, with its tips as small pictures. The ready ones have no file. */
 import { state, newCanvas, tight } from "./model.js";
 import { TOOLS, tool, settings, sampleStroke } from "./tools.js";
-import { freshTip, tipOf } from "./tips.js";
+import { freshTip, tipOf, BEYOND } from "./tips.js";
 import { seen } from "./commands.js";
 import { wait, post } from "./files.js";
 import { refresh } from "./view.js";
@@ -109,12 +109,14 @@ export function choose(b) { const s = now(), { fields } = TOOLS[mineTool()]; Obj
 
 /* ---------- how a brush looks ---------- */
 /** A stroke of this brush, as large as it fits. */
+/** How much wider a soft tip is than its size. */
+const wider = b => b.tip.sample ? 1 : 1 + BEYOND * b.soft / 100;
 function strokeOf(b, w, h) {
-  const k = 2, size = Math.min(h * k * .62 / (b.tip.scatter.on ? 1 + b.tip.scatter.amount * .7 : 1), Math.max(2.5 * k, b.size * k * .62)), reach = size / 2 + 4, line = []; for (let i = 0; i <= 40; i++) { const u = i / 40; line.push([reach + u * (w * k - reach * 2), h * k / 2 - Math.sin(u * Math.PI * 2) * (h * k - size) * .3, Math.max(.05, Math.sin(Math.PI * u) ** .7)]); }
+  const k = 2, size = Math.min(h * k * .62 / wider(b) / (b.tip.scatter.on ? 1 + b.tip.scatter.amount * .7 : 1), Math.max(2.5 * k, b.size * k * .62)), reach = size * wider(b) / 2 + 4, line = []; for (let i = 0; i <= 40; i++) { const u = i / 40; line.push([reach + u * (w * k - reach * 2), h * k / 2 - Math.sin(u * Math.PI * 2) * (h * k - size) * .3, Math.max(.05, Math.sin(Math.PI * u) ** .7)]); }
   const c = sampleStroke({ size, soft: b.soft, tip: b.tip, color: dark(), flow: (b.flow ?? 100) / 100, bySize: b.bySize, byOpacity: b.byOpacity }, line, w * k, h * k); c.style.width = `${w}px`; c.style.height = `${h}px`; return c;
 }
 /** The tip alone. */
-function face(b, size) { const k = 2, c = newCanvas(size * k, size * k), d = c.getContext("2d"), r = Math.min(size * k - 2, Math.max(6, b.size * k)), t = tipOf({ ...b.tip, shape: null }, r, b.soft, dark()), z = r / t.size; d.translate(size, size); d.rotate(-b.tip.angle * Math.PI / 180); d.scale(z * (b.tip.flipX ? -1 : 1), z * b.tip.round * (b.tip.flipY ? -1 : 1)); d.drawImage(t.canvas, -t.canvas.width / 2, -t.canvas.height / 2); c.style.width = c.style.height = `${size}px`; return c; }
+function face(b, size) { const k = 2, c = newCanvas(size * k, size * k), d = c.getContext("2d"), r = Math.min((size * k - 2) / wider(b), Math.max(6, b.size * k)), t = tipOf({ ...b.tip, shape: null }, r, b.soft, dark()), z = r / t.size; d.translate(size, size); d.rotate(-b.tip.angle * Math.PI / 180); d.scale(z * (b.tip.flipX ? -1 : 1), z * b.tip.round * (b.tip.flipY ? -1 : 1)); d.drawImage(t.canvas, -t.canvas.width / 2, -t.canvas.height / 2); c.style.width = c.style.height = `${size}px`; return c; }
 // a file may bring hundreds of brushes: each is drawn when it comes into sight
 const dark = () => document.documentElement.dataset.theme === "dark" ? "#e8e8e8" : "#262626";
 const eye = new IntersectionObserver(list => { for (const { target, isIntersecting } of list) if (isIntersecting) { eye.unobserve(target); target.replaceChildren(target.paint()); } }, { rootMargin: "150px" });
