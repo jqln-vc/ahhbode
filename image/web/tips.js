@@ -12,6 +12,8 @@ import { outlines } from "./curves.js";
 const steer = () => ({ control: "off", jitter: 0, steps: 25 });
 export const freshTip = () => ({ angle: 0, round: 1, spacing: .1, flipX: false, flipY: false, sample: null, shape: { on: false, size: steer(), least: 0, angle: steer(), round: steer(), leastRound: .25, flipX: false, flipY: false }, scatter: { on: false, amount: 1, both: false, count: 1, countJitter: 0 }, transfer: { on: false, opacity: steer(), flow: steer() } });
 
+/** How far the softest tip reaches past its circle, in parts of the radius. */
+export const BEYOND = .6;
 const sheets = new Map(), parts = color => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
 /** The tip in one color: { canvas, size }. `size` is how many pixels of the canvas are as long as the brush is wide. */
 export function tipOf(tip, size, soft, color) {
@@ -22,7 +24,8 @@ export function tipOf(tip, size, soft, color) {
     while (fw > W * 2 && fh > H * 2) { fw = Math.ceil(fw / 2); fh = Math.ceil(fh / 2); const half = newCanvas(fw, fh), d = half.getContext("2d"); d.imageSmoothingQuality = "high"; d.drawImage(from, 0, 0, fw, fh); from = half; } // by halves, so that fine hairs stay
     c.imageSmoothingQuality = "high"; c.drawImage(from, 0, 0, W, H); c.globalCompositeOperation = "source-in"; c.fillStyle = color; c.fillRect(0, 0, W, H); canvas = c.canvas; made = { canvas, size: Math.max(w, h) * k };
   } else {
-    const s = Math.ceil(most) + 2, c = newCanvas(s, s).getContext("2d"), r = most / 2, g = c.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, Math.max(.5, r)), hard = Math.min(.98, 1 - soft / 100);
+    // a soft edge fades on both sides of the circle on the screen, as in Photoshop, so that a stroke is about as wide as the circle
+    const far = 1 + BEYOND * soft / 100, s = Math.ceil(most * far) + 2, c = newCanvas(s, s).getContext("2d"), r = most / 2 * far, g = c.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, Math.max(.5, r)), hard = Math.min(.98, (1 - soft / 100) / far);
     g.addColorStop(0, `rgba(${R},${G},${B},1)`); g.addColorStop(hard, `rgba(${R},${G},${B},1)`); for (let i = 1; i <= 8; i++) { const t = i / 8; g.addColorStop(hard + (1 - hard) * t, `rgba(${R},${G},${B},${(1 - t * t * (3 - 2 * t)) ** 1.3})`); }
     c.fillStyle = g; c.fillRect(0, 0, s, s); made = { canvas: c.canvas, size: most };
   }
