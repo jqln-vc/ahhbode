@@ -46,6 +46,13 @@ check("brush, undo, redo", async () => {
   await drag([40, 40], [160, 40]); near(await color(100, 40), [0, 0, 0, 255]); near(await color(100, 75), [200, 50, 50, 255]);
   await page.keyboard.press("Control+z"); near(await color(100, 40), [200, 50, 50, 255]); await page.keyboard.press("Control+Shift+z"); near(await color(100, 40), [0, 0, 0, 255]); await page.keyboard.press("Control+z");
 });
+check("a stroke is as wide as the circle of the brush", async () => {
+  await open(); const wide = (left, right) => page.evaluate(([l, r]) => { const n = ahhbode.state.doc.layers[0], d = n.canvas.getContext("2d").getImageData(l - n.x, 75 - n.y, r - l, 1).data; let gone = 0; for (let i = 3; i < d.length; i += 4) gone += d[i] < 128; return gone; }, [left, right]);
+  for (const [soft, least, most] of [[0, 38, 42], [40, 38, 44], [60, 38, 45], [100, 38, 50]]) for (const k of [1, 2]) {
+    await page.keyboard.press("e"); await set("eraser", { size: 40, soft, opacity: 100, flow: 100, smooth: 0 }); if (k === 2) await page.evaluate(() => { ahhbode.settings.eraser.size = 80; });
+    await drag([100, 20], [100, 130]); const w = await wide(20, 180); assert(w >= least * k - 2 && w <= most * k + 2, `hardness ${100 - soft}, size ${40 * k}: ${w} px`); await page.keyboard.press("Control+z"); await calm();
+  }
+});
 check("magic wand and erase", async () => {
   await tool("Magic Wand Tool"); await click(300, 60); await page.keyboard.press("Delete"); await calm(); assert.equal((await color(300, 60))[3], 0); near(await color(100, 60), [200, 50, 50, 255]); assert.equal((await color(300, 200))[3], 255);
   await shot("wand"); await page.keyboard.press("Control+d"); await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z"); await page.keyboard.press("Control+d");
