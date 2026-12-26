@@ -287,13 +287,15 @@ function grabFree(e) {
   const r = $over().getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, { b, M } = free, spot = SPOTS.find(([u, v]) => { const [x, y] = toScreen(...at(M, b.x + b.w * u, b.y + b.h * v)); return Math.abs(x - sx) < 9 && Math.abs(y - sy) < 9; });
   if (spot) return { u: spot[0], v: spot[1] }; const [x, y] = at(flat(M), ...toDoc(e)); return x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h ? { inside: true } : { turn: true };
 }
+/** The lock between W and H, for numbers and for dragging. Shift keeps the proportions either way. */
+export const lock = { kept: true };
 function freeTo(x, y, e) {
   const { b } = free, { spot, M0, x0, y0 } = run;
   if (spot.inside) return times(shift(x, y, e), M0);
   if (spot.turn) { const [cx, cy] = at(M0, b.x + b.w / 2, b.y + b.h / 2); let a = Math.atan2(y - cy, x - cx) - Math.atan2(y0 - cy, x0 - cx); if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * Math.PI / 12; const C = Math.cos(a), S = Math.sin(a); return times([C, S, -S, C, cx - C * cx + S * cy, cy - S * cx - C * cy], M0); }
   const back = flat(M0), [px, py] = at(back, x, y), [qx, qy] = at(back, x0, y0), cx = b.x + b.w / 2, cy = b.y + b.h / 2, fx = e.altKey ? cx : b.x + b.w * (1 - spot.u), fy = e.altKey ? cy : b.y + b.h * (1 - spot.v), gx = b.x + b.w * spot.u, gy = b.y + b.h * spot.v; // f: the point that stays
   let sx = spot.u === .5 ? 1 : (gx + px - qx - fx) / (gx - fx || 1), sy = spot.v === .5 ? 1 : (gy + py - qy - fy) / (gy - fy || 1);
-  if (!e.shiftKey) { if (spot.u === .5) sx = Math.abs(sy); else if (spot.v === .5) sy = Math.abs(sx); else { const k = Math.max(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx || 1) * k; sy = Math.sign(sy || 1) * k; } }
+  if (lock.kept || e.shiftKey) { if (spot.u === .5) sx = Math.abs(sy); else if (spot.v === .5) sy = Math.abs(sx); else { const k = Math.max(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx || 1) * k; sy = Math.sign(sy || 1) * k; } }
   const least = (v, size) => Math.abs(v) * size < 1 ? Math.sign(v || 1) / size : v; sx = least(sx, b.w); sy = least(sy, b.h);
   const mx = spot.u === .5 ? cx : fx, my = spot.v === .5 ? cy : fy; return times(M0, [sx, 0, 0, sy, mx - sx * mx, my - sy * my]);
 }

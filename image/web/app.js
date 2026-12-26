@@ -2,7 +2,7 @@
 import { state, onChange, commit, active, chosen, place, picked, pick, opened, here, docOf, show, redraw, changed } from "./model.js";
 import { picture } from "./render.js";
 import { view, begin, fit, zoomTo, pan, draw, refresh, march } from "./view.js";
-import { TOOLS, STRIP, tool, settings, use, wear, faceNow, down, move, up, cancel, space, leave, endCrop, frameRatio, polyKey, transforming, endFree, freeNumbers, setFree, under } from "./tools.js";
+import { TOOLS, STRIP, tool, settings, use, wear, faceNow, down, move, up, cancel, space, leave, endCrop, frameRatio, polyKey, transforming, endFree, freeNumbers, setFree, under, lock } from "./tools.js";
 import { arrangePanels, aligns, showPanel, switchPanel } from "./panels.js";
 import { MENUS, runKey, fillKey, proofing, pasteFile, selectionMenu, layerMenu, screenMode } from "./menus.js";
 import { SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
@@ -56,9 +56,9 @@ const cycle = p => { const i = p.faces.indexOf(lastFace.get(p)), next = p.faces[
 let sizeBox = null, hardBox = null, opacityBox = null;
 const bar = () => el("i", { class: "bar" }), yesNo = (no, yes, what) => [el("span", { class: "gap" }), button("ban", `Cancel ${what} (Esc)`, no), button("check", `Commit ${what} (Enter)`, yes)];
 function transformBar() {
-  const n = freeNumbers(), one = (label, key, spec) => mini(label, spec, n[key], v => setFree({ [key]: v })), boxes = { x: one("X:", "x", [-20000, 20000, 0, .5, " px"]), y: one("Y:", "y", [-20000, 20000, 0, .5, " px"]), w: one("W:", "w", [-1000, 1000, 100, .1, "%"]), h: one("H:", "h", [-1000, 1000, 100, .1, "%"]), a: one("Angle:", "a", [-180, 180, 0, .1, "°"]) }; let linked = true;
-  const both = (key, other) => { const box = mini(key.toUpperCase() + ":", [-1000, 1000, 100, .1, "%"], n[key], v => { setFree(linked ? { [key]: v, [other]: v } : { [key]: v }); }); return box; }; boxes.w = both("w", "h"); boxes.h = both("h", "w");
-  const link = button("lock", "Maintain aspect ratio", () => { linked = !linked; link.setAttribute("aria-pressed", String(linked)); }, { "aria-pressed": "true", class: "icon small" });
+  const n = freeNumbers(), one = (label, key, spec) => mini(label, spec, n[key], v => setFree({ [key]: v })), boxes = { x: one("X:", "x", [-20000, 20000, 0, .5, " px"]), y: one("Y:", "y", [-20000, 20000, 0, .5, " px"]), w: one("W:", "w", [-1000, 1000, 100, .1, "%"]), h: one("H:", "h", [-1000, 1000, 100, .1, "%"]), a: one("Angle:", "a", [-180, 180, 0, .1, "°"]) };
+  const both = (key, other) => { const box = mini(key.toUpperCase() + ":", [-1000, 1000, 100, .1, "%"], n[key], v => { setFree(lock.kept ? { [key]: v, [other]: v } : { [key]: v }); }); return box; }; boxes.w = both("w", "h"); boxes.h = both("h", "w");
+  const link = button("lock", "Maintain aspect ratio", () => { lock.kept = !lock.kept; link.setAttribute("aria-pressed", String(lock.kept)); }, { "aria-pressed": String(lock.kept), class: "icon small" });
   transformBar.show = () => { if (!transforming()) return; const now = freeNumbers(); for (const [k, b] of Object.entries(boxes)) if (!b.contains(document.activeElement)) b.show(now[k]); };
   return [icon("size"), bar(), boxes.x, boxes.y, bar(), boxes.w, link, boxes.h, bar(), boxes.a, ...yesNo(() => endFree(false), () => endFree(true), "transform")];
 }
@@ -76,7 +76,7 @@ function shapeBar() {
 const penButton = (key, sign, name) => { const s = settings[tool.id], b = button(sign, name, () => { s[key] = !s[key]; b.setAttribute("aria-pressed", String(s[key])); document.dispatchEvent(new Event("sized")); }, { "aria-pressed": String(!!s[key]) }); return b; };
 function options() {
   const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip(); if (t.paint) out.push(brushButton(), button("panels", "Toggle the Brush Settings panel (F5)", () => switchPanel("tips")), bar());
-  $("hint").textContent = transforming() ? "Drag to move, the corners to resize, outside to turn. Enter applies, Esc cancels." : t.hint; if (!state.doc) return $("options").replaceChildren();
+  $("hint").textContent = transforming() ? "Drag to move, the corners to resize, outside to turn. Shift keeps the proportions. Enter applies, Esc cancels." : t.hint; if (!state.doc) return $("options").replaceChildren();
   if (transforming()) return $("options").replaceChildren(...transformBar());
   for (const [key, field] of Object.entries(t.fields)) {
     const bucket = tool.id === "fill" && s.kind === "bucket"; if (tool.id === "fill" && ["tolerance", "near", "all"].includes(key) !== bucket || key === "thick" && s.shape !== "line") continue; if (tool.id === "pen" && !({ pen: ["mode", "how", "auto", "band"], free: ["mode", "how", "fit"] }[s.face] || []).includes(key)) continue;
