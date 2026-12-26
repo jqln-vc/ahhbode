@@ -7,7 +7,7 @@ import math
 import pathops
 from fontTools.misc.bezierTools import cubicPointAtT, segmentSegmentIntersections, splitCubicAtT
 
-from shape_tools import CAPS, JOINS, WAYS, to_parts, to_path
+from shape_tools import CAPS, JOINS, WAYS, outline, to_parts, to_path
 
 DUST = .02  # square points. Smaller leftovers are rounding, not shapes
 
@@ -318,21 +318,63 @@ def swept(points, width, square=False):
     return path
 
 
-def erase(shapes, area):
-    """For each shape None if it is not touched, or the list of what is left of it."""
-    out = []
-    for one in shapes:
-        if one.get("fill"):
-            path = to_path(one["shape"], one.get("rule"))
-            if empty(op(path, area, "intersect")):
-                out.append(None)
-            else:
-                out.append([to_parts(p) for p in pieces_of(op(path, area, "minus"))])
-        else:
-            kept = [without(p, area) for p in one["shape"] if len(p["p"]) > 1]
-            same = all(len(k) == 1 and k[0] is p for k, p in zip(kept, one["shape"]))
-            out.append(None if same else [[p] for row in kept for p in row])
-    return out
+def erase(shapes, area, width=math.inf):
+    """For each object None if it is not touched, or what is left of it: {fill, lines, ink}, each a list of shapes.
+
+    `line` is the look of its stroke, `ink` the shape a brush painted. `width` is that of the tip."""
+    return [rubbed(one, area, width) for one in shapes]
+
+
+def rubbed(one, area, width):
+    fill, line, ink = pathops.Path(), one.get("line"), pathops.Path()
+    if one.get("fill"):
+        fill = to_path(one["shape"], one.get("rule"))
+    if one.get("ink"):
+        ink = to_path(one["ink"]["shape"], one["ink"].get("rule"))
+        ink.simplify(fix_winding=True)
+    elif line:
+        ink = stroked(one["shape"], line)
+    if empty(op(fill, area, "intersect")) and empty(op(ink, area, "intersect")):
+        return None
+    left = {"fill": islands_without(fill, area), "lines": [], "ink": []}
+    lines = lines_without(one["shape"], line, ink, area, width) if line else None
+    if lines is None:
+        left["ink"] = islands_without(ink, area)
+    else:
+        left["lines"] = lines
+    return left
+
+
+def islands_without(path, area):
+    return [] if empty(path) else [to_parts(p) for p in pieces_of(op(path, area, "minus"))]
+
+
+def stroked(shape, look):
+    path = pathops.Path()
+    parts = [p for p in shape if len(p["p"]) > 1]
+    return to_path(outline(parts, **look), None) if parts else path
+
+
+def lines_without(shape, look, ink, area, width):
+    """The lines that are left, or None if lines cannot show it: the tip took one side only, or a dash would begin anew."""
+    want, wide = op(ink, area, "minus"), look["width"]
+    if empty(op(ink, area, "intersect")):
+        return [[p] for p in shape]
+    if wide > width:
+        return None
+    if look.get("cap") in ("round", "square", "projecting"):  # these ends reach further than the line itself
+        grown = pathops.Path(area)
+        grown.stroke(wide, CAPS["round"], JOINS["round"], 4)
+        grown.convertConicsToQuads()
+        grown.simplify(fix_winding=True)
+        area = op(area, grown, "unite")
+    lines = [part for p in shape if len(p["p"]) > 1 for part in without(p, area)]
+    if not lines:
+        return [] if empty(want) else None
+    now = stroked(lines, look)
+    wrong = size(op(now, want, "minus")) + size(op(want, now, "minus"))
+    ends = 2 * sum(not p["closed"] for p in lines)
+    return [[p] for p in lines] if wrong <= DUST + (.4 if wide <= 3 else .04) * wide * wide * ends else None  # thin lines stay lines, also when they are cut at an angle
 
 
 def knife(shapes, line):

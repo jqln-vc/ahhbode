@@ -131,8 +131,9 @@ function dressText(item, n) {
   if (n.bits) for (const b of n.bits) kids.push(svg("path", { d: b.d, fill: b.fill ? b.fill.rgb : null, stroke: b.stroke ? b.stroke.rgb : b.bold && !n.stroke ? (b.fill || n.fill)?.kind ? null : (b.fill || n.fill)?.rgb : null, "stroke-width": b.strokeWidth || (b.bold && !n.stroke && !b.stroke ? b.bold : null), "stroke-linejoin": b.bold && !n.stroke ? "round" : null })); else kids.push(svg("path", { d: n.d || "M0 0" }));
   item.replaceChildren(...kids);
 }
-const textToShapes = attempt(async () => {
-  const texts = leavesOf(picked()).filter(n => n.type === "text"); if (!texts.length) return note("Choose a text first."); if (typing) stopTyping(); const made2 = new Map(), done = new Set();
+/** Groups with the shapes of the letters, by the id of each text. Linked frames come along. */
+async function shapesOfTexts(texts) {
+  const made2 = new Map(), done = new Set();
   for (const t of texts) {
     if (done.has(headOf(t).id)) continue; done.add(headOf(t).id); const nodes = framesOf(t), r = t.codes ? { parts: (await api("letters", { d: t.d })).parts } : await api("text", { ...asked2(nodes[0]), key, chain: nodes.slice(1).map(asked2), shapes: true });
     nodes.forEach((n, k) => {
@@ -140,6 +141,10 @@ const textToShapes = attempt(async () => {
       made2.set(n.id, { id: newId(), type: "group", name: (n.text || "Type").slice(0, 40), opacity: n.opacity ?? 1, blend: n.blend, children: bits.flatMap(b => { const own = { ...plain, ...(b.fill ? { fill: b.fill } : {}), ...(b.stroke ? { stroke: b.stroke } : {}), ...(b.strokeWidth ? { width: b.strokeWidth } : {}) }; if (b.bold && !own.stroke) Object.assign(own, { stroke: own.fill, width: r3(b.bold * scaleOf(n.m)), join: "round" }); return letterShapes(moveShape(b.parts, n.m)).map(shape => ({ ...own, id: newId(), type: "path", opacity: 1, blend: undefined, shape })); }) });
     });
   }
+  return made2;
+}
+const textToShapes = attempt(async () => {
+  const texts = leavesOf(picked()).filter(n => n.type === "text"); if (!texts.length) return note("Choose a text first."); if (typing) stopTyping(); const made2 = await shapesOfTexts(texts);
   commit(withLayers(remap(doc.layers, n => made2.get(n.id) || n))); choose([...made2.values()].map(n => n.id)); draw(); note("The letters are shapes now. Double-click one to change its points.");
 });
 /** Lines that were separate in an opened file become one text with a frame. */

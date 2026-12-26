@@ -184,6 +184,16 @@ class Drawings(unittest.TestCase):
         broken = server.draw_text({**text("", 0, 0), "text": "many words in a narrow frame", "wrap": 60})["lines"]
         self.assertEqual(len("many words in a narrow frame") + 1, sum(len(l["x"]) for l in broken))
 
+    def test_what_the_eraser_leaves(self):
+        rub = lambda one, points: server.erase({"shapes": [{"shape": [{"closed": False, "p": [[0, 0] * 3, [100, 0] * 3]}], **one}], "points": points, "width": 20})["left"][0]
+        across, beside = [[50, -30], [50, 30]], [[0, 14], [100, 14]]
+        self.assertIsNone(rub({"line": {"width": 2}}, beside))
+        thin = rub({"line": {"width": 2, "cap": "round"}}, across)
+        self.assertEqual((2, []), (len(thin["lines"]), thin["ink"]))
+        self.assertAlmostEqual(39, thin["lines"][0][0]["p"][-1][0], delta=.1)  # the round end reaches the circle, not into it
+        self.assertEqual(([], 1), (rub({"line": {"width": 12}}, beside)["lines"], len(rub({"line": {"width": 12}}, beside)["ink"])))
+        self.assertEqual({"fill": [], "lines": [], "ink": []}, rub({"line": {"width": 4}}, [[-20, 0], [120, 0]]))
+
     def test_words_are_divided(self):
         divided = lambda word, language: "-".join(word[a:b] for a, b in zip((0, *hyphen.places(word, language)), (*hyphen.places(word, language), len(word))))
         self.assertEqual("hy-phen-ation", divided("hyphenation", "en"))
@@ -249,7 +259,7 @@ class Drawings(unittest.TestCase):
         self.assertEqual(2, len(built["left"]))
         self.assertEqual({"divide": 3, "trim": 2, "crop": 1, "minusBack": 1}, {way: len(server.pathfinder({"way": way, "shapes": two})["made"]) for way in ("divide", "trim", "crop", "minusBack")})
         left = server.erase({"shapes": two[:1], "points": [[-20, 50], [120, 50]], "width": 10})["left"][0]
-        self.assertEqual(2, len(left))
+        self.assertEqual(2, len(left["fill"]))
         self.assertEqual(2, len(server.knife({"shapes": two[:1], "line": [{"closed": False, "p": [[30, -5] * 3, [30, 105] * 3]}]})["left"][0]))
         points = [a[:2] for p in server.offset({"shapes": two[:1], "distance": 5, "join": "miter", "miter": 4})["shapes"][0] for a in p["p"]]
         self.assertEqual((-5, 105), (min(x for x, _ in points), max(x for x, _ in points)))
