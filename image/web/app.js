@@ -2,10 +2,10 @@
 import { state, onChange, commit, active, chosen, place, picked, pick, opened, here, docOf, show, redraw, changed } from "./model.js";
 import { picture } from "./render.js";
 import { view, begin, fit, zoomTo, pan, draw, refresh, march } from "./view.js";
-import { TOOLS, STRIP, tool, settings, use, wear, faceNow, down, move, up, cancel, space, leave, endCrop, frameRatio, polyKey, transforming, endFree, freeNumbers, setFree, under, lock } from "./tools.js";
+import { TOOLS, STRIP, tool, settings, use, wear, faceNow, down, move, up, cancel, space, leave, endCrop, frameRatio, polyKey, transforming, endFree, freeNumbers, setFree, under, lock, transformSelection } from "./tools.js";
 import { arrangePanels, aligns, showPanel, switchPanel } from "./panels.js";
 import { MENUS, runKey, fillKey, proofing, pasteFile, selectionMenu, layerMenu, screenMode } from "./menus.js";
-import { SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
+import { UNITS, measure, SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
 import { nothing, duplicate, addMask, inverse, modify, discard, cutLayer } from "./commands.js";
 import { writing, end, pressText, warpText } from "./write.js";
 import { tabs } from "./tabs.js";
@@ -58,9 +58,10 @@ let sizeBox = null, hardBox = null, opacityBox = null;
 const bar = () => el("i", { class: "bar" }), yesNo = (no, yes, what) => [el("span", { class: "gap" }), button("ban", `Cancel ${what} (Esc)`, no), button("check", `Commit ${what} (Enter)`, yes)];
 function transformBar() {
   const n = freeNumbers(), one = (label, key, spec) => mini(label, spec, n[key], v => setFree({ [key]: v })), boxes = { x: one("X:", "x", [-20000, 20000, 0, .5, " px"]), y: one("Y:", "y", [-20000, 20000, 0, .5, " px"]), w: one("W:", "w", [-1000, 1000, 100, .1, "%"]), h: one("H:", "h", [-1000, 1000, 100, .1, "%"]), a: one("Angle:", "a", [-180, 180, 0, .1, "°"]) };
-  const both = (key, other) => { const box = mini(key.toUpperCase() + ":", [-1000, 1000, 100, .1, "%"], n[key], v => { setFree(lock.kept ? { [key]: v, [other]: v } : { [key]: v }); }); return box; }; boxes.w = both("w", "h"); boxes.h = both("h", "w");
-  const link = button("lock", "Maintain aspect ratio", () => { lock.kept = !lock.kept; link.setAttribute("aria-pressed", String(lock.kept)); }, { "aria-pressed": String(lock.kept), class: "icon small" });
-  transformBar.show = () => { if (!transforming()) return; const now = freeNumbers(); for (const [k, b] of Object.entries(boxes)) if (!b.contains(document.activeElement)) b.show(now[k]); };
+  const { b, job } = transforming(), px = !!job?.selection, size = { w: b.w, h: b.h }, kept = lock(); // a selection is measured in pixels, layers in percent
+  const show = (key, v) => px ? v * size[key] / 100 : v, both = (key, other) => mini(key.toUpperCase() + ":", px ? [1, 30000, size[key], 1, " px"] : [-1000, 1000, 100, .1, "%"], show(key, n[key]), v => { const p = px ? v / size[key] * 100 : v; setFree(kept.kept ? { [key]: p, [other]: p } : { [key]: p }); }); boxes.w = both("w", "h"); boxes.h = both("h", "w");
+  const link = button("lock", "Maintain aspect ratio", () => { kept.kept = !kept.kept; link.setAttribute("aria-pressed", String(kept.kept)); }, { "aria-pressed": String(kept.kept), class: "icon small" });
+  transformBar.show = () => { if (!transforming()) return; const now = freeNumbers(); for (const [k, b] of Object.entries(boxes)) if (!b.contains(document.activeElement)) b.show(k in size ? Math.abs(show(k, now[k])) * (px ? 1 : Math.sign(now[k]) || 1) : now[k]); };
   return [icon("size"), bar(), boxes.x, boxes.y, bar(), boxes.w, link, boxes.h, bar(), boxes.a, ...yesNo(() => endFree(false), () => endFree(true), "transform")];
 }
 document.addEventListener("transform", () => transformBar.show?.());
@@ -75,6 +76,13 @@ function shapeBar() {
   return [bar(), check("Fill:", now.filled, v => { set({ filled: v }); done(); }), now.fill && bare(swatch("Fill color", now.fill, c => { if (node) { node.paint = { type: "color", color: unhex(c) }; redraw(node); changed("live"); } else { state.color = c; document.dispatchEvent(new Event("color")); } }, done)), check("Stroke:", now.lined, v => { set({ lined: v }); done(); }), bare(swatch("Stroke color", now.line, c => set({ line: c }), done)), mini("Width:", [.1, 500, 3, .1, " px"], now.width, v => set({ width: v }), done), pull([["inside", "Inside"], ["center", "Center"], ["outside", "Outside"]], now.place, v => { set({ place: v }); done(); }, "Stroke position"), bar()].filter(Boolean);
 }
 const penButton = (key, sign, name) => { const s = settings[tool.id], b = button(sign, name, () => { s[key] = !s[key]; b.setAttribute("aria-pressed", String(s[key])); document.dispatchEvent(new Event("sized")); }, { "aria-pressed": String(!!s[key]) }); return b; };
+/** Marquee: a free box, a fixed ratio, or a fixed size. */
+function styleBar() {
+  const s = settings.marquee, size = s.style === "size", [w, h] = size ? ["w", "h"] : ["rw", "rh"], again = () => { options(); refresh(); };
+  const one = (label, key) => mini(label, size ? [.01, 30000, 400, s.unit === "px" ? 1 : .01] : [.01, 1000, 1, .01], s[key], v => { s[key] = v; });
+  return [bar(), pull([["normal", "Normal"], ["ratio", "Fixed Ratio"], ["size", "Fixed Size"]], s.style, v => { s.style = v; again(); }, "Style"), ...(s.style === "normal" ? [] : [one("Width:", w), button("swap", "Swap width and height", () => { [s[w], s[h]] = [s[h], s[w]]; again(); }, { class: "icon small" }), one("Height:", h)]),
+    ...(size ? [pull(["px", "cm", "mm", "in"].map(u => [u, u]), s.unit, v => { const { dpi } = state.doc, change = key => { s[key] = measure(s[key] * UNITS[s.unit][1](dpi), v, dpi); }; change("w"); change("h"); s.unit = v; again(); }, "Unit")] : [])];
+}
 function options() {
   const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip(); if (t.paint) out.push(brushButton(), button("panels", "Toggle the Brush Settings panel (F5)", () => switchPanel("tips")), bar());
   $("hint").textContent = transforming() ? "Drag to move, the corners to resize, outside to turn. Shift keeps the proportions. Enter applies, Esc cancels." : t.hint; if (!state.doc) return $("options").replaceChildren();
@@ -88,6 +96,7 @@ function options() {
     else { const turned = key === "soft", box = mini(field[0] + ":", [field[1], field[2], turned ? 100 - field[3] : field[3], field[4], field[5]], turned ? 100 - s[key] : s[key], v => { s[key] = turned ? 100 - v : v; refresh(); if (["size", "soft"].includes(key)) document.dispatchEvent(new Event("sized")); }); if (key === "size") sizeBox = box; if (turned) hardBox = box; if (["opacity", "strength"].includes(key)) opacityBox = [box, key]; out.push(box); }
     if (t.paint && ["opacity", "strength"].includes(key)) out.push(penButton("byOpacity", "penOpacity", "Pen pressure controls opacity")); if (t.paint && key === "soft") out.push(penButton("bySize", "penSize", "Pen pressure controls size"));
   }
+  if (tool.id === "marquee" && ["box", "ellipse"].includes(s.shape)) out.push(...styleBar());
   if (tool.id === "move") out.push(bar(), aligns());
   if (tool.id === "crop") out.push(...yesNo(() => endCrop(false), () => endCrop(true), "crop"));
   if (tool.id === "text") out.push(...textBar());
@@ -102,7 +111,7 @@ document.addEventListener("tool", () => { options(); selection(); }); document.a
 /** The bar that follows a selection. */
 function selection() {
   const one = (name, sign, work, hint) => el("button", { type: "button", title: hint, onclick: work }, icon(sign), el("span", {}, name)); $("selection").hidden = !state.sel || tool.id === "crop" || !!transforming();
-  if (!$("selection").children.length) $("selection").append(one("Erase", "eraser", () => erase(), "Delete"), one("Fill", "fill", () => fillAll(state.color), "Fill with the foreground color (Alt Backspace)"), one("Mask", "mask", addMask, "Add layer mask"), one("New layer", "copy", duplicate, "Layer via copy (Ctrl J)"), one("Inverse", "invert", inverse, "Ctrl Shift I"), one("Feather", "blur", () => modify("feather"), "Shift F6"), one("Deselect", "x", nothing, "Ctrl D"));
+  if (!$("selection").children.length) $("selection").append(one("Erase", "eraser", () => erase(), "Delete"), one("Fill", "fill", () => fillAll(state.color), "Fill with the foreground color (Alt Backspace)"), one("Mask", "mask", addMask, "Add layer mask"), one("New layer", "copy", duplicate, "Layer via copy (Ctrl J)"), one("Inverse", "invert", inverse, "Ctrl Shift I"), one("Resize", "size", transformSelection, "Transform Selection: change the size of the selection, not of the picture"), one("Feather", "blur", () => modify("feather"), "Shift F6"), one("Deselect", "x", nothing, "Ctrl D"));
 }
 
 /* ---------- tabs and the line below ---------- */
