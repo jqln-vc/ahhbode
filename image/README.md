@@ -8,6 +8,7 @@ The window is arranged as in Photoshop: menus, options bar, tools on the left, t
 
 - **Tools:** Move, Marquee, Lasso, Magic Wand, Crop, Eyedropper, Brush, Clone Stamp, Eraser, Gradient, Blur and Sharpen, Dodge and Burn, Pen, Type, Path Selection, shapes, Hand, Zoom. Related tools share one button: hold it or right-click it.
 - **Many open pictures:** each tab has a small picture. With little room, a tab shows only the part of the name that differs. Ctrl+Tab goes to the next one: keep Ctrl down to see all of them, let go to open the chosen one. The number at the right end of the tabs (Ctrl+Alt+O) shows all open pictures and finds them by name. Drag a tab to move it.
+- **Size of a selection:** with a Marquee Tool, Style in the options bar sets a Fixed Ratio or a Fixed Size in px, cm, mm, or in. A click then places the box. Select > Transform Selection, or Resize below the picture, changes a selection by its handles or with numbers. The picture itself stays as it is.
 - **Adjustment layers:** Brightness/Contrast, Hue/Saturation, Selective Color, Curves, Levels, Color Balance, and more. Image > Adjustments changes the pixels themselves.
 - **Layers:** groups, masks, blend modes, opacity, clipping masks, merging, and Layer Style with shadow, glow, stroke, and color.
 - **Paths:** Pen, Freeform Pen, Add and Delete Anchor Point, Convert Point, Path Selection, Direct Selection, and the Paths panel. A path can become a selection, a filled area, a stroke, a shape, or a vector mask. Copy a path here and paste it in Ahhbode Vector, or the other way.

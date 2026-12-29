@@ -1,7 +1,7 @@
 /* The open pictures: the row of tabs, the quick change with Ctrl+Tab, and the window with all of them. */
 import { opened, here, docOf, show, active, changed } from "./model.js";
 import { picture } from "./render.js";
-import { view } from "./view.js";
+import { view, squares } from "./view.js";
 import { SHORT, MODES, close, loose, touch, create, choose } from "./files.js";
 import { $, el, icon, button, dialog, menu, shutMenu } from "./ui.js";
 
@@ -13,10 +13,12 @@ function smallOf(e, now) {
   let m = made.get(e); if (!m) made.set(e, m = { big: null, tiny: sheet(TINY, TINY), key: null });
   const doc = docOf(e), key = keyOf(doc); if (!now || m.key === key) return m;
   const long = Math.max(doc.width, doc.height), k = Math.min(1, BIG / long), t = Math.min(1, TINY / long);
-  m.big = sheet(doc.width * k, doc.height * k, picture(doc, { scale: k, quick: true })); m.key = key;
+  m.key = key; m.big = sheet(doc.width * k, doc.height * k); const d = m.big.getContext("2d"), { width: w, height: h } = m.big; // clear places are seen as in the window
+  d.fillStyle = squares(d); d.fillRect(0, 0, w, h); try { d.drawImage(picture(doc, { scale: k, quick: true }), 0, 0, w, h); } catch (error) { console.warn(error); } // without it, only the squares
   const tiny = sheet(doc.width * t, doc.height * t, m.big); m.tiny.width = tiny.width; m.tiny.height = tiny.height; m.tiny.getContext("2d").drawImage(tiny, 0, 0); return m;
 }
 const face = e => { const { big } = smallOf(e, true); return sheet(big.width, big.height, big); };
+document.addEventListener("leaving", () => { const m = made.get(here()); if (m) m.key = null; }); // a picture that is left is drawn once more
 let later = 0;
 /** One picture at a time and only when nothing else happens, so that work never waits for them. */
 function refresh() { clearTimeout(later); later = setTimeout(() => { const e = opened.find(o => made.get(o)?.key !== keyOf(docOf(o))); if (e) { smallOf(e, true); refresh(); } }, 250); }

@@ -8,6 +8,7 @@ import { tones, blurred } from "./adjust.js";
 import { later } from "./background.js";
 import { shapePaths, linePaths, ready } from "./letters.js";
 import { say, ask } from "./ui.js";
+import { UNITS } from "./files.js";
 
 /* ---------- settings of the tools. [name, least, most, start, step, unit] or a list of choices ----------
    Names, order, and keys are those of Photoshop. `soft` is the opposite of its hardness. */
@@ -15,7 +16,7 @@ const SIZE = ["Size", 1, 2500, 40, 1, " px"], SOFT = ["Hardness", 0, 100, 40, 1,
 const HOW = { how: { new: ["newSel", "New selection"], more: ["addSel", "Add to selection (Shift)"], less: ["subSel", "Subtract from selection (Alt)"], both: ["bothSel", "Intersect with selection (Shift and Alt)"] } };
 export const TOOLS = {
   move: { name: "Move Tool", hint: "Drag to move. Alt and drag makes a copy. Shift keeps it straight.", fields: { auto: [true, "Auto-Select"], box: [false, "Show Transform Controls"] } },
-  marquee: { name: "Marquee Tool", hint: "Drag. Shift adds, Alt subtracts. Drag inside a selection to move it.", fields: { ...HOW, feather: FEATHER }, start: { shape: "box" } },
+  marquee: { name: "Marquee Tool", hint: "Drag. Shift adds, Alt subtracts. Drag inside a selection to move it.", fields: { ...HOW, feather: FEATHER }, start: { shape: "box", style: "normal", w: 400, h: 400, unit: "px", rw: 1, rh: 1 } },
   wand: { name: "Magic Wand Tool", hint: "Click a color to select it, then press Delete to erase it. Shift adds, Alt subtracts.", fields: { ...HOW, tolerance: TOLERANCE, near: NEAR, all: ALL, feather: FEATHER } },
   crop: { name: "Crop Tool", hint: "Drag the edges, then press Enter.", fields: { ratio: { free: "Ratio", same: "Original Ratio", "1:1": "1 : 1 (Square)", "4:5": "4 : 5 (8 : 10)", "5:7": "5 : 7", "2:3": "2 : 3 (4 : 6)", "3:2": "3 : 2", "16:9": "16 : 9", "9:16": "9 : 16", a4: "A4" }, lose: [false, "Delete Cropped Pixels"] } },
   picker: { name: "Eyedropper Tool", hint: "Click a color in the picture. Alt sets the background color.", fields: {} },
@@ -276,7 +277,7 @@ export function startFree(job) {
 function applyFree(m) { free.M = m; if (free.job) { free.job.put(m); changed("live"); } else if (free.piece) { drop(free.node, free.piece, m); changed("live"); march(); } else { for (const [n, kept] of free.kept) { backTo(n, kept); place(n, m); } changed("live"); } told(); }
 export function endFree(yes, label = "Free Transform") {
   if (!free) return; const f = free; free = null; const moved = f.M.some((v, i) => Math.abs(v - f.start[i]) > 1e-6);
-  if (yes && moved) { if (f.piece) landed(f.node, f.piece); commit(f.job?.label || label); } else if (moved) revert();
+  if (yes && moved) { if (f.piece) landed(f.node, f.piece); commit(f.job?.label || label, f.job?.what); } else if (moved) revert();
   document.dispatchEvent(new Event("tool")); refresh();
 }
 export function freeNumbers() { const { b, M } = free, [x, y] = at(M, b.x + b.w / 2, b.y + b.h / 2), w = Math.hypot(M[0], M[1]); return { x, y, w: w * 100, h: (M[0] * M[3] - M[1] * M[2]) / w * 100, a: Math.atan2(M[1], M[0]) * 180 / Math.PI }; }
@@ -288,14 +289,26 @@ function grabFree(e) {
   if (spot) return { u: spot[0], v: spot[1] }; const [x, y] = at(flat(M), ...toDoc(e)); return x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h ? { inside: true } : { turn: true };
 }
 /** The lock between W and H, for numbers and for dragging. Shift keeps the proportions either way. */
-export const lock = { kept: true };
+const forLayers = { kept: true }, forSelection = { kept: false }; // a selection box is mostly pulled into another form
+export const lock = () => free?.job?.selection ? forSelection : forLayers;
+/** Select, Transform Selection: only the outline changes, never the picture. */
+export function transformSelection() {
+  if (!state.sel) return; const p = tight({ canvas: state.sel, x: 0, y: 0 }), b = { x: p.x, y: p.y, w: p.canvas.width, h: p.canvas.height }; if (free) endFree(true);
+  startFree({ b, label: "Transform Selection", what: "sel", selection: true, put(m) {
+    state.sel = selectionFrom(d => {
+      if (Math.abs(m[1]) + Math.abs(m[2]) > 1e-6) { d.setTransform(...m); d.drawImage(p.canvas, b.x, b.y); return; }
+      const [x, y] = at(m, b.x, b.y), w = Math.round(b.w * m[0]), h = Math.round(b.h * m[3]); // not turned: whole pixels keep the edges sharp
+      d.translate(Math.round(Math.min(x, x + w)), Math.round(Math.min(y, y + h))); d.scale(Math.sign(w) || 1, Math.sign(h) || 1); d.drawImage(p.canvas, w < 0 ? w : 0, h < 0 ? h : 0, Math.abs(w) || 1, Math.abs(h) || 1);
+    }); march();
+  } });
+}
 function freeTo(x, y, e) {
   const { b } = free, { spot, M0, x0, y0 } = run;
   if (spot.inside) return times(shift(x, y, e), M0);
   if (spot.turn) { const [cx, cy] = at(M0, b.x + b.w / 2, b.y + b.h / 2); let a = Math.atan2(y - cy, x - cx) - Math.atan2(y0 - cy, x0 - cx); if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * Math.PI / 12; const C = Math.cos(a), S = Math.sin(a); return times([C, S, -S, C, cx - C * cx + S * cy, cy - S * cx - C * cy], M0); }
   const back = flat(M0), [px, py] = at(back, x, y), [qx, qy] = at(back, x0, y0), cx = b.x + b.w / 2, cy = b.y + b.h / 2, fx = e.altKey ? cx : b.x + b.w * (1 - spot.u), fy = e.altKey ? cy : b.y + b.h * (1 - spot.v), gx = b.x + b.w * spot.u, gy = b.y + b.h * spot.v; // f: the point that stays
   let sx = spot.u === .5 ? 1 : (gx + px - qx - fx) / (gx - fx || 1), sy = spot.v === .5 ? 1 : (gy + py - qy - fy) / (gy - fy || 1);
-  if (lock.kept || e.shiftKey) { if (spot.u === .5) sx = Math.abs(sy); else if (spot.v === .5) sy = Math.abs(sx); else { const k = Math.max(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx || 1) * k; sy = Math.sign(sy || 1) * k; } }
+  if (lock().kept || e.shiftKey) { if (spot.u === .5) sx = Math.abs(sy); else if (spot.v === .5) sy = Math.abs(sx); else { const k = Math.max(Math.abs(sx), Math.abs(sy)); sx = Math.sign(sx || 1) * k; sy = Math.sign(sy || 1) * k; } }
   const least = (v, size) => Math.abs(v) * size < 1 ? Math.sign(v || 1) / size : v; sx = least(sx, b.w); sy = least(sy, b.h);
   const mx = spot.u === .5 ? cx : fx, my = spot.v === .5 ? cy : fy; return times(M0, [sx, 0, 0, sy, mx - sx * mx, my - sy * my]);
 }
@@ -360,7 +373,7 @@ export async function down(e) {
   if (id === "marquee" && s.shape === "poly") { run.on = false; const first = corners?.[0]; if (first && corners.length > 2 && Math.hypot(...[0, 1].map(i => (first[i] - [x, y][i]) * view.zoom)) < 8) return endPoly(); corners ||= Object.assign([], { how: e.shiftKey || e.altKey ? how(e, s) : null }); corners.push([x, y]); return refresh(); }
   if (id === "marquee" && s.how === "new" && !e.shiftKey && !e.altKey && picked(x, y)) run.outline = state.sel; else run.outline = null;
   if (id === "magic" && inPicture(x, y)) { const goal = await target(); if (!goal) return; const area = await similar(x, y, s); if (area) await erase(area, goal, "Magic Eraser"); return; }
-  if (id === "marquee") run.points = [[x, y]];
+  if (id === "marquee") { run.points = [[x, y]]; if (sized()) { if (run.outline) run.points = null; else refresh(); } }
   if (id === "wand" && inPicture(x, y)) { const mode = how(e, s), area = await similar(x, y, s, s.feather); if (!area) return; select(area, mode); commit("Magic Wand", "sel"); }
   if (id === "picker") pickColor(x, y, e.altKey);
   if (id === "crop") { const r = $over().getBoundingClientRect(); run.b = { ...frame }; run.spot = grab(frame, e.clientX - r.left, e.clientY - r.top); run.inside = x > frame.x && y > frame.y && x < frame.x + frame.w && y < frame.y + frame.h; }
@@ -429,9 +442,11 @@ export async function up(e) {
   if (id === "zoom" && !run.moved) return zoomStep(e.altKey ? -1 : 1, ...run.at);
   if (id === "move" && run.moved && run.float) { const node = active(), f = run.float; run.float = null; if (node?.loose) { const { m } = node.loose; delete node.loose; drop(node, f, m); } landed(node, f); commit("Move"); }
   if (id === "move" && run.moved && run.kept?.length) { run.kept = null; commit("Move"); }
+  if (id === "marquee" && !run.moved) run.outline = null;
   if (id === "marquee" && run.outline && run.moved) { const old = run.outline, by = run.by || [0, 0]; run.outline = run.points = run.by = null; if (!state.sel) return; state.sel = selectionFrom(d => d.drawImage(old, ...by)); commit("Move Selection", "sel"); return; }
   if (id === "marquee") {
-    if (!run.moved) { if (state.sel && s.how === "new" && !e.shiftKey && !e.altKey) { state.sel = null; commit("Deselect", "sel"); } run.points = null; return; }
+    if (!run.moved && sized() && !run.points) run.points = [[x0, y0]];
+    if (!run.moved && !sized()) { if (state.sel && s.how === "new" && !e.shiftKey && !e.altKey) { state.sel = null; commit("Deselect", "sel"); } run.points = null; return; }
     const pts = run.points, made = selectionFrom(d => { d.beginPath(); trace(d, pts, (px, py) => [px, py]); d.fill(); }); run.points = null;
     select(soften(made, s.feather), how(e, { how: run.even ? "new" : s.how })); commit(faceNow()?.[1].replace(" Tool", "") || "Select", "sel");
   }
@@ -460,11 +475,21 @@ const STEPS = [.02, .03, .04, .05, .0625, .0833, .125, .1667, .25, .3333, .5, .6
 export function zoomStep(way, ...at) { const z = view.zoom * view.dpr, next = way > 0 ? STEPS.find(s => s > z * 1.01) : STEPS.findLast(s => s < z / 1.01); if (next) zoomTo(next / view.dpr, ...at); }
 export const space = on => { run.hand = on; $over().style.cursor = on ? "grab" : cursor(); };
 
+/** Style of the marquee: Fixed Size needs only a click. */
+const sized = () => { const s = settings.marquee; return s.style === "size" && ["box", "ellipse"].includes(s.shape); };
+export const fixedSize = () => { const s = settings.marquee, k = UNITS[s.unit][1](state.doc.dpi); return [Math.max(1, Math.round(s.w * k)), Math.max(1, Math.round(s.h * k))]; };
+/** The box of the marquee in whole pixels: x, y, width, height. */
+function span(pts) {
+  let [[x0, y0], [x1, y1]] = [pts[0], pts[1] || pts[0]]; const s = settings.marquee, { width, height } = state.doc;
+  if (s.style === "size") { const [w, h] = fixedSize(), put = (v, size, all) => size <= all ? Math.max(0, Math.min(all - size, Math.round(v))) : Math.round(v); return [put(x1, w, width), put(y1, h, height), w, h]; }
+  let w = Math.abs(x1 - x0), h = Math.abs(y1 - y0); const r = s.style === "ratio" ? s.rw / s.rh : run.even ? 1 : 0;
+  if (r) { w = Math.max(w, h * r); if (s.style === "ratio") w = Math.min(w, x1 < x0 ? x0 : width - x0, (y1 < y0 ? y0 : height - y0) * r); if (w < 0) w = 0; h = w / r; }
+  const left = Math.round(x1 < x0 ? x0 - w : x0), top = Math.round(y1 < y0 ? y0 - h : y0); return r ? [left, top, Math.round(w), Math.round(h)] : [left, top, Math.round(Math.max(x0, x1)) - left, Math.round(Math.max(y0, y1)) - top];
+}
 function trace(d, pts, to) {
   const { shape } = settings.marquee;
   if (shape === "lasso") { pts.forEach((p, i) => d[i ? "lineTo" : "moveTo"](...to(...p))); d.closePath(); return; }
-  let [[x0, y0], [x1, y1]] = [pts[0], pts[1] || pts[0]]; if (run.even) { const l = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); x1 = x0 + Math.sign(x1 - x0) * l; y1 = y0 + Math.sign(y1 - y0) * l; }
-  const [ax, ay] = to(Math.round(Math.min(x0, x1)), Math.round(Math.min(y0, y1))), [bx, by] = to(Math.round(Math.max(x0, x1)), Math.round(Math.max(y0, y1)));
+  const [x, y, w, h] = span(pts), [ax, ay] = to(x, y), [bx, by] = to(x + w, y + h);
   if (shape === "ellipse") d.ellipse((ax + bx) / 2, (ay + by) / 2, (bx - ax) / 2, (by - ay) / 2, 0, 0, 7); else d.rect(ax, ay, bx - ax, by - ay);
 }
 const ON_PATH = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><g fill="none" stroke-linecap="round"><path id="a" d="M9 3h6M12 3v13M3 20c4-6 7 3 10-1s5-3 8 0" stroke="#fff" stroke-width="3.4"/><path d="M9 3h6M12 3v13M3 20c4-6 7 3 10-1s5-3 8 0" stroke="#111" stroke-width="1.4"/></g></svg>')}") 12 16, text`;
@@ -483,6 +508,11 @@ let textCursor = null; export const setTextCursor = work => { textCursor = work;
 export function leave() { mouse = null; refresh(); }
 
 /* ---------- marks over the picture ---------- */
+/** A few words beside a corner, always inside the window. */
+function note(c, words, x, y) {
+  c.font = "12px system-ui, sans-serif"; const w = c.measureText(words).width + 12, px = Math.max(4, Math.min(view.W - w - 4, x + 8)), py = Math.max(4, Math.min(view.H - 24, y + 8));
+  c.fillStyle = "rgba(20,22,26,.88)"; c.fillRect(px, py, w, 20); c.fillStyle = "#fff"; c.textBaseline = "middle"; c.fillText(words, px + 6, py + 10.5);
+}
 view.overlay = c => {
   const twice = work => { c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.45)"; work(); c.stroke(); c.lineWidth = 1.3; c.strokeStyle = "#fff"; work(); c.stroke(); };
   const dot = (x, y) => { c.fillStyle = "#fff"; c.fillRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7); c.lineWidth = 1; c.strokeStyle = "#176f74"; c.strokeRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7); };
@@ -497,7 +527,10 @@ view.overlay = c => {
     c.lineWidth = 1; c.strokeStyle = "#fff"; c.strokeRect(x, y, w, h); c.lineWidth = 3; const L = Math.min(18, w / 3, h / 3), M = Math.min(12, w / 6, h / 6), X = x + w, Y = y + h; c.beginPath();
     for (const [px, py, dx, dy] of [[x, y, 1, 1], [X, y, -1, 1], [x, Y, 1, -1], [X, Y, -1, -1]]) { c.moveTo(px + dx * L, py); c.lineTo(px, py); c.lineTo(px, py + dy * L); } for (const py of [y, Y]) { c.moveTo(x + w / 2 - M, py); c.lineTo(x + w / 2 + M, py); } for (const px of [x, X]) { c.moveTo(px, y + h / 2 - M); c.lineTo(px, y + h / 2 + M); } c.stroke();
   }
-  if (run.points && run.moved && !run.outline) twice(() => { c.beginPath(); trace(c, run.points, toScreen); });
+  if (run.points && (run.moved || sized()) && !run.outline) {
+    twice(() => { c.beginPath(); trace(c, run.points, toScreen); });
+    if (settings.marquee.shape !== "lasso") { const [x, y, w, h] = span(run.points); note(c, `${w} × ${h} px`, ...toScreen(x + w, y + h)); }
+  }
   if (run.end && run.id === "fill") twice(() => { c.beginPath(); c.moveTo(...toScreen(run.x0, run.y0)); c.lineTo(...toScreen(...run.end)); });
   if (run.end && run.id === "text") twice(() => { const [x, y] = toScreen(run.x0, run.y0), [ex, ey] = toScreen(...run.end); c.beginPath(); c.rect(x, y, ex - x, ey - y); });
   if (run.end && run.id === "shape") {

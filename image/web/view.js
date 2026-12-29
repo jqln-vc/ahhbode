@@ -38,7 +38,7 @@ export function draw(part) {
   if (!waiting) { waiting = true; requestAnimationFrame(() => { const what = dirty; waiting = false; dirty = null; paint(what === "all" ? null : what); }); }
 }
 let board = null;
-function squares(c) {
+export function squares(c) {
   if (!board) { const b = document.createElement("canvas"); b.width = b.height = 16; const d = b.getContext("2d"); d.fillStyle = "#fff"; d.fillRect(0, 0, 16, 16); d.fillStyle = "#d9d9d9"; d.fillRect(0, 0, 8, 8); d.fillRect(8, 8, 8, 8); board = b; }
   return c.createPattern(board, "repeat");
 }
