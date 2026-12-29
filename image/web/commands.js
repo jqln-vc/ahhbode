@@ -4,7 +4,8 @@ import { state, commit, changed, pick, active, chosen, picked, listOf, parentOf,
 import { picture, bounds } from "./render.js";
 import { fit } from "./view.js";
 import { fillAll, strokeAll, pixelsOf, settings } from "./tools.js";
-import { MODES, UNITS, measure, SIZE_MOST } from "./files.js";
+import { MODES, SIZE_MOST } from "./files.js";
+import { UNITS, measure, unit as unitNow, setUnit } from "./units.js";
 import { swatch } from "./color.js";
 import { el, slider, pull, check, dialog, oks, say } from "./ui.js";
 
@@ -93,9 +94,9 @@ export function reveal() { const all = state.doc.layers.map(bounds).filter(Boole
 const clampSize = v => Math.max(1, Math.min(SIZE_MOST, Math.round(v) || 1));
 const field = (label, value) => el("input", { type: "number", min: 0, step: "any", value, "aria-label": label });
 export async function imageSize() {
-  const { doc } = state, s = { w: doc.width, h: doc.height, dpi: Math.round(doc.dpi * 100) / 100, unit: "px", linked: true, resample: true }, k = doc.width / doc.height;
+  const { doc } = state, s = { w: doc.width, h: doc.height, dpi: Math.round(doc.dpi * 100) / 100, unit: unitNow(), linked: true, resample: true }, k = doc.width / doc.height;
   const good = await dialog("Image Size", close => {
-    const w = field("Width"), h = field("Height"), dpi = field("Resolution"), facts = el("div", { class: "facts" }), unit = pull(Object.entries(UNITS).map(([key, u]) => [key, u[0]]), "px", v => { s.unit = v; show(); }, "Unit");
+    const w = field("Width"), h = field("Height"), dpi = field("Resolution"), facts = el("div", { class: "facts" }), unit = pull(Object.entries(UNITS).map(([key, u]) => [key, u[0]]), s.unit, v => { s.unit = v; setUnit(v); show(); }, "Unit");
     const show = not => { for (const [i, v] of [[w, s.w], [h, s.h]]) if (i !== not) i.value = measure(v, s.unit, s.dpi); if (dpi !== not) dpi.value = Math.round(s.dpi * 100) / 100; facts.replaceChildren(el("div", {}, `Dimensions: ${Math.round(s.w)} px × ${Math.round(s.h)} px`), el("div", {}, `On paper: ${measure(s.w, "cm", s.dpi)} cm × ${measure(s.h, "cm", s.dpi)} cm`)); w.disabled = h.disabled = !s.resample && s.unit === "px"; };
     const size = (v, other, i) => { if (!(v > 0)) return; const u = UNITS[s.unit][1](s.dpi); if (!s.resample) { s.dpi *= (other ? s.h : s.w) / (v * u); } else if (other) { s.h = v * u; if (s.linked) s.w = s.h * k; } else { s.w = v * u; if (s.linked) s.h = s.w / k; } show(i); };
     w.addEventListener("input", () => size(+w.value, false, w)); h.addEventListener("input", () => size(+h.value, true, h));
@@ -106,9 +107,9 @@ export async function imageSize() {
   if (other) resize(w, h); doc.dpi = Math.max(1, s.dpi); commit("Image Size", "doc-size"); if (other) fit();
 }
 export async function canvasSize() {
-  const { doc } = state, s = { w: doc.width, h: doc.height, unit: "px", more: false, u: .5, v: .5 };
+  const { doc } = state, s = { w: doc.width, h: doc.height, unit: unitNow(), more: false, u: .5, v: .5 };
   const good = await dialog("Canvas Size", close => {
-    const w = field("Width"), h = field("Height"), unit = pull(Object.entries(UNITS).map(([key, u]) => [key, u[0]]), "px", v => { s.unit = v; show(); }, "Unit"), grid = el("div", { class: "anchor", role: "group", "aria-label": "Anchor" });
+    const w = field("Width"), h = field("Height"), unit = pull(Object.entries(UNITS).map(([key, u]) => [key, u[0]]), s.unit, v => { s.unit = v; setUnit(v); show(); }, "Unit"), grid = el("div", { class: "anchor", role: "group", "aria-label": "Anchor" });
     const show = not => { const base = s.more ? [doc.width, doc.height] : [0, 0]; [[w, s.w - base[0]], [h, s.h - base[1]]].forEach(([i, v]) => { if (i !== not) i.value = measure(v, s.unit, doc.dpi); }); }, read = i => { const v = +i.value * UNITS[s.unit][1](doc.dpi); if (i === w) s.w = v + (s.more ? doc.width : 0); else s.h = v + (s.more ? doc.height : 0); };
     w.min = h.min = -99999; w.addEventListener("input", () => read(w)); h.addEventListener("input", () => read(h)); show();
     for (const v of [0, .5, 1]) for (const u of [0, .5, 1]) grid.append(el("button", { type: "button", "aria-label": `${["Top", "Middle", "Bottom"][v * 2]} ${["left", "center", "right"][u * 2]}`, "aria-pressed": String(u === .5 && v === .5), onclick: e => { s.u = u; s.v = v; for (const b of grid.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); } }));

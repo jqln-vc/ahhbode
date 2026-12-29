@@ -7,6 +7,7 @@
 | A menu entry or a shortcut | `web/menus.js`: `DO` holds the name, key, and action once, `MENUS` the order |
 | A tool: name, key, options, what it does, Free Transform | `web/tools.js`, lists `TOOLS` and `STRIP` |
 | Tool strip, options bar, right-click menus | `web/app.js` |
+| Lengths in px, cm, mm, in, pt: reading, showing, the chosen unit | `web/units.js` |
 | Tabs, Ctrl+Tab, the window with all open pictures | `web/tabs.js` |
 | What the layer, mask, selection, and size commands do | `web/commands.js` |
 | Adjustment layers, Image > Adjustments, filters: sliders | `web/adjusting.js` |

@@ -8,7 +8,7 @@ import { tones, blurred } from "./adjust.js";
 import { later } from "./background.js";
 import { shapePaths, linePaths, ready } from "./letters.js";
 import { say, ask } from "./ui.js";
-import { UNITS } from "./files.js";
+import { pixelsIn, lengthText, unit } from "./units.js";
 
 /* ---------- settings of the tools. [name, least, most, start, step, unit] or a list of choices ----------
    Names, order, and keys are those of Photoshop. `soft` is the opposite of its hardness. */
@@ -477,7 +477,7 @@ export const space = on => { run.hand = on; $over().style.cursor = on ? "grab" :
 
 /** Style of the marquee: Fixed Size needs only a click. */
 const sized = () => { const s = settings.marquee; return s.style === "size" && ["box", "ellipse"].includes(s.shape); };
-export const fixedSize = () => { const s = settings.marquee, k = UNITS[s.unit][1](state.doc.dpi); return [Math.max(1, Math.round(s.w * k)), Math.max(1, Math.round(s.h * k))]; };
+export const fixedSize = () => { const s = settings.marquee, k = pixelsIn(s.unit); return [Math.max(1, Math.round(s.w * k)), Math.max(1, Math.round(s.h * k))]; };
 /** The box of the marquee in whole pixels: x, y, width, height. */
 function span(pts) {
   let [[x0, y0], [x1, y1]] = [pts[0], pts[1] || pts[0]]; const s = settings.marquee, { width, height } = state.doc;
@@ -529,7 +529,7 @@ view.overlay = c => {
   }
   if (run.points && (run.moved || sized()) && !run.outline) {
     twice(() => { c.beginPath(); trace(c, run.points, toScreen); });
-    if (settings.marquee.shape !== "lasso") { const [x, y, w, h] = span(run.points); note(c, `${w} × ${h} px`, ...toScreen(x + w, y + h)); }
+    if (settings.marquee.shape !== "lasso") { const [x, y, w, h] = span(run.points); note(c, unit() === "px" ? `${w} × ${h} px` : `${lengthText(w)} × ${lengthText(h)}`, ...toScreen(x + w, y + h)); }
   }
   if (run.end && run.id === "fill") twice(() => { c.beginPath(); c.moveTo(...toScreen(run.x0, run.y0)); c.lineTo(...toScreen(...run.end)); });
   if (run.end && run.id === "text") twice(() => { const [x, y] = toScreen(run.x0, run.y0), [ex, ey] = toScreen(...run.end); c.beginPath(); c.rect(x, y, ex - x, ey - y); });

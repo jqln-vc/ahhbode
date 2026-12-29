@@ -1,4 +1,5 @@
 /* Opening, keeping, and saving. The file that was opened is never changed: a project in this folder is the working copy, and finished files are new ones. */
+import { UNITS, measure, unit as unitNow, setUnit } from "./units.js";
 import { packSmart, settle } from "./smart.js";
 import { readPsd, writePsd } from "/shared/files/psd.js";
 import { state, start, show, shut, opened, here, docOf, changed, layer, insert, commit, place, newCanvas, onChange } from "./model.js";
@@ -77,13 +78,11 @@ const SIZES = { Photo: [["Default", 2100, 1500, 300, "rgb"], ["Portrait, 2 × 3 
   Print: [["A4", 2480, 3508, 300, "cmyk"], ["A5", 1748, 2480, 300, "cmyk"], ["A6", 1240, 1748, 300, "cmyk"], ["A3", 3508, 4961, 300, "cmyk"], ["Letter", 2550, 3300, 300, "cmyk"]],
   "Art and Illustration": [["Square", 1080, 1080, 72, "rgb"], ["Portrait 4:5", 1080, 1350, 72, "rgb"], ["Story 9:16", 1080, 1920, 72, "rgb"], ["Poster, 50 × 70 cm", 5906, 8268, 300, "cmyk"]], Web: [["Large, 1920 × 1080", 1920, 1080, 72, "rgb"], ["Common, 1366 × 768", 1366, 768, 72, "rgb"], ["Small, 1280 × 720", 1280, 720, 72, "rgb"]] };
 /** Lengths. A size in pixels, shown in another unit. */
-export const UNITS = { px: ["Pixels", () => 1, 0], in: ["Inches", dpi => dpi, 3], cm: ["Centimeters", dpi => dpi / 2.54, 2], mm: ["Millimeters", dpi => dpi / 25.4, 1], pt: ["Points", dpi => dpi / 72, 1] };
-export const measure = (v, unit, dpi) => +(v / UNITS[unit][1](dpi)).toFixed(UNITS[unit][2]);
 export async function create() {
-  const s = { name: `Untitled-${opened.length + 1}`, w: 2100, h: 1500, dpi: 300, mode: "rgb", back: "white", unit: "px" };
+  const s = { name: `Untitled-${opened.length + 1}`, w: 2100, h: 1500, dpi: 300, mode: "rgb", back: "white", unit: unitNow() };
   const good = await dialog("New Document", close => {
     const name = el("input", { value: s.name, "aria-label": "Name", class: "long" }), number = label => el("input", { type: "number", min: 0, step: "any", "aria-label": label }), w = number("Width"), h = number("Height"), dpi = number("Resolution"), grid = el("div", { class: "cards sizes" }), modes = el("div"), unit = el("div");
-    const show = () => { w.value = measure(s.w, s.unit, s.dpi); h.value = measure(s.h, s.unit, s.dpi); dpi.value = s.dpi; modes.replaceChildren(pull(Object.entries(MODES), s.mode, v => { s.mode = v; }, "Color Mode")); unit.replaceChildren(pull(Object.entries(UNITS).map(([k, u]) => [k, u[0]]), s.unit, v => { s.unit = v; show(); }, "Unit")); };
+    const show = () => { w.value = measure(s.w, s.unit, s.dpi); h.value = measure(s.h, s.unit, s.dpi); dpi.value = s.dpi; modes.replaceChildren(pull(Object.entries(MODES), s.mode, v => { s.mode = v; }, "Color Mode")); unit.replaceChildren(pull(Object.entries(UNITS).map(([k, u]) => [k, u[0]]), s.unit, v => { s.unit = v; setUnit(v); show(); }, "Unit")); };
     name.addEventListener("input", () => { s.name = name.value.trim() || "Untitled"; }); w.addEventListener("input", () => { s.w = +w.value * UNITS[s.unit][1](s.dpi); }); h.addEventListener("input", () => { s.h = +h.value * UNITS[s.unit][1](s.dpi); });
     dpi.addEventListener("input", () => { const to = +dpi.value; if (!(to >= 1)) return; if (s.unit !== "px") { s.w *= to / s.dpi; s.h *= to / s.dpi; } s.dpi = to; });
     const fill = kind => grid.replaceChildren(...SIZES[kind].map(([n, a, b, d, mode]) => el("button", { type: "button", class: "card face", onclick: e => { Object.assign(s, { w: a, h: b, dpi: d, mode }); show(); for (const c of grid.children) c.classList.toggle("on", c === e.currentTarget); } }, el("span", { class: "blank" }, el("i", { style: `aspect-ratio:${a}/${b};${a > b ? "width:54px" : "height:54px"}` })), el("b", {}, n), el("small", {}, `${a} × ${b} px @ ${d} ppi`)))); fill("Photo"); show();
