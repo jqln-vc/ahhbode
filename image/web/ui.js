@@ -1,4 +1,5 @@
 /* Small parts of the screen that every panel uses. */
+import { pixelsOf } from "./units.js";
 export const $ = id => document.getElementById(id);
 export function el(tag, more = {}, ...children) {
   const node = document.createElement(tag);
@@ -60,20 +61,21 @@ export function dialog(title, build, more = {}) {
 export const oks = (close, yes = "OK", ...left) => el("div", { class: "row end" }, ...left, el("span", { class: "gap" }), el("button", { type: "button", class: "plain", onclick: () => close(false) }, "Cancel"), el("button", { type: "button", class: "primary", onclick: () => close(true) }, yes));
 export const ask = (title, text, yes) => dialog(title, close => [el("p", {}, text), el("div", { class: "row end" }, el("button", { type: "button", class: "plain", onclick: () => close(false) }, "Cancel"), el("button", { type: "button", class: "primary", autofocus: true, onclick: () => close(true) }, yes))]);
 
-/** A short field: name, number, and a slider that opens below while it is in use. The name can be dragged left and right. */
-export function mini(label, [least, most, usual, step = 1, unit = ""], value, live, done) {
-  const box = el("input", { type: "text", inputmode: "decimal", "aria-label": label }), name = el("span", { class: "scrub" }, label), out = el("div", { class: "mini" }, name, box);
+/** A short field: name, number, and a slider that opens below while it is in use. The name can be dragged left and right.
+    `code`: how the value is written and read, { text, read, step }, from units.js. */
+export function mini(label, [least, most, usual, step = 1, unit = ""], value, live, done, code) {
+  const box = el("input", { type: "text", inputmode: "decimal", "aria-label": label }), name = el("span", { class: "scrub" }, label), out = el("div", { class: "mini" + (code ? " length" : "") }, name, box);
   let now = value, over = null;
-  const text = v => String(Math.round(v * 100) / 100) + unit, set = (v, how) => { now = Math.min(most, Math.max(least, Math.round(v / step) * step)); box.value = text(now); over?.show(now); how?.(now); };
+  const text = v => code ? code.text(v) : String(Math.round(v * 100) / 100) + unit, set = (v, how) => { now = Math.min(most, Math.max(least, code ? v : Math.round(v / step) * step)); box.value = text(now); over?.show(now); how?.(now); };
   box.value = text(value);
   const shut = () => { over?.remove(); over = null; };
   const open = () => { if (over || box.disabled) return; const r = box.getBoundingClientRect(), s = slider(label + ", slider", [least, most, usual, step], now, v => { now = v; box.value = text(v); live(v); }, v => { now = v; done?.(v); });
     over = Object.assign(el("div", { class: "drop glass" }, s.querySelector("input[type=range]")), { show: s.show }); over.addEventListener("pointerdown", e => { if (e.target === over) e.preventDefault(); }); document.body.append(over); over.style.left = Math.max(6, Math.min(innerWidth - 186, r.left - 60)) + "px"; over.style.top = (r.bottom + 44 < innerHeight ? r.bottom + 4 : r.top - 40) + "px"; };
-  const read = () => { const v = parseFloat(box.value.replace(",", ".")); if (Number.isFinite(v) && v !== now) { set(v, live); done?.(now); } else box.value = text(now); };
+  const by = () => code ? code.step() : step, read = () => { if (code && box.value === text(now)) return; const v = code ? code.read(box.value) ?? NaN : unit === " px" ? pixelsOf(box.value) : parseFloat(box.value.replace(",", ".")); if (Number.isFinite(v) && v !== now) { set(v, live); done?.(now); } else box.value = text(now); };
   box.addEventListener("focus", () => { box.select(); open(); }); box.addEventListener("click", open); box.addEventListener("change", read);
   box.addEventListener("blur", e => { read(); if (!over?.contains(e.relatedTarget)) shut(); else over.addEventListener("focusout", f => { if (f.relatedTarget !== box) shut(); }); });
-  box.addEventListener("keydown", e => { const d = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); set(now + d * step * (e.shiftKey ? 10 : 1), live); done?.(now); } if (e.key === "Enter") { read(); box.blur(); } if (e.key === "Escape") { box.value = text(now); box.blur(); } if (d || ["Enter", "Escape"].includes(e.key)) e.stopPropagation(); });
-  let from = null; name.addEventListener("pointerdown", e => { from = [e.clientX, now]; name.setPointerCapture(e.pointerId); }); name.addEventListener("pointermove", e => { if (from) set(from[1] + (e.clientX - from[0]) * step, live); }); name.addEventListener("pointerup", () => { if (from && now !== from[1]) done?.(now); from = null; });
+  box.addEventListener("keydown", e => { const d = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); set(now + d * by() * (e.shiftKey ? 10 : 1), live); done?.(now); } if (e.key === "Enter") { read(); box.blur(); } if (e.key === "Escape") { box.value = text(now); box.blur(); } if (d || ["Enter", "Escape"].includes(e.key)) e.stopPropagation(); });
+  let from = null; name.addEventListener("pointerdown", e => { from = [e.clientX, now]; name.setPointerCapture(e.pointerId); }); name.addEventListener("pointermove", e => { if (from) set(from[1] + (e.clientX - from[0]) * by(), live); }); name.addEventListener("pointerup", () => { if (from && now !== from[1]) done?.(now); from = null; });
   return Object.assign(out, { show: v => { now = v; box.value = text(v); } });
 }
 

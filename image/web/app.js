@@ -5,10 +5,11 @@ import { view, begin, fit, zoomTo, pan, draw, refresh, march } from "./view.js";
 import { TOOLS, STRIP, tool, settings, use, wear, faceNow, down, move, up, cancel, space, leave, endCrop, frameRatio, polyKey, transforming, endFree, freeNumbers, setFree, under, lock, transformSelection } from "./tools.js";
 import { arrangePanels, aligns, showPanel, switchPanel } from "./panels.js";
 import { MENUS, runKey, fillKey, proofing, pasteFile, selectionMenu, layerMenu, screenMode } from "./menus.js";
-import { UNITS, measure, SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
+import { SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
 import { nothing, duplicate, addMask, inverse, modify, discard, cutLayer } from "./commands.js";
 import { writing, end, pressText, warpText } from "./write.js";
 import { tabs } from "./tabs.js";
+import { unit, pixelsIn, length, lengthText, share, unitPull, onUnit } from "./units.js";
 import { barFields, follow } from "./typepanel.js";
 import { pair, swatch, swap, usual } from "./color.js";
 import { printer } from "/shared/files/color.js";
@@ -57,12 +58,14 @@ const cycle = p => { const i = p.faces.indexOf(lastFace.get(p)), next = p.faces[
 let sizeBox = null, hardBox = null, opacityBox = null;
 const bar = () => el("i", { class: "bar" }), yesNo = (no, yes, what) => [el("span", { class: "gap" }), button("ban", `Cancel ${what} (Esc)`, no), button("check", `Commit ${what} (Enter)`, yes)];
 function transformBar() {
-  const n = freeNumbers(), one = (label, key, spec) => mini(label, spec, n[key], v => setFree({ [key]: v })), boxes = { x: one("X:", "x", [-20000, 20000, 0, .5, " px"]), y: one("Y:", "y", [-20000, 20000, 0, .5, " px"]), w: one("W:", "w", [-1000, 1000, 100, .1, "%"]), h: one("H:", "h", [-1000, 1000, 100, .1, "%"]), a: one("Angle:", "a", [-180, 180, 0, .1, "°"]) };
-  const { b, job } = transforming(), px = !!job?.selection, size = { w: b.w, h: b.h }, kept = lock(); // a selection is measured in pixels, layers in percent
-  const show = (key, v) => px ? v * size[key] / 100 : v, both = (key, other) => mini(key.toUpperCase() + ":", px ? [1, 30000, size[key], 1, " px"] : [-1000, 1000, 100, .1, "%"], show(key, n[key]), v => { const p = px ? v / size[key] * 100 : v; setFree(kept.kept ? { [key]: p, [other]: p } : { [key]: p }); }); boxes.w = both("w", "h"); boxes.h = both("h", "w");
+  const n = freeNumbers(), { b, job } = transforming(), box = !!job?.selection, kept = lock(), one = (label, key, spec, code) => mini(label, spec, n[key], v => setFree({ [key]: v }), undefined, code);
+  // the outline of a selection has a length, layers are in percent until a unit is chosen
+  const both = (key, other) => mini(key.toUpperCase() + ":", box ? [.01, 3e6 / b[key], 100, .1] : [-1000, 1000, 100, .1], n[key], v => setFree(kept.kept ? { [key]: v, [other]: v } : { [key]: v }), undefined, share(b[key], box));
+  const boxes = { x: one("X:", "x", [-20000, 20000, 0, .5], length), y: one("Y:", "y", [-20000, 20000, 0, .5], length), w: both("w", "h"), h: both("h", "w"), a: one("Angle:", "a", [-180, 180, 0, .1, "°"]) };
   const link = button("lock", "Maintain aspect ratio", () => { kept.kept = !kept.kept; link.setAttribute("aria-pressed", String(kept.kept)); }, { "aria-pressed": String(kept.kept), class: "icon small" });
-  transformBar.show = () => { if (!transforming()) return; const now = freeNumbers(); for (const [k, b] of Object.entries(boxes)) if (!b.contains(document.activeElement)) b.show(k in size ? Math.abs(show(k, now[k])) * (px ? 1 : Math.sign(now[k]) || 1) : now[k]); };
-  return [icon("size"), bar(), boxes.x, boxes.y, bar(), boxes.w, link, boxes.h, bar(), boxes.a, ...yesNo(() => endFree(false), () => endFree(true), "transform")];
+  transformBar.show = () => { if (!transforming()) return; const now = freeNumbers(); for (const [k, b] of Object.entries(boxes)) if (!b.contains(document.activeElement)) b.show(box && "wh".includes(k) ? Math.abs(now[k]) : now[k]); };
+  const units = onUnit(unitPull(!box), () => transformBar.show());
+  return [icon("size"), bar(), boxes.x, boxes.y, bar(), boxes.w, link, boxes.h, units, bar(), boxes.a, ...yesNo(() => endFree(false), () => endFree(true), "transform")];
 }
 document.addEventListener("transform", () => transformBar.show?.());
 let barFor = null; // whether the options bar was built for typing
@@ -79,9 +82,10 @@ const penButton = (key, sign, name) => { const s = settings[tool.id], b = button
 /** Marquee: a free box, a fixed ratio, or a fixed size. */
 function styleBar() {
   const s = settings.marquee, size = s.style === "size", [w, h] = size ? ["w", "h"] : ["rw", "rh"], again = () => { options(); refresh(); };
-  const one = (label, key) => mini(label, size ? [.01, 30000, 400, s.unit === "px" ? 1 : .01] : [.01, 1000, 1, .01], s[key], v => { s[key] = v; });
+  const long = key => s[key] * pixelsIn(s.unit), turn = () => { const v = [long("w"), long("h")]; s.unit = unit(); [s.w, s.h] = v.map(x => x / pixelsIn()); }; // kept in its unit, so that 5 cm stay 5 cm in a picture with another resolution
+  const one = (label, key) => size ? mini(label, [1, 30000, 400, 1], long(key), v => { turn(); s[key] = v / pixelsIn(); }, undefined, length) : mini(label, [.01, 1000, 1, .01], s[key], v => { s[key] = v; });
   return [bar(), pull([["normal", "Normal"], ["ratio", "Fixed Ratio"], ["size", "Fixed Size"]], s.style, v => { s.style = v; again(); }, "Style"), ...(s.style === "normal" ? [] : [one("Width:", w), button("swap", "Swap width and height", () => { [s[w], s[h]] = [s[h], s[w]]; again(); }, { class: "icon small" }), one("Height:", h)]),
-    ...(size ? [pull(["px", "cm", "mm", "in"].map(u => [u, u]), s.unit, v => { const { dpi } = state.doc, change = key => { s[key] = measure(s[key] * UNITS[s.unit][1](dpi), v, dpi); }; change("w"); change("h"); s.unit = v; again(); }, "Unit")] : [])];
+    ...(size ? [unitPull(false, () => { turn(); again(); })] : [])];
 }
 function options() {
   const t = TOOLS[tool.id], s = settings[tool.id], face = faceNow(), out = []; sizeBox = hardBox = opacityBox = null; strip(); if (t.paint) out.push(brushButton(), button("panels", "Toggle the Brush Settings panel (F5)", () => switchPanel("tips")), bar());
@@ -117,6 +121,8 @@ function selection() {
 /* ---------- tabs and the line below ---------- */
 function row() { tabs(); if (document.activeElement !== $("zoomText")) $("zoomText").value = state.doc ? `${Math.round(view.zoom * view.dpr * 1000) / 10}%` : ""; }
 document.addEventListener("zoom", row);
+function sizeLine() { const { doc } = state; $("size").textContent = doc ? `${lengthText(doc.width)} × ${lengthText(doc.height)} (${Math.round(doc.dpi)} ppi)` : ""; $("size").title = doc ? `${doc.width} × ${doc.height} px` : ""; }
+document.addEventListener("unit", sizeLine);
 $("zoomText").addEventListener("change", () => { const v = parseFloat($("zoomText").value); if (v > 0) zoomTo(v / 100 / view.dpr); $("zoomText").blur(); row(); }); $("zoomText").addEventListener("focus", () => $("zoomText").select()); $("zoomText").addEventListener("keydown", e => { if (e.key === "Enter") $("zoomText").blur(); });
 
 /* ---------- the picture ---------- */
@@ -182,7 +188,7 @@ async function recent() { const all = await list().catch(() => []); $("recentTit
 onChange(what => {
   if (what === "live") return; const { doc } = state, had = document.body.classList.contains("open"); document.body.classList.toggle("open", !!doc); row(); $("export").disabled = !doc; document.title = doc ? `${doc.name}, Ahhbode Image` : "Ahhbode Image"; if (what === "tabs") return;
   if (!doc) { $("size").textContent = ""; selection(); options(); for (const id of ["paths", "layers", "properties", "history", "character", "paragraph"]) $(id).replaceChildren(); return recent(); }
-  print(); $("size").textContent = `${doc.width} px × ${doc.height} px (${Math.round(doc.dpi)} ppi)`; selection(); if (!had || what === "doc") options(); else if (["shape", "pen", "node"].includes(tool.id) && !$("options").contains(document.activeElement)) options();
+  print(); sizeLine(); selection(); if (!had || what === "doc") options(); else if (["shape", "pen", "node"].includes(tool.id) && !$("options").contains(document.activeElement)) options();
 });
 begin(); options(); draw(); arrangePanels(); space(false); recent();
 window.ahhbode = { state, view, picture, commit, pick, take, tool, use, settings, opened, close, showPanel }; // for tests, and for trying things in the console

@@ -1,4 +1,5 @@
 /* The panels at the right: Color, Swatches, Properties, Adjustments, History, Layers. */
+import { lengthField, lengthText, unitPull } from "./units.js";
 import { state, onChange, changed, commit, pick, active, chosen, picked, listOf, layer, remove, walk, redraw, copy, newCanvas, place, steps, goTo } from "./model.js";
 import { bounds, smaller } from "./render.js";
 import * as P from "./paths.js";
@@ -22,15 +23,16 @@ const shaping = node => [node.paint?.type === "color" ? swatch("Fill", hex(node.
 const section = (name, ...inside) => el("section", {}, el("h3", {}, name), ...inside.filter(Boolean));
 function transformBox(all) {
   const list = all.map(bounds).filter(Boolean); if (!list.length) return null; const x = Math.min(...list.map(b => b.x)), y = Math.min(...list.map(b => b.y)), w = Math.max(...list.map(b => b.x + b.w)) - x, h = Math.max(...list.map(b => b.y + b.h)) - y;
-  const go = (m, label) => { if (all.some(n => n.locked)) return say("This layer is locked."); for (const n of all) place(n, m); commit(label); }, one = (label, name, value, work) => { const i = el("input", { type: "number", "aria-label": name, value: Math.round(value * 10) / 10 }); i.addEventListener("change", () => work(+i.value)); return el("label", { title: name }, label, i, el("i", {}, "px")); };
+  const go = (m, label) => { if (all.some(n => n.locked)) return say("This layer is locked."); for (const n of all) place(n, m); commit(label); }, one = (label, name, value, work) => el("label", { title: name }, label, lengthField(name, value, work));
   const size = k => k > 0 && Number.isFinite(k) && go([k, 0, 0, k, x - x * k, y - y * k], "Transform");
-  return section("Transform", el("div", { class: "quad" }, one("W", "Width", w, v => size(v / w)), one("X", "Horizontal position", x, v => go([1, 0, 0, 1, v - x, 0], "Move")), one("H", "Height", h, v => size(v / h)), one("Y", "Vertical position", y, v => go([1, 0, 0, 1, 0, v - y], "Move"))));
+  const made = section("Transform", el("div", { class: "quad" }, one("W", "Width", w, v => size(v / w)), one("X", "Horizontal position", x, v => go([1, 0, 0, 1, v - x, 0], "Move")), one("H", "Height", h, v => size(v / h)), one("Y", "Vertical position", y, v => go([1, 0, 0, 1, 0, v - y], "Move")))); made.firstChild.append(unitPull()); return made;
 }
 export const ALIGNS = { alignL: "Align left edges", alignC: "Align horizontal centers", alignR: "Align right edges", alignT: "Align top edges", alignM: "Align vertical centers", alignB: "Align bottom edges", spreadH: "Distribute horizontally", spreadV: "Distribute vertically" };
 export const aligns = () => el("div", { class: "row tight" }, Object.entries(ALIGNS).map(([key, name]) => button(key, name, () => align(key))));
+document.addEventListener("unit", () => { if (state.doc && !active()) properties(); });
 export function properties() {
   const box = $("properties"); if (!state.doc) return box.replaceChildren(); const node = active(), { doc } = state, key = `${node?.id}`, top = box.scrollTop, same = box.dataset.for === key; let out;
-  if (!node) out = [section("Canvas", el("p", {}, `W: ${doc.width} px   H: ${doc.height} px`), el("p", {}, `Resolution: ${Math.round(doc.dpi)} pixels/inch`), el("label", { class: "line" }, "Mode", pull(Object.entries(MODES), doc.mode, setMode, "Mode"))), section("Quick Actions", el("div", { class: "picks" }, el("button", { type: "button", onclick: imageSize }, "Image Size"), el("button", { type: "button", onclick: canvasSize }, "Canvas Size"), el("button", { type: "button", onclick: state.sel ? cropToSelection : trim }, state.sel ? "Crop" : "Trim")))];
+  if (!node) out = [section("Canvas", el("p", {}, `W: ${lengthText(doc.width)}   H: ${lengthText(doc.height)}`), el("p", {}, `Resolution: ${Math.round(doc.dpi)} pixels/inch`), el("label", { class: "line" }, "Mode", pull(Object.entries(MODES), doc.mode, setMode, "Mode"))), section("Quick Actions", el("div", { class: "picks" }, el("button", { type: "button", onclick: imageSize }, "Image Size"), el("button", { type: "button", onclick: canvasSize }, "Canvas Size"), el("button", { type: "button", onclick: state.sel ? cropToSelection : trim }, state.sel ? "Crop" : "Trim")))];
   else if (node.kind === "adjustment") {
     const kind = ADJUST[node.adjustment.type], first = kind && { type: node.adjustment.type, ...kind.start() };
     out = [el("div", { class: "kind" }, icon(kind?.icon || "adjust"), kind?.name || node.name), ...adjusting(node, properties), el("div", { class: "row foot" }, button("clip", node.clip ? "This adjustment affects the layer below. Click to affect all layers below." : "This adjustment affects all layers below. Click to clip to the layer.", clip, { "aria-pressed": String(node.clip) }), kind && button("reset", "Reset to adjustment defaults", () => { node.adjustment = first; commit("Reset Adjustment"); properties(); }), button(node.visible ? "eye" : "noeye", "Toggle layer visibility", () => { node.visible = !node.visible; commit("Layer Visibility"); }), button("trash", "Delete this adjustment layer", () => { state.onMask = false; discard(); }))];
