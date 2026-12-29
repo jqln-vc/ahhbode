@@ -64,7 +64,7 @@ export const ask = (title, text, yes) => dialog(title, close => [el("p", {}, tex
 /** A short field: name, number, and a slider that opens below while it is in use. The name can be dragged left and right.
     `code`: how the value is written and read, { text, read, step }, from units.js. */
 export function mini(label, [least, most, usual, step = 1, unit = ""], value, live, done, code) {
-  const box = el("input", { type: "text", inputmode: "decimal", "aria-label": label }), name = el("span", { class: "scrub" }, label), out = el("div", { class: "mini" + (code ? " long" : "") }, name, box);
+  const box = el("input", { type: "text", inputmode: "decimal", "aria-label": label }), name = el("span", { class: "scrub" }, label), out = el("div", { class: "mini" + (code ? " length" : "") }, name, box);
   let now = value, over = null;
   const text = v => code ? code.text(v) : String(Math.round(v * 100) / 100) + unit, set = (v, how) => { now = Math.min(most, Math.max(least, code ? v : Math.round(v / step) * step)); box.value = text(now); over?.show(now); how?.(now); };
   box.value = text(value);
