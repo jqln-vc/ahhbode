@@ -6,7 +6,8 @@
 | Layout, theme, button colors, icons or words | `web/themes.js`, and the Preferences window in `web/app.js` |
 | A menu entry or a shortcut | `web/menus.js`: `DO` holds the name, key, and action once, `MENUS` the order |
 | A tool: name, key, options, what it does, Free Transform | `web/tools.js`, lists `TOOLS` and `STRIP` |
-| Tool strip, options bar, tabs, right-click menus | `web/app.js` |
+| Tool strip, options bar, right-click menus | `web/app.js` |
+| Tabs, Ctrl+Tab, the window with all open pictures | `web/tabs.js` |
 | What the layer, mask, selection, and size commands do | `web/commands.js` |
 | Adjustment layers, Image > Adjustments, filters: sliders | `web/adjusting.js` |
 | What an adjustment or a filter does to the pixels | `web/adjust.js` |

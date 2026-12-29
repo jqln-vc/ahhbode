@@ -8,6 +8,7 @@ import { MENUS, runKey, fillKey, proofing, pasteFile, selectionMenu, layerMenu, 
 import { SHORT, create, choose, take, projects, list, openProject, exportAs, touch, close, loose, storeAll } from "./files.js";
 import { nothing, duplicate, addMask, inverse, modify, discard, cutLayer } from "./commands.js";
 import { writing, end, pressText, warpText } from "./write.js";
+import { tabs } from "./tabs.js";
 import { barFields, follow } from "./typepanel.js";
 import { pair, swatch, swap, usual } from "./color.js";
 import { printer } from "/shared/files/color.js";
@@ -105,14 +106,9 @@ function selection() {
 }
 
 /* ---------- tabs and the line below ---------- */
-function tabs() {
-  $("tabs").replaceChildren(...opened.map(e => { const doc = docOf(e), on = e === here(), top = on ? active()?.name : null, z = Math.round((on ? view.zoom * view.dpr : (e.view?.zoom || 1) * view.dpr) * 1000) / 10;
-    const label = `${doc.name} @ ${z}% (${top ? top + ", " : ""}${SHORT[doc.mode]}/8)${loose(e) ? " *" : ""}`, b = el("div", { class: "doc" + (on ? " on" : "") }, el("button", { type: "button", role: "tab", "aria-selected": String(on), title: loose(e) ? "Kept in this app, not yet saved as a file" : "", onclick: () => show(e), ondblclick: () => rename(e) }, el("span", {}, label)), button("x", `Close ${doc.name}`, () => close(e), { class: "icon small" })); b.addEventListener("auxclick", q => { if (q.button === 1) close(e); }); return b; }));
-  $("tabs").querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); if (document.activeElement !== $("zoomText")) $("zoomText").value = state.doc ? `${Math.round(view.zoom * view.dpr * 1000) / 10}%` : "";
-}
-async function rename(e) { const input = el("input", { value: docOf(e).name, "aria-label": "Name", class: "long", autofocus: true }), good = await dialog("Rename", close => [input, el("div", { class: "row end" }, el("button", { type: "button", class: "plain", onclick: () => close(false) }, "Cancel"), el("button", { type: "button", class: "primary", onclick: () => close(true) }, "OK"))], { class: "short" }); if (good && input.value.trim()) { docOf(e).name = input.value.trim(); touch(e); tabs(); } }
-document.addEventListener("zoom", tabs);
-$("zoomText").addEventListener("change", () => { const v = parseFloat($("zoomText").value); if (v > 0) zoomTo(v / 100 / view.dpr); $("zoomText").blur(); tabs(); }); $("zoomText").addEventListener("focus", () => $("zoomText").select()); $("zoomText").addEventListener("keydown", e => { if (e.key === "Enter") $("zoomText").blur(); });
+function row() { tabs(); if (document.activeElement !== $("zoomText")) $("zoomText").value = state.doc ? `${Math.round(view.zoom * view.dpr * 1000) / 10}%` : ""; }
+document.addEventListener("zoom", row);
+$("zoomText").addEventListener("change", () => { const v = parseFloat($("zoomText").value); if (v > 0) zoomTo(v / 100 / view.dpr); $("zoomText").blur(); row(); }); $("zoomText").addEventListener("focus", () => $("zoomText").select()); $("zoomText").addEventListener("keydown", e => { if (e.key === "Enter") $("zoomText").blur(); });
 
 /* ---------- the picture ---------- */
 const over = $("over");
@@ -175,7 +171,7 @@ async function print() { // the colors of the paper, only when they are needed
 document.addEventListener("proof", () => { print(); draw(); });
 async function recent() { const all = await list().catch(() => []); $("recentTitle").hidden = !all.length; $("recent").replaceChildren(...all.slice(0, 12).map(p => el("button", { type: "button", class: "card face", onclick: () => openProject(p) }, p.small ? el("img", { src: `/api/projects/${p.id}/small.jpg?${p.saved}`, alt: "" }) : el("span", { class: "blank" }), el("b", {}, p.name), el("small", {}, `${p.width} × ${p.height}`)))); }
 onChange(what => {
-  if (what === "live") return; const { doc } = state, had = document.body.classList.contains("open"); document.body.classList.toggle("open", !!doc); tabs(); $("export").disabled = !doc; document.title = doc ? `${doc.name}, Ahhbode Image` : "Ahhbode Image"; if (what === "tabs") return;
+  if (what === "live") return; const { doc } = state, had = document.body.classList.contains("open"); document.body.classList.toggle("open", !!doc); row(); $("export").disabled = !doc; document.title = doc ? `${doc.name}, Ahhbode Image` : "Ahhbode Image"; if (what === "tabs") return;
   if (!doc) { $("size").textContent = ""; selection(); options(); for (const id of ["paths", "layers", "properties", "history", "character", "paragraph"]) $(id).replaceChildren(); return recent(); }
   print(); $("size").textContent = `${doc.width} px × ${doc.height} px (${Math.round(doc.dpi)} ppi)`; selection(); if (!had || what === "doc") options(); else if (["shape", "pen", "node"].includes(tool.id) && !$("options").contains(document.activeElement)) options();
 });
