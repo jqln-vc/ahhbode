@@ -71,11 +71,6 @@ function snapPoint(p, e) { guides = []; return e?.ctrlKey ? p : [p[0] + snapOne(
 /** With Shift, lines go in steps of 45 degrees. */
 function steady(from, p) { const a = Math.round(Math.atan2(p[1] - from[1], p[0] - from[0]) / (Math.PI / 4)) * Math.PI / 4, d = Math.hypot(p[0] - from[0], p[1] - from[1]); return [from[0] + Math.cos(a) * d, from[1] + Math.sin(a) * d]; }
 
-function marquee(from, e, choose) {
-  const box = p => [Math.min(from[0], p[0]), Math.min(from[1], p[1]), Math.max(from[0], p[0]), Math.max(from[1], p[1])], before = new Set(e.shiftKey ? [...sel] : []), pts = new Set(e.shiftKey ? [...points] : []);
-  extra = null;
-  return { move(p) { const b = box(p); extra = () => [outline(boxShape(b, ONE), "marquee")]; choose(b, before, pts); drawOver(); }, up(p, moved) { if (!moved) choose([...from, ...from], before, pts); extra = null; draw(); } };
-}
 const touches = (a, b) => a && a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 
 /** Rotate, reflect, and scale: a click sets the center, dragging does the work, Alt makes a copy. */
@@ -102,6 +97,7 @@ function rounding([rx, ry]) {
 const TOOLS = {
   select: {
     down(p, e) {
+      const held = grabBand(e, p); if (held) return held;
       const port = e.target.dataset?.port, ride = e.target.dataset?.ride; if (port) return portClick(port); if (ride) return riding(ride, p);
       const grip = e.target.dataset?.grip, round = e.target.dataset?.round, pulled = e.target.dataset?.guide;
       if (pulled != null) return pullGuide(doc.guides[pulled][0], +pulled, e); if (round) return rounding(round.split(",").map(Number));
@@ -119,6 +115,7 @@ const TOOLS = {
   },
   points: {
     down(p, e) {
+      const held = grabBand(e, p); if (held) return held;
       const h = e.target.dataset?.handle, a = e.target.dataset?.point, round = e.target.dataset?.round, pulled = e.target.dataset?.guide;
       if (pulled != null) return pullGuide(doc.guides[pulled][0], +pulled, e); if (round) return rounding(round.split(",").map(Number));
       if (h) return bending(h, e.altKey);
