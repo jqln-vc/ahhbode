@@ -182,7 +182,7 @@ function markRulers(e) { const r = $("stage").getBoundingClientRect(); $("stage"
 /* ---- the status line ---- */
 let shownStatus = "";
 function drawStatus() {
-  const i = doc.artboards.indexOf(board()), total = doc.artboards.length; $("help").textContent = `${TOOL_NAMES[tool]}. ${HELP[tool] || ""}`;
+  const i = doc.artboards.indexOf(board()), total = doc.artboards.length; $("help").textContent = `${TOOL_NAMES[tool]}. ${bandNow() ? "Pull the marks of the box to change it, drag inside to move it. Enter or Esc takes it away." : HELP[tool] || ""}`;
   const now = [i, total].join(); if (now === shownStatus) return; shownStatus = now;
   const go = (pic, title, n) => { const b = el("button", { type: "button", className: "mini", title, ariaLabel: title, disabled: n < 0 || n >= total || n === i, onclick: () => showBoard(doc.artboards[n]) }, icon(pic)); return b; };
   $("boardNav").replaceChildren(go("first", "First artboard", 0), go("prev", "Previous artboard", i - 1), pickOne(Object.fromEntries(doc.artboards.map((_, k) => [k, k + 1])), String(i), k => showBoard(doc.artboards[+k]), "Artboard"), go("next", "Next artboard", i + 1), go("last", "Last artboard", total - 1));

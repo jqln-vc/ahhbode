@@ -31,7 +31,7 @@ let panelsShown = "", panelCost = 0;
 function drawPanels() {
   const held = document.activeElement; if (fingersDown && held?.type === "range" && ($("right").contains(held) || $("pop").contains(held) || $("bar").contains(held))) return;
   if (fingers?.moved && !fingers.pan && panelCost > 8) return; // in large drawings the panels wait for the end of a drag
-  const now = JSON.stringify([[...sel], [...points].length, tool, boardId, unit.name, style, shapeSet, textStyle, colorOf, dock, refPoint, snap, typedPlace(), showLines, rulers, !!popMake]) + version();
+  const now = JSON.stringify([[...sel], [...points].length, tool, boardId, unit.name, style, shapeSet, textStyle, colorOf, dock, refPoint, snap, typedPlace(), bandNow()?.b, showLines, rulers, !!popMake]) + version();
   if (now === panelsShown) return; panelsShown = now; const began = performance.now();
   const was = $("bar").contains(held) && held.matches("input,select") && held.ariaLabel; $("bar").replaceChildren(...barRow()); if (was) [...$("bar").querySelectorAll("input,select")].find(x => x.ariaLabel === was)?.focus();
   drawDock(); if (popMake) { const at0 = $("pop").scrollTop; $("pop").replaceChildren(...popMake()); $("pop").scrollTop = at0; } drawThumbs();
@@ -50,6 +50,7 @@ const kindOf = nodes => !nodes.length ? "No Selection" : nodes.length > 1 ? "Mix
 function propertiesPanel() {
   const nodes = picked(), leaves = leavesOf(nodes), texts = chosenTexts(), out = [el("p", { className: "kind", textContent: tool === "page" ? board().name : nodes.length ? kindOf(nodes) : tool === "select" || tool === "points" ? "No Selection" : TOOL_NAMES[tool] })];
   if (tool === "page") return [out[0], ...artboardRows()];
+  if (!controlBar && (tool === "select" || tool === "points") && (!nodes.length || bandNow())) { const f = bandFields(), i = f.findIndex(x => x.className === "tick"); out.push(head("Selection Box"), line(f[0]), ...(i > 1 ? [line(...f.slice(1, i))] : []), line(...f.slice(i))); } // else in the control bar
   if (nodes.length) out.push(head("Transform"), ...placeRows(nodes));
   if (TIP_TOOLS.includes(tool)) out.push(head(TOOL_NAMES[tool]), line(field("Size", tips[tool], v => { tips[tool] = clamp(v, .5, 500); draw(); }, { min: .5, unit: "pt", title: "The keys [ and ] change this too" })));
   if (["free", "brush", "smooth"].includes(tool)) out.push(head(TOOL_NAMES[tool]), slider("Smoothness", shapeSet.smooth, 0, 100, v => { shapeSet.smooth = v; draw(); }, " %"));
@@ -201,13 +202,14 @@ const pathfinderRow = () => el("div", { className: "line tight" }, ...[["unite",
 const PARTING = [["divide", "Divide", "divide"], ["trim", "Trim", "trim"], ["merge", "Merge", "merge"], ["crop", "Crop", "crop"], ["lines", "Outline", "outline"], ["minus-back", "Minus Back", "minusBack"]], partingRow = () => el("div", { className: "line tight" }, ...PARTING.map(([pic, title, way]) => button(pic, title, () => pathfinder(way))));
 function barRow() {
   const nodes = picked(), gap = () => el("hr"), out = [el("b", { className: "kind", textContent: kindOf(nodes) }), gap()], leaves = leavesOf(nodes), texts = chosenTexts();
+  if (bandNow()) return [...out, el("span", { textContent: "Selection Box:" }), ...bandFields()];
   if ((tool === "points" || tool === "pen" || tool === "convert") && points.size) out.push(el("span", { textContent: "Convert:" }), wordButton("Corner", () => toggleSmooth("corner"), "Convert Selected Anchor Points to Corner"), wordButton("Smooth", () => toggleSmooth("smooth"), "Convert Selected Anchor Points to Smooth"), button("trash", "Remove Selected Anchor Points", () => removePoints(points)), wordButton("Join", joinEnds, "Close an open path, or connect the ends of two paths (Ctrl+J)"), gap());
   if (!nodes.length || painted().length) out.push(el("span", { textContent: "Fill:" }), well("fill", true), el("span", { textContent: "Stroke:" }), well("stroke", true), strokeWidth(), gap());
   if (texts.length && texts.length === leaves.length || tool === "text") out.push(...fontButtons(), sizeField(), ...[...paragraphRows()[0].childNodes].slice(0, 4), gap());
   if (leaves.length === 1 && leaves[0].type === "image") out.push(wordButton("Image Trace", () => traceIt(leaves[0], { preset: "auto" })), gap());
   if (tracedOne()?.trace) out.push(wordButton("Image Trace Panel", () => showPanel("trace")), wordButton("Expand", expandTrace), gap());
   if (nodes.length) out.push(opacityField(nodes), gap(), ...(nodes.length > 1 || tool === "select" ? [...alignRow().childNodes].slice(0, nodes.length > 2 ? 8 : 6) : []), gap(), ...barPlace());
-  else out.push(wordButton("Document Setup", setupDialog, "Ctrl+Alt+P"));
+  else { if (tool === "select" || tool === "points") out.push(el("span", { textContent: "Selection Box:" }), ...bandFields(), gap()); out.push(wordButton("Document Setup", setupDialog, "Ctrl+Alt+P")); }
   return out;
 }
 const barPlace = () => { const rows = placeRows(picked()); return rows.length ? [...rows[0].querySelectorAll(".field")].sort((a, b) => "XYWH".indexOf(a.textContent[0]) - "XYWH".indexOf(b.textContent[0])) : []; };
